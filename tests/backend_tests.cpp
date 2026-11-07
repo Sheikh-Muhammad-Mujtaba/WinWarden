@@ -25,6 +25,7 @@
 #include <QUuid>
 #include <iostream>
 #include <cstring>
+#include <thread>
 #ifdef Q_OS_WIN
 #define NOMINMAX
 #include <windows.h>
@@ -358,6 +359,26 @@ int main(int argc, char** argv) {
     check(result.value("ok").toBool(), "Restore: " + result.value("message").toString());
     QFile restoredFile(restored);
     check(restoredFile.open(QIODevice::ReadOnly) && restoredFile.readAll() == "PRIVATE_SYNTHETIC_QUARANTINE_BYTES", "Restore exact bytes"); restoredFile.close();
+    QString normalEntry, normalObject;
+    { Db db(dbPath); QSqlQuery q(db.db); q.prepare("SELECT q.id,q.vault_object_id FROM quarantine_entries q JOIN action_journal a ON a.id=q.action_id WHERE a.finding_id=?"); q.addBindValue(normal.value("id")); check(q.exec() && q.next(), "Vault entry selected by exact id"); normalEntry = q.value(0).toString(); normalObject = root + "/database/quarantine/" + q.value(1).toString() + ".zqv"; }
+    check(!zeroday::deleteVaultCopy(dbPath, normalEntry, normal.value("path").toString(), QString(64,'b'), stop).value("ok").toBool() && QFileInfo::exists(normalObject), "Vault deletion rejects mismatched confirmation and preserves copy");
+    stop = true;
+    check(!zeroday::deleteVaultCopy(dbPath, normalEntry, normal.value("path").toString(), normal.value("hash").toString(), stop).value("ok").toBool() && QFileInfo::exists(normalObject), "Cancelled vault deletion preserves copy");
+    stop = false;
+    result = zeroday::deleteVaultCopy(dbPath, normalEntry, normal.value("path").toString(), normal.value("hash").toString(), stop);
+    check(result.value("ok").toBool() && !QFileInfo::exists(normalObject) && QFileInfo::exists(restored), "Confirmed vault deletion preserves restored file: " + result.value("message").toString());
+    check(!zeroday::deleteVaultCopy(dbPath, normalEntry, normal.value("path").toString(), normal.value("hash").toString(), stop).value("ok").toBool(), "Repeated vault deletion is refused");
+    { Db db(dbPath); check(db.scalar("SELECT state FROM quarantine_entries WHERE id='" + normalEntry + "'") == "deleted", "Vault deletion state persisted"); }
+    for (const auto fault : {zeroday::ResponseFault::after_prepare, zeroday::ResponseFault::after_source_removed}) {
+        const auto fixture = actionFixture("vault-interrupt-" + QString::number(int(fault)) + ".fixture", "vault deletion fault bytes");
+        check(act(fixture, "quarantine").value("ok").toBool(), "Quarantine for vault deletion interruption");
+        QString entry, object;
+        { Db db(dbPath); QSqlQuery q(db.db); q.prepare("SELECT q.id,q.vault_object_id FROM quarantine_entries q JOIN action_journal a ON a.id=q.action_id WHERE a.finding_id=?"); q.addBindValue(fixture.value("id")); check(q.exec() && q.next(), "Fault vault entry selected"); entry=q.value(0).toString(); object=root+"/database/quarantine/"+q.value(1).toString()+".zqv"; }
+        check(!zeroday::deleteVaultCopy(dbPath,entry,fixture.value("path").toString(),fixture.value("hash").toString(),stop,fault).value("ok").toBool(), "Vault interruption reported");
+        zeroday::recoverResponses(dbPath);
+        { Db db(dbPath); check(db.scalar("SELECT state FROM quarantine_entries WHERE id='"+entry+"'")=="recovery_required", "Interrupted vault deletion has truthful recovery state"); }
+        check(QFileInfo::exists(object)==(fault==zeroday::ResponseFault::after_prepare), "Recovery does not remove a surviving vault copy");
+    }
     const auto changed = actionFixture("changed.fixture", "original");
     write(changed.value("path").toString(), "changed");
     check(!act(changed, "permanent_delete").value("ok").toBool() && QFileInfo::exists(changed.value("path").toString()), "Changed content refused");
@@ -459,6 +480,34 @@ int main(int argc, char** argv) {
     history.forgetScan(scanId); waitHistory();
     { Db db(dbPath); check(db.scalar("SELECT count(*) FROM scans WHERE id='" + scanId + "'").toInt() == 1, "Response recovery metadata cannot be purged"); }
 #endif
+    {
+        zeroday::FileScanWorker pausedWorker(dbPath, uuid(), files, root + "/fixture.tsv");
+        std::atomic_bool released{false};
+        pausedWorker.requestPause(true);
+        std::thread waiting([&] { pausedWorker.waitWhilePaused(); released = true; });
+        QThread::msleep(20); check(!released, "Pause gate blocks before reading");
+        pausedWorker.requestPause(false); waiting.join(); check(released, "Resume releases pause gate");
+        released = false; pausedWorker.requestPause(true);
+        std::thread cancelledWait([&] { pausedWorker.waitWhilePaused(); released = true; });
+        pausedWorker.requestCancel(); cancelledWait.join(); check(released, "Cancellation releases paused worker without deadlock");
+        zeroday::ScanController view(false, {});
+        view.setRootFromUrl(QUrl::fromLocalFile("C:/Synthetic")); view.setRootFromUrl({});
+        check(view.selectedRoot().isEmpty(), "Clearing target does not select current directory");
+        auto* observations = qobject_cast<zeroday::FileObservationModel*>(view.fileObservationModel());
+        observations->appendObservation({{"path","z.exe"},{"extension",".exe"},{"sha256",QString(64,'a')},{"outcome","completed"}});
+        observations->appendObservation({{"path","a.txt"},{"extension",".txt"},{"outcome","failed"}});
+        auto* ui = qobject_cast<zeroday::UiState*>(view.ui());
+        auto* proxy = qobject_cast<zeroday::ReviewProxy*>(ui->files());
+        proxy->orderBy("path"); check(proxy->get(0).value("path") == "a.txt", "File table sorts by path");
+        proxy->orderBy("path",true); check(proxy->get(0).value("path") == "z.exe", "File table reverses sorting");
+        proxy->setQuery(".TXT"); check(proxy->rowCount()==1 && proxy->get(0).value("path")=="a.txt", "File filter is case insensitive");
+        proxy->setQuery(QString(64,'a')); check(proxy->rowCount()==1,"Full hash filter");
+        proxy->setQuery("no match"); check(proxy->rowCount()==0,"Empty filtered result");
+        check(zeroday::ReviewRows::normalize({{"verdict","known_malicious"}}).value("severity")=="High", "Published content match priority");
+        check(zeroday::ReviewRows::normalize({{"verdict","needs_review"}}).value("severity")=="Medium", "Heuristic remains review priority");
+        ui->setReducedMotion(true); ui->setStartPaused(true); ui->resetPreferences();
+        check(!ui->reducedMotion() && !ui->startPaused(), "Reset presentation preferences");
+    }
     std::cout << checks << " backend fixture assertions; " << failures << " failures.\n";
     return failures ? 1 : 0;
 }

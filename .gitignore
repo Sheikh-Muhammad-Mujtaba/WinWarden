@@ -16,3 +16,5 @@ __pycache__/
 /quarantine/
 /fixtures-private/
 /CMakeUserPresets.json
+
+/redesign-*pct/

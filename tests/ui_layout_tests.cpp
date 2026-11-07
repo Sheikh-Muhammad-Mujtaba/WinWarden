@@ -16,6 +16,7 @@
 #include <QQuickWindow>
 #include <QTimer>
 #include <iostream>
+#include <functional>
 
 namespace {
 bool prepareTestRuntime() {
@@ -64,6 +65,11 @@ void settle() {
     QTimer::singleShot(80, &loop, &QEventLoop::quit);
     loop.exec();
 }
+QQuickItem* visualItem(QQuickItem* root, const QString& name) {
+    if (root->objectName() == name) return root;
+    for (auto* child : root->childItems()) if (auto* found = visualItem(child, name)) return found;
+    return nullptr;
+}
 void inspect(QQuickItem* item, QQuickWindow* window, const QString& scenario) {
     if (!item->isVisible()) return;
     const QString type = QString::fromLatin1(item->metaObject()->className());
@@ -107,7 +113,7 @@ int main(int argc, char** argv) {
     engine.setInitialProperties({
         {QStringLiteral("scanner"), QVariant::fromValue(&scanner)},
         {QStringLiteral("storageReady"), true},
-        {QStringLiteral("storageMessage"), QStringLiteral("Synthetic UI test — no collection")},
+        {QStringLiteral("storageMessage"), QStringLiteral("Synthetic UI test â€” no collection")},
         {QStringLiteral("storagePath"), QStringLiteral("C:/Synthetic/very-long-directory-name/local-database/zeroday.sqlite3")}
     });
     engine.load(QUrl::fromLocalFile(QStringLiteral(ZERODAY_QML_SOURCE)));
@@ -126,148 +132,137 @@ int main(int argc, char** argv) {
                   << failures << " failures.\n";
         return failures ? 1 : 0;
     }
-    const QDir captures(QDir::current().filePath(QStringLiteral("ui-captures-%1pct")
-        .arg(qRound(window->devicePixelRatio() * 100))));
+
+    const QDir captures(QDir::current().filePath(QStringLiteral("redesign-%1pct").arg(qRound(window->devicePixelRatio()*100))));
     QDir().mkpath(captures.path());
-    const QList<QSize> sizes{{360, 640}, {620, 620}, {800, 480}, {1049, 700},
-                            {1050, 700}, {1280, 720}, {1440, 900}, {1920, 1080}};
+    const QList<QSize> sizes{{840,640},{899,700},{900,700},{999,700},{1000,700},{1280,800},{1400,900},{1600,1000}};
+    auto* files = qobject_cast<zeroday::FileObservationModel*>(scanner.fileObservationModel());
+    auto* findings = qobject_cast<zeroday::FindingModel*>(scanner.findingModel());
+    auto* investigation = qobject_cast<zeroday::InvestigationController*>(scanner.investigation());
+    auto* response = qobject_cast<zeroday::ResponseController*>(scanner.response());
+    const QString path = "C:/Synthetic/" + QString(90, QChar('x')) + "/report.xlsx.exe";
+    const QString hash(64, QChar('a'));
+    int scenarios = 0;
     for (bool populated : {false, true}) {
         if (populated) {
-            auto* files = qobject_cast<zeroday::FileObservationModel*>(scanner.fileObservationModel());
-            auto* findings = qobject_cast<zeroday::FindingModel*>(scanner.findingModel());
-            const QString path = "C:/Synthetic/" + QString(90, QChar('x')) + "/report.xlsx.exe";
-            const QString hash(64, QChar('a'));
-            files->appendObservation({{"path", path}, {"extension", ".exe"}, {"outcome", "completed"},
-                {"hashState", "available"}, {"sha256", hash}, {"history", "seen before"}, {"reason", "Synthetic fixture only"}});
-            findings->appendFinding({{"id", "fixture-1"}, {"path", path}, {"sha256", hash},
-                {"rule", "double-extension"}, {"evidence", "heuristic"}, {"verdict", "review"},
-                {"explanation", "Synthetic long finding explanation for responsive layout verification."}, {"ignored", false}});
-            qobject_cast<zeroday::ExtensionStatsModel*>(scanner.extensionStatsModel())->replaceFromVariant({
-                QVariantMap{{"extension", ".exe"}, {"discovered", 12000}, {"completed", 12000}, {"hashed", 12000}, {"bytesRead", 987654321}}});
-            qobject_cast<zeroday::NetworkObservationModel*>(scanner.networkModel())->replaceRows({
-                {{"protocol", "TCPv6"}, {"kind", "connection"}, {"local", "[2001:db8:1234:5678::abcd]:65535"},
-                 {"remote", "[2001:db8:9876:5432::ffff]:443"}, {"state", "ESTABLISHED"}, {"pid", "123456"},
-                 {"visibility", "Synthetic documentation addresses"}}});
+            investigation->setTestDrives({QVariantMap{{"root","C:/"},{"name",QString(80,'L')},{"kind","Fixed"},{"ready",true},{"bytesTotal",500000000000LL},{"bytesAvailable",125000000000LL}}});
+            for (int n = 0; n < 120; ++n)
+                files->appendObservation({{"path", path + QString::number(n)}, {"extension", ".exe"}, {"outcome", n%2 ? "completed" : "failed"},
+                    {"hashState", "complete"}, {"sha256", hash}, {"history", "Seen before"}, {"reason", "Synthetic fixture only"}});
+            findings->appendFinding({{"id", "fixture-1"}, {"path", path}, {"sha256", hash}, {"rule", "double-extension"},
+                {"evidence", "on-disk"}, {"verdict", "needs_review"}, {"explanation", "Synthetic finding for layout verification, not a real threat."}, {"ignored", false}});
             scanner.setRootFromUrl(QUrl::fromLocalFile(path));
-            qobject_cast<zeroday::ResponseController*>(scanner.response())->setTestEntries({
-                QVariantMap{{"id", "fixture-vault"}, {"findingId", "fixture-1"}, {"path", path}, {"sha256", hash},
-                    {"state", "recovery_required"}, {"detail", "Synthetic interrupted-copy recovery record. No files are changed by this UI test."}}
-            });
-            qobject_cast<zeroday::InvestigationController*>(scanner.investigation())->setTestReport({
-                {"id", "fixture-report"}, {"module", "registry"}, {"state", "partial"},
-                {"findings", QVariantList{QVariantMap{{"id", "fixture-registry"}, {"location", path},
-                    {"indicator", "fixture.invalid"}, {"tier", "cc"}, {"source", "Synthetic provenance"},
-                    {"evidence", "persistence"}, {"ignored", false}, {"explanation", "Synthetic indicator evidence; layout fixture only."}}}},
-                {"coverage", QVariantList{QVariantMap{{"check", "registry-com-64"}, {"state", "partial"}, {"reason", "Synthetic permission gap with a long path " + path}}}}
+            qobject_cast<zeroday::ExtensionStatsModel*>(scanner.extensionStatsModel())->replaceFromVariant({QVariantMap{
+                {"extension", ".exe"}, {"discovered", 12000}, {"completed", 11000}, {"hashed", 10000}, {"skipped", 500}, {"failed", 500}, {"bytesRead", 987654321}}});
+            response->setTestEntries({QVariantMap{{"id", "fixture-vault"}, {"findingId", "fixture-1"}, {"path", path}, {"sha256", hash},
+                {"state", "recovery_required"}, {"detail", "Synthetic interrupted-copy record. No files are changed in UI tests."}}});
+            investigation->setTestReport({{"id", "fixture-report"}, {"module", "network"}, {"state", "partial"},
+                {"findings", QVariantList{QVariantMap{{"id", "fixture-registry"}, {"location", path}, {"indicator", "fixture.invalid"},
+                    {"tier", "cc"}, {"source", "Synthetic provenance"}, {"evidence", "persistence"}, {"ignored", false}, {"explanation", "Synthetic indicator evidence; layout fixture only."}}}},
+                {"coverage", QVariantList{QVariantMap{{"check", "fixture-coverage"}, {"state", "partial"}, {"reason", "Synthetic permission gap " + path}}}},
+                {"observations", QVariantList{QVariantMap{{"pid", "12345"}, {"process", path}, {"protocol", "TCPv6"}, {"state", "established"},
+                    {"local", "[2001:db8::1]:50000"}, {"remote", "[2001:db8::2]:443"}, {"visibility", "Synthetic documentation addresses only"}}}},
+                {"mapPoints", QVariantList{QVariantMap{{"ip", "2001:db8::2"}, {"label", "Synthetic map point"}, {"latitude", 30}, {"longitude", 40}}}}
             });
         }
-        for (const bool dark : {false, true}) {
+        for (bool dark : {false,true}) {
             window->setProperty("darkMode", dark);
             for (const auto size : sizes) {
                 window->resize(size);
                 for (int page = 0; page < 7; ++page) {
-                    if (populated) {
-                        auto* investigation = qobject_cast<zeroday::InvestigationController*>(scanner.investigation());
-                        auto report = investigation->report();
-                        report["module"] = page == 3 ? "network" : "registry";
-                        report["observations"] = QVariantList{QVariantMap{{"pid", "12345"}, {"process", "C:/Synthetic/Application with a long name/program.exe"},
-                            {"protocol", "TCPv6"}, {"state", "established"}, {"local", "[2001:db8::1]:50000"}, {"remote", "[2001:db8::2]:443"}}};
-                        report["mapPoints"] = QVariantList{QVariantMap{{"ip", "Synthetic endpoint"}, {"label", "Synthetic layout location"}, {"latitude", 30}, {"longitude", 40}}};
-                        report["mapSource"] = "Synthetic layout fixture, not observed traffic";
-                        investigation->setTestReport(report);
+                    window->setProperty("currentPage", page); settle(); ++scenarios;
+                    if (populated && page == 2) {
+                        if (auto* list = visualItem(window->contentItem(),"findingsTable")) {
+                            list->setProperty("currentIndex",0); list->forceActiveFocus(Qt::TabFocusReason);
+                            QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
+                            QCoreApplication::sendEvent(window,&enter); settle();
+                            auto* detail = visualItem(window->contentItem(),"findingDetails");
+                            check(detail && detail->isVisible(), "Enter opens finding details");
+                        } else check(false,"Finding list exists in visual tree");
                     }
-                    window->setProperty("currentPage", page);
-                    settle();
-                    const auto scenario = QStringLiteral("%1x%2 page=%3 dark=%4 populated=%5")
-                        .arg(size.width()).arg(size.height()).arg(page).arg(dark).arg(populated);
-                    auto* viewport = window->findChild<QQuickItem*>(QStringLiteral("viewport"));
-                    auto* content = window->findChild<QQuickItem*>(QStringLiteral("pageContent"));
-                    check(viewport && content, scenario + " missing viewport");
+                    const auto scenario = QString("%1x%2 page=%3 dark=%4 populated=%5").arg(size.width()).arg(size.height()).arg(page).arg(dark).arg(populated);
+                    auto* viewport = window->findChild<QQuickItem*>("viewport");
+                    auto* content = window->findChild<QQuickItem*>("pageContent");
+                    check(viewport && content, scenario + " missing loaded page");
                     if (!viewport || !content) continue;
-                    check(viewport->height() >= 100, scenario + " inaccessible vertical viewport");
-                    check(qAbs(content->width() - viewport->property("availableWidth").toReal()) <= 1,
-                          scenario + " content does not fit viewport");
+                    check(viewport->height() >= 450, scenario + " inaccessible viewport");
+                    check(content->width() <= viewport->property("availableWidth").toReal() + 1, scenario + " horizontal content overflow");
+                    const auto top = viewport->mapToItem(window->contentItem(), QPointF());
+                    check(top.y() >= 64 && top.y()+viewport->height() <= window->height(), scenario + " page clipped by shell");
+                    auto* sidebar = window->findChild<QQuickItem*>("sidebar");
+                    check(sidebar && sidebar->property("collapsed").toBool() == (size.width() < 1000), scenario + " wrong sidebar breakpoint");
+                    auto* footer = window->findChild<QQuickItem*>("sidebarFooter");
+                    check(footer && footer->mapToItem(window->contentItem(), QPointF(0, footer->height())).y() <= window->height(), scenario + " sidebar footer clipped");
+                    auto* scrollbar = visualItem(window->contentItem(),"pageScrollbar");
+                    check(scrollbar && qAbs(scrollbar->height()-viewport->property("availableHeight").toReal()) <= 1,scenario + " scrollbar fills viewport");
+                    check(scrollbar && scrollbar->x() >= viewport->width()-scrollbar->width()-1,scenario + " scrollbar stays at trailing edge");
                     inspect(window->contentItem(), window, scenario);
-                    auto* hero = window->findChild<QQuickItem*>(QStringLiteral("hero"));
-                    auto* cta = window->findChild<QQuickItem*>(QStringLiteral("chooseFolderHero"));
-                    if (cta && hero && cta->isVisible()) {
-                        const auto bottom = cta->mapToItem(hero, QPointF(0, cta->height())).y();
-                        check(bottom <= hero->height() - 10, scenario + " hero action is clipped");
+                    if (!populated && page == 0) {
+                        auto* start = window->findChild<QObject*>("startInventory");
+                        check(start && !start->property("enabled").toBool(), "Start must be disabled without a target");
                     }
-                    auto* sidebar = window->findChild<QQuickItem*>(QStringLiteral("sidebar"));
-                    auto* navigation = window->findChild<QQuickItem*>(QStringLiteral("compactNavigation"));
-                    check(sidebar->isVisible() != navigation->isVisible(), scenario + " navigation unavailable");
-                    if (!populated && page == 0 && !dark)
-                        check(!window->findChild<QObject*>(QStringLiteral("startInventory"))->property("enabled").toBool(),
-                              scenario + " start action enabled without selection");
-                    if ((size.width() == 360 || size.width() == 1280 || size.width() == 1440) &&
-                        ((!populated && page == 0) || (populated && (page == 2 || page == 3)))) {
-                        auto* flickable = qvariant_cast<QObject*>(viewport->property("contentItem"));
-                        if (populated && flickable) {
-                            flickable->setProperty("contentY", qMax(0.0, content->height() - viewport->height()));
-                            settle();
-                        }
-                        const auto filename = QStringLiteral("%1x%2-page%3-%4-%5.png")
-                            .arg(size.width()).arg(size.height()).arg(page)
-                            .arg(dark ? "dark" : "light").arg(populated ? "rows" : "empty");
-                        check(window->grabWindow().save(captures.filePath(filename)), scenario + " capture failed");
-                        if (flickable) {
-                            flickable->setProperty("contentY", 0); settle();
-                            if (populated) check(window->grabWindow().save(captures.filePath("top-" + filename)), scenario + " top capture failed");
-                        }
+                    auto* flickable = qvariant_cast<QObject*>(viewport->property("contentItem"));
+                    if (flickable) {
+                        const auto bottom = qMax(0.0, content->height() - viewport->height());
+                        flickable->setProperty("contentY", bottom); settle();
+                        check(qAbs(flickable->property("contentY").toReal() - bottom) <= 1, scenario + " cannot scroll to page bottom");
+                        inspect(window->contentItem(), window, scenario + " bottom");
+                        flickable->setProperty("contentY", 0);
                     }
-                    if (page == 0) {
-                        auto* flickable = qvariant_cast<QObject*>(viewport->property("contentItem"));
-                        auto* footer = window->findChild<QQuickItem*>(QStringLiteral("footer"));
-                        check(flickable && footer, scenario + " missing scrolling content");
-                        if (flickable && footer) {
-                            flickable->setProperty("contentY", qMax(0.0, content->height() - viewport->height()));
-                            settle();
-                            const auto footerBottom = footer->mapToItem(viewport, QPointF(0, footer->height())).y();
-                            check(footerBottom <= viewport->height() + 1 && footerBottom > 0,
-                                  scenario + " cannot reach page bottom by scrolling");
-                            flickable->setProperty("contentY", 0);
-                        }
+                    if (size.width() == 840 || size.width() == 1280) {
+                        settle();
+                        const auto name = QString("%1-page%2-%3-%4.png").arg(size.width()).arg(page).arg(dark?"dark":"light").arg(populated?"rows":"empty");
+                        check(window->grabWindow().save(captures.filePath(name)), scenario + " capture failed");
                     }
                 }
             }
         }
     }
-    window->resize(360, 640);
-    window->setProperty("currentPage", 0);
-    settle();
-    auto* navigation = window->findChild<QQuickItem*>(QStringLiteral("compactNavigation"));
-    navigation->forceActiveFocus(Qt::TabFocusReason);
-    const auto key = [window](int code) {
-        QKeyEvent press(QEvent::KeyPress, code, Qt::NoModifier);
-        QKeyEvent release(QEvent::KeyRelease, code, Qt::NoModifier);
-        QCoreApplication::sendEvent(window, &press);
-        QCoreApplication::sendEvent(window, &release);
-        settle();
+    window->resize(840,640); window->setProperty("currentPage",0); settle();
+    const auto key = [window](int code, Qt::KeyboardModifiers modifiers = Qt::NoModifier, const QString& text = {}) {
+        QKeyEvent press(QEvent::KeyPress, code, modifiers, text), release(QEvent::KeyRelease, code, modifiers, text);
+        QCoreApplication::sendEvent(window,&press); QCoreApplication::sendEvent(window,&release); settle();
     };
-    key(Qt::Key_End);
-    check(window->property("currentPage").toInt() == 6, "Keyboard navigation did not reach Settings");
-    key(Qt::Key_Home);
-    check(window->property("currentPage").toInt() == 0, "Keyboard navigation did not reach Overview");
-    key(Qt::Key_Space);
-    key(Qt::Key_Down);
-    key(Qt::Key_Return);
-    check(window->property("currentPage").toInt() == 1, "Compact navigation popup did not select Files");
-    auto* response = qobject_cast<zeroday::ResponseController*>(scanner.response());
-    auto* confirmation = window->findChild<QObject*>("responseConfirmation");
-    check(confirmation, "Response confirmation dialog exists");
-    if (confirmation) for (const auto size : {QSize(360, 360), QSize(620, 620), QSize(1280, 720)}) {
-        window->resize(size);
-        for (const auto* action : {"quarantine", "restore", "permanent_delete"}) {
-            response->setTestSelection({{"id", "fixture"}, {"path", "C:/Synthetic/" + QString(100, 'x') + "/selected-file.exe"},
-                {"sha256", QString(64, 'a')}, {"action", action}});
-            QMetaObject::invokeMethod(confirmation, "open"); settle();
-            inspect(window->contentItem(), window, QString("Response dialog %1 at %2").arg(action).arg(size.width()));
-            check(confirmation->property("width").toReal() <= size.width() && confirmation->property("height").toReal() <= size.height(), "Response dialog fits viewport");
-            QMetaObject::invokeMethod(confirmation, "reject"); settle();
-        }
+    auto* nav = window->contentItem()->findChild<QQuickItem*>("nav6");
+    if (!nav) {
+        std::function<QQuickItem*(QQuickItem*)> findVisual = [&](QQuickItem* item) -> QQuickItem* { if (item->objectName()=="nav6") return item; for (auto* child:item->childItems()) if (auto* found=findVisual(child)) return found; return nullptr; };
+        nav = findVisual(window->contentItem());
     }
-    for (const auto& warning : warnings) check(false, "QML warning: " + warning);
-    std::cout << "Checked 224 page/size/theme/data combinations; " << failures << " failures.\n";
+    check(nav, "Settings sidebar control exists");
+    if (nav) { nav->forceActiveFocus(Qt::TabFocusReason); key(Qt::Key_Space); check(window->property("currentPage").toInt()==6,"Keyboard sidebar activation"); }
+    key(Qt::Key_K, Qt::ControlModifier);
+    auto* palette = window->findChild<QObject*>("commandPalette");
+    check(palette && palette->property("opened").toBool(), "Ctrl+K opens commands");
+    auto* search = visualItem(window->contentItem(),"commandSearch");
+    check(search,"Command search exists in visual tree");
+    if (search) { search->setProperty("text","Files"); key(Qt::Key_Return); check(window->property("currentPage").toInt()==1,"Enter opens matched command"); }
+    auto* fileSearch = visualItem(window->contentItem(),"fileSearch");
+    check(fileSearch,"File search exists in visual tree");
+    if (fileSearch) {
+        fileSearch->forceActiveFocus(Qt::TabFocusReason);
+        key(Qt::Key_A,Qt::NoModifier,"absent-file-fixture");
+        auto* ui = qobject_cast<zeroday::UiState*>(scanner.ui());
+        auto* proxy = qobject_cast<zeroday::ReviewProxy*>(ui->files());
+        check(proxy->rowCount()==0,"Typing filters the file table");
+        proxy->setQuery(""); check(proxy->rowCount()==120,"Clearing filter restores rows");
+    }
+    for (const auto action : {"quarantine","restore","permanent_delete","delete_vault"}) {
+        response->setTestSelection({{"id","fixture-1"},{"path",path},{"sha256",hash},{"action",action}});
+        auto* dialogs = window->findChild<QObject*>("workspaceDialogs");
+        check(dialogs,"Response dialog host exists");
+        if (!dialogs) continue;
+        QMetaObject::invokeMethod(dialogs,"confirmResponse"); settle();
+        auto* dialog = window->findChild<QObject*>("responseDialog");
+        check(dialog && dialog->property("opened").toBool(),"Response dialog opens");
+        if (dialog) {
+            check(dialog->property("height").toReal() <= window->height()-16,"Response dialog fits minimum height");
+            if (QString(action) != "quarantine") check(!dialog->property("canConfirm").toBool(),"Restore/delete confirmation gate");
+        }
+        window->grabWindow().save(captures.filePath(QString("dialog-%1.png").arg(action)));
+        inspect(window->contentItem(),window,"response dialog");
+        key(Qt::Key_Escape); check(dialog && !dialog->property("opened").toBool(),"Escape dismisses confirmation");
+    }
+    for (const auto& warning : warnings) check(false,"QML warning: " + warning);
+    std::cout << scenarios << " page/theme/size/data scenarios; keyboard, filters and confirmation gates; " << failures << " failures.\\n";
     return failures ? 1 : 0;
 }
