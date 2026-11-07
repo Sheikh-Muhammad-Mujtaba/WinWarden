@@ -1,0 +1,41 @@
+import QtQuick
+import QtQuick.Layouts
+import ".."
+import "../components"
+PageFrame {
+    id: page
+    required property var app
+    compact: app.width < Theme.compact
+    PageHeader { title: qsTr("Settings"); description: qsTr("Preferences apply immediately and stay on this device."); Layout.fillWidth: true }
+    Panel {
+        Layout.fillWidth: true
+        UiText { text: qsTr("Appearance"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }
+        ToggleSwitch { text: qsTr("Dark appearance"); checked: page.app.scanner.darkTheme; onToggled: page.app.scanner.darkTheme = checked; Layout.fillWidth: true }
+        ToggleSwitch { text: qsTr("Reduce motion"); checked: page.app.scanner.ui.reducedMotion; onToggled: page.app.scanner.ui.reducedMotion = checked; Layout.fillWidth: true }
+        UiText { text: qsTr("Reduced motion removes transitions and animated loading indicators."); color: Theme.textSecondary; Layout.fillWidth: true }
+    }
+    Panel {
+        Layout.fillWidth: true
+        UiText { text: qsTr("Scan preferences"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }
+        ToggleSwitch { text: qsTr("Start inventories paused"); checked: page.app.scanner.ui.startPaused; onToggled: page.app.scanner.ui.startPaused = checked; Layout.fillWidth: true }
+        UiText { text: qsTr("Review the target before resuming collection. Pause and cancellation are checked between directory entries and file-read chunks."); color: Theme.textSecondary; Layout.fillWidth: true }
+        InlineBanner { Layout.fillWidth: true; text: qsTr("Read-only collection, complete SHA-256 hashing and file-action confirmations are always enabled.") }
+    }
+    Panel {
+        Layout.fillWidth: true
+        UiText { text: qsTr("Local workspace"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }
+        UiText { text: page.app.storageMessage; color: Theme.textSecondary; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
+        UiText { text: page.app.storagePath; mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
+        UiText { text: qsTr("SQLite stores sensitive paths and findings locally; it is not encrypted. Quarantine objects use Windows user-bound encryption. Manage retained scan records in History."); color: Theme.textSecondary; Layout.fillWidth: true }
+        AppButton { text: qsTr("Manage history"); iconName: "clock"; onClicked: page.app.currentPage = 5 }
+    }
+    Panel {
+        Layout.fillWidth: true
+        UiText { text: qsTr("Detection and visibility"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }
+        UiText { text: page.app.investigation.indicatorInfo; color: Theme.textSecondary; Layout.fillWidth: true }
+        UiText { text: page.app.investigation.patternsAvailable ? qsTr("Optional YARA-X pattern engine is available.") : qsTr("Optional YARA-X pattern engine is unavailable in this build."); Layout.fillWidth: true }
+        UiText { text: qsTr("No automatic uploads, active port scanning or request capture. Indicator matches are evidence for review, not proof of execution."); color: Theme.textMuted; Layout.fillWidth: true }
+    }
+    AppButton { text: qsTr("Reset preferences"); iconName: "rotate-ccw"; onClicked: page.app.resetPreferences() }
+    UiText { text: qsTr("ZeroDay Scanner 0.1.0-dev · Windows desktop · Ctrl+K opens commands."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true; bottomPadding: Theme.spacing24 }
+}

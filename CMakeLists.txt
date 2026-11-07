@@ -22,7 +22,7 @@ if(BUILD_TESTING)
 endif()
 
 if(ZERODAY_BUILD_GUI)
-    find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 QuickDialogs2 Sql Network)
+    find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 QuickDialogs2 Sql Network Svg)
     qt_standard_project_setup(REQUIRES 6.8)
     add_library(zeroday_backend OBJECT
         src/app/ui_state.cpp
@@ -77,6 +77,8 @@ if(ZERODAY_BUILD_GUI)
         file(RELATIVE_PATH qml_alias "${CMAKE_CURRENT_SOURCE_DIR}/qml" "${qml_file}")
         set_source_files_properties("${qml_file}" PROPERTIES QT_RESOURCE_ALIAS "${qml_alias}")
     endforeach()
+    # Retain compiled QML bytecode without Qt 6.8 AOT template warnings on MSVC 18.
+    set_target_properties(zeroday_scanner PROPERTIES QT_QMLCACHEGEN_ARGUMENTS "--only-bytecode")
     qt_add_qml_module(zeroday_scanner
         URI ZeroDayScanner
         VERSION 1.0
@@ -106,7 +108,7 @@ if(ZERODAY_BUILD_GUI)
     qt_add_resources(zeroday_backend ui_assets PREFIX "/ui" BASE assets FILES assets/fonts/IBMPlexSans.ttf)
     target_include_directories(zeroday_scanner PRIVATE src)
     target_link_libraries(zeroday_scanner PRIVATE
-        zeroday_backend Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::QuickDialogs2)
+        zeroday_backend Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::QuickDialogs2 Qt6::Svg)
     set_target_properties(zeroday_scanner PROPERTIES WIN32_EXECUTABLE TRUE)
     if(WIN32)
         target_sources(zeroday_scanner PRIVATE assets/brand/zeroday.rc)
@@ -148,11 +150,15 @@ if(ZERODAY_BUILD_GUI)
             FILES assets/brand/zeroday-logo.png assets/brand/zeroday-mark.png)
         add_test(NAME responsive_qml_layout COMMAND zeroday_ui_tests)
         add_test(NAME responsive_qml_highdpi COMMAND zeroday_ui_tests)
-        set_tests_properties(responsive_qml_layout responsive_qml_highdpi PROPERTIES
+        add_test(NAME responsive_qml_125pct COMMAND zeroday_ui_tests)
+        add_test(NAME responsive_qml_200pct COMMAND zeroday_ui_tests)
+        set_tests_properties(responsive_qml_layout responsive_qml_highdpi responsive_qml_125pct responsive_qml_200pct PROPERTIES
             ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
             TIMEOUT 120)
         set_property(TEST responsive_qml_layout PROPERTY ENVIRONMENT "QT_SCALE_FACTOR=1")
         set_property(TEST responsive_qml_highdpi PROPERTY ENVIRONMENT "QT_SCALE_FACTOR=1.5")
+        set_property(TEST responsive_qml_125pct PROPERTY ENVIRONMENT "QT_SCALE_FACTOR=1.25")
+        set_property(TEST responsive_qml_200pct PROPERTY ENVIRONMENT "QT_SCALE_FACTOR=2")
     endif()
     install(TARGETS zeroday_scanner RUNTIME DESTINATION bin BUNDLE DESTINATION .)
 endif()

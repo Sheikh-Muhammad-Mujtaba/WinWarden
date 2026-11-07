@@ -342,7 +342,7 @@ FileScanWorker::FileScanWorker(QString database_path, QString scan_id, QString r
       indicator_path_(std::move(indicator_path)) {}
 
 void FileScanWorker::requestCancel() {
-    cancel_requested_.store(true, std::memory_order_relaxed);
+    { std::lock_guard lock(pause_mutex_); cancel_requested_.store(true, std::memory_order_relaxed); }
     pause_condition_.notify_all();
 }
 
@@ -770,6 +770,9 @@ ScanController::ScanController(bool storage_ready, QString database_path, QObjec
         QList<QVariantMap> rows;
         for (const auto& entry : report.value("observations").toList()) rows.append(entry.toMap());
         network_model_.replaceRows(rows); network_count_ = rows.size(); emit networkCountChanged();
+    });
+    connect(&investigation_, &InvestigationController::dispositionChanged, this, [this](const QString& id, bool ignored) {
+        const bool updated = finding_model_.markIgnored(id, ignored); Q_UNUSED(updated);
     });
     setStatus(storage_ready_ ? QStringLiteral("Choose a folder to start a read-only inventory scan")
                              : QStringLiteral("Local database is unavailable; scanning is disabled"));

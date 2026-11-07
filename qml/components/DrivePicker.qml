@@ -26,10 +26,12 @@ ColumnLayout {
         AppButton { text: qsTr("Scan entire drive"); size: "sm"; enabled: root.available && !!root.drive.ready; tip: qsTr("Select %1 as the inventory target; Start inventory begins the scan.").arg(root.drive.root || ""); onClicked: root.selected(root.drive.root) }
     }
     ProgressBar {
+        id: usage
+        visible: !!root.drive.ready
         Layout.fillWidth: true; implicitHeight: Theme.progressHeight
         value: root.drive.bytesTotal > 0 ? 1 - root.drive.bytesAvailable / root.drive.bytesTotal : 0
         Accessible.name: qsTr("Drive space used")
         background: Rectangle { color: Theme.border; radius: Theme.radiusSm }
-        contentItem: Rectangle { color: Theme.textSecondary; radius: Theme.radiusSm; width: parent.visualPosition * parent.width }
+        contentItem: Item { Rectangle { color: Theme.textSecondary; radius: Theme.radiusSm; width: usage.visualPosition * parent.width; height: parent.height } }
     }
 }

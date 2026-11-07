@@ -1,5 +1,5 @@
 import QtQuick
-import QtQuick.Shapes
+import QtQuick.Window
 import ".."
 import "Icons.js" as Icons
 Item {
@@ -9,17 +9,12 @@ Item {
     implicitWidth: Theme.icon
     implicitHeight: Theme.icon
     Accessible.ignored: true
-    Shape {
-        width: Theme.iconViewBox; height: Theme.iconViewBox
-        scale: root.width / Theme.iconViewBox
-        transformOrigin: Item.TopLeft
-        ShapePath {
-            strokeColor: root.color
-            strokeWidth: Theme.iconStroke
-            fillColor: Theme.transparent
-            capStyle: ShapePath.RoundCap
-            joinStyle: ShapePath.RoundJoin
-            PathSvg { path: Icons.paths[root.name] || Icons.paths["info"] }
-        }
+    Image {
+    anchors.fill: parent
+    fillMode: Image.PreserveAspectFit
+    sourceSize.width: Math.ceil(width * Screen.devicePixelRatio)
+    sourceSize.height: Math.ceil(height * Screen.devicePixelRatio)
+    // SVG geometry is preserved; Qt rasterizes at the actual display scale.
+    source: "data:image/svg+xml," + encodeURIComponent((Icons.svg[root.name] || Icons.svg.info).replace('stroke="currentColor"', 'stroke="' + root.color + '"').replace('stroke-width="2"', 'stroke-width="' + Theme.iconStroke + '"'))
     }
 }

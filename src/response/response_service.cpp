@@ -355,6 +355,58 @@ QVariantMap performResponse(const QString& database, const QString& action, cons
     }
 }
 
+QVariantMap deleteVaultCopy(const QString& database, const QString& entryId, const QString& confirmedPath,
+    const QString& confirmedHash, std::atomic_bool& cancelled, ResponseFault fault) {
+    QString journal; bool removed = false;
+    try {
+#ifdef Q_OS_WIN
+        Db db(database); QSqlQuery query(db.value);
+        query.prepare("SELECT q.original_path,q.sha256,q.vault_object_id,a.finding_id,q.state FROM quarantine_entries q JOIN action_journal a ON a.id=q.action_id WHERE q.id=?");
+        query.addBindValue(entryId);
+        if (!query.exec() || !query.next()) throw QString("Selected vault record is unavailable");
+        const auto path = query.value(0).toString(), expected = query.value(1).toString(), object = query.value(2).toString(), finding = query.value(3).toString();
+        const auto state = query.value(4).toString(); query.finish();
+        if (state != "stored" && state != "restored") throw QString("Only verified stored or restored vault copies can be deleted");
+        if (path != confirmedPath || expected != confirmedHash) throw QString("Confirmation differs from the selected vault record");
+        if (!QRegularExpression("^[0-9a-f-]{36}$").match(object).hasMatch()) throw QString("Invalid vault object identifier");
+        const auto record = db.finding(finding);
+        const auto vault = ensureVault(database), objectPath = vault + "/" + object + ".zqv";
+        auto parents = lockParents(objectPath);
+        Handle source(CreateFileW(wide(native(objectPath)), GENERIC_READ | READ_CONTROL | DELETE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+        if (source.value == INVALID_HANDLE_VALUE) winError("Open selected vault copy");
+        checkHandle(source.value, objectPath, false); checkStreams(source.value);
+        Security security(true); security.verify(source.value);
+        if (decryptCopy(source.value, INVALID_HANDLE_VALUE, record.value("size").toULongLong(), cancelled) != expected)
+            throw QString("Vault content verification failed; copy preserved");
+        journal = uid();
+        db.exec("INSERT INTO action_journal(id,finding_id,action,expected_sha256,expected_identity,state,requested_utc,updated_utc,confirmed_utc,detail) VALUES(?,?,'permanent_delete',?,?,'prepared',?,?,?,?)",
+            {journal, finding, expected, identity(source.value), now(), now(), now(), "Delete vault copy " + entryId + "; original path is not touched"});
+        interrupt(fault, ResponseFault::after_prepare);
+        if (cancelled) throw QString("Cancelled; vault copy preserved");
+        checkHandle(source.value, objectPath, false); checkStreams(source.value);
+        removeHandle(source.value); source.close(); removed = true;
+        interrupt(fault, ResponseFault::after_source_removed);
+        if (!db.value.transaction()) throw db.value.lastError().text();
+        db.exec("UPDATE quarantine_entries SET state='deleted',updated_utc=? WHERE id=?", {now(), entryId});
+        db.exec("UPDATE action_journal SET state='completed',updated_utc=?,detail=? WHERE id=?", {now(), "Encrypted vault copy " + entryId + " permanently deleted; original/restored files unchanged", journal});
+        if (!db.value.commit()) throw db.value.lastError().text();
+        return {{"ok", true}, {"message", "Encrypted vault copy permanently deleted. Original and restored files were not changed."}};
+#else
+        Q_UNUSED(database); Q_UNUSED(entryId); Q_UNUSED(confirmedPath); Q_UNUSED(confirmedHash); Q_UNUSED(cancelled); Q_UNUSED(fault);
+        throw QString("Vault deletion is supported only on Windows");
+#endif
+    } catch (const Interruption&) {
+        return {{"ok", false}, {"message", "Injected vault deletion interruption; journal requires review"}};
+    } catch (const QString& error) {
+        if (!journal.isEmpty()) try {
+            Db db(database);
+            db.exec("UPDATE action_journal SET state=?,updated_utc=?,detail=? WHERE id=?", {removed ? "recovery_required" : "failed", now(), "Vault copy " + entryId + ": " + error, journal});
+            if (removed) db.exec("UPDATE quarantine_entries SET state='recovery_required',updated_utc=? WHERE id=?", {now(), entryId});
+        } catch (...) {}
+        return {{"ok", false}, {"message", error}};
+    }
+}
+
 QVariantList quarantineEntries(const QString& database) {
     QVariantList rows;
     try {
@@ -368,9 +420,9 @@ QVariantList recoverResponses(const QString& database) {
     QVariantList results;
     try {
         Db db(database); QSqlQuery query(db.value);
-        if (!query.exec("SELECT id,action,state FROM action_journal WHERE state NOT IN ('completed','failed')")) throw query.lastError().text();
+        if (!query.exec("SELECT id,action,state,detail FROM action_journal WHERE state NOT IN ('completed','failed')")) throw query.lastError().text();
         QVariantList pending;
-        while (query.next()) pending.append(QVariantMap{{"id", query.value(0)}, {"action", query.value(1)}, {"state", query.value(2)}});
+        while (query.next()) pending.append(QVariantMap{{"id", query.value(0)}, {"action", query.value(1)}, {"state", query.value(2)}, {"detail", query.value(3)}});
         query.finish();
         for (const auto& item : pending) {
             const auto row = item.toMap(); const auto id = row.value("id").toString();
@@ -379,6 +431,12 @@ QVariantList recoverResponses(const QString& database) {
             const QString message = "Interrupted " + row.value("action").toString() + " at " + row.value("state").toString() + ". Surviving originals/copies preserved; review before restoring.";
             db.exec("UPDATE action_journal SET state='recovery_required',updated_utc=?,detail=? WHERE id=?", {now(), message, id});
             db.exec("UPDATE quarantine_entries SET state='recovery_required',updated_utc=? WHERE action_id=?", {now(), id});
+            // Vault-copy deletion has its own journal record; link it by the
+            // immutable selected entry id recorded before removal, never by path.
+            const auto vaultDelete = QRegularExpression("^Delete vault copy ([0-9a-f-]{36});").match(row.value("detail").toString());
+            if (row.value("action") == "permanent_delete" && vaultDelete.hasMatch())
+                db.exec("UPDATE quarantine_entries SET state='recovery_required',updated_utc=? WHERE id=?", {now(), vaultDelete.captured(1)});
+
             results.append(QVariantMap{{"id", id}, {"message", message}});
         }
     } catch (const QString& error) { results.append(QVariantMap{{"error", error}}); }

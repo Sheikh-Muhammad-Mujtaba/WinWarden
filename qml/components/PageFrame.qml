@@ -9,6 +9,7 @@ ScrollView {
     property bool compact: width < Theme.compact
     clip: true
     contentWidth: availableWidth
+    ScrollBar.vertical: AppScrollBar {}
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
     ColumnLayout {
         id: body; objectName: "pageContent"

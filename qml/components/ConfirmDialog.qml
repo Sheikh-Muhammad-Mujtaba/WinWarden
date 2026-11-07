@@ -10,9 +10,11 @@ Dialog {
     property bool canConfirm: true
     signal confirmed()
     default property alias fields: body.data
-    anchors.centerIn: Overlay.overlay
+    parent: Overlay.overlay
+    anchors.centerIn: parent
     width: Math.min(Theme.dialogWidth, parent ? parent.width - Theme.spacing48 : Theme.dialogWidth)
     padding: Theme.spacing24
+    Overlay.modal: Rectangle { color: Theme.overlay }
     modal: true
     focus: true
     closePolicy: Popup.CloseOnEscape
@@ -22,11 +24,15 @@ Dialog {
         id: body; spacing: Theme.spacing16
         UiText { text: control.message; Layout.fillWidth: true; color: Theme.textSecondary; visible: text !== "" }
     }
-    footer: DialogButtonBox {
-        padding: Theme.spacing24; spacing: Theme.spacing8
+    footer: Pane {
+        padding: Theme.spacing24
         background: Item {}
-        AppButton { text: qsTr("Cancel"); DialogButtonBox.buttonRole: DialogButtonBox.RejectRole; onClicked: control.close() }
-        AppButton { objectName: "confirmAction"; text: control.confirmText; variant: control.variant; enabled: control.canConfirm; DialogButtonBox.buttonRole: DialogButtonBox.ActionRole; onClicked: { control.confirmed(); control.close() } }
+        contentItem: RowLayout {
+            spacing: Theme.spacing8
+            Item { Layout.fillWidth: true }
+            AppButton { text: qsTr("Cancel"); onClicked: control.close() }
+            AppButton { objectName: "confirmAction"; text: control.confirmText; variant: control.variant; enabled: control.canConfirm; onClicked: { control.confirmed(); control.close() } }
+        }
     }
     onOpened: forceActiveFocus()
 }

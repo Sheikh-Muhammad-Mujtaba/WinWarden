@@ -9,6 +9,8 @@ enum class ResponseFault { none, after_prepare, copy_write, copy_corrupt, after_
 QVariantMap performResponse(const QString& database, const QString& action, const QString& finding,
     const QString& confirmedPath, const QString& confirmedHash, const QString& destination,
     std::atomic_bool& cancelled, ResponseFault fault = ResponseFault::none);
+QVariantMap deleteVaultCopy(const QString& database, const QString& entry, const QString& confirmedPath,
+    const QString& confirmedHash, std::atomic_bool& cancelled, ResponseFault fault = ResponseFault::none);
 QVariantList recoverResponses(const QString& database);
 QVariantList quarantineEntries(const QString& database);
 }

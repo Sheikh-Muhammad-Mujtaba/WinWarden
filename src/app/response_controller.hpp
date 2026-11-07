@@ -24,11 +24,13 @@ public:
     QVariantList entries() const { return entries_; }
     QVariantList journal() const { return journal_; }
     Q_INVOKABLE bool selectAction(const QString& finding, const QString& action);
+    Q_INVOKABLE bool selectVaultDelete(const QString& entry);
     Q_INVOKABLE void execute(const QString& path, const QString& sha256, const QUrl& destination);
     Q_INVOKABLE void refresh();
     void setTestSelection(const QVariantMap& value) { selection_ = value; emit changed(); }
     void setTestEntries(const QVariantList& value) { entries_ = value; emit changed(); }
 signals:
+    void operationFinished(bool ok, const QString& message);
     void changed();
 private:
     void work(bool recovery, const QString& path = {}, const QString& hash = {}, const QString& destination = {});

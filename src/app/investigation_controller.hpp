@@ -44,11 +44,12 @@ public:
     Q_INVOKABLE void reloadHistory();
     Q_INVOKABLE void loadScan(const QString& id);
     Q_INVOKABLE void exportReport(const QUrl& destination);
-    Q_INVOKABLE void setIgnored(const QString& finding, bool ignored);
+    Q_INVOKABLE bool setIgnored(const QString& finding, bool ignored);
     Q_INVOKABLE void lookupHash(const QString& sha256);
     Q_INVOKABLE void forgetScan(const QString& id);
     Q_INVOKABLE void importGeo(const QUrl& source);
     // Runs collectors without persisting or touching real registry roots in tests.
+    void setTestDrives(const QVariantList& drives) { drives_ = drives; emit drivesChanged(); }
     void setTestReport(const QVariantMap& report) { report_ = report; emit reportChanged(); emit changed(); }
 private:
     void start(const QString& module, const QString& root = {});
@@ -62,6 +63,7 @@ private:
     std::atomic_bool cancelled_{false};
     QPointer<QThread> thread_, drive_thread_;
 signals:
+    void dispositionChanged(const QString& finding, bool ignored);
     void changed();
     void reportChanged();
     void drivesChanged();

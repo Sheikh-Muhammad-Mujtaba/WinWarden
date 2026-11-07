@@ -22,6 +22,7 @@ QtObject {
     readonly property color danger: dark ? "#ffaaa6" : "#a32b35"
     readonly property color info: dark ? "#a8c9ee" : "#365f89"
     readonly property color transparent: "transparent"
+    readonly property color overlay: dark ? "#b3101720" : "#993d5666"
 
     readonly property FontLoader bundledFont: FontLoader { source: "qrc:/ui/fonts/IBMPlexSans.ttf" }
     readonly property string sans: bundledFont.name || "Segoe UI"
@@ -83,6 +84,7 @@ QtObject {
     readonly property int mapHeight: 280
     readonly property int progressHeight: 6
     readonly property real half: 0.5
+    readonly property real scrollMinimum: 0.08
     readonly property real disabledOpacity: 0.65
     readonly property real iconStroke: 1.75
     readonly property int iconViewBox: 24

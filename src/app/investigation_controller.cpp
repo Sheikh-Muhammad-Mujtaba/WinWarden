@@ -261,20 +261,28 @@ void InvestigationController::exportReport(const QUrl& destination) {
     else status_ = "Report exported to " + path;
     emit changed();
 }
-void InvestigationController::setIgnored(const QString& finding, bool ignored) {
-    if (!ready_ || busy_) return;
+bool InvestigationController::setIgnored(const QString& finding, bool ignored) {
+    if (!ready_ || busy_) return false;
     Db db(database_); QString error;
     const bool ok = ignored ? sql(db.connection, "INSERT INTO ignore_rules(id,scope,finding_id,created_utc,reason) VALUES(?,'finding',?,?,?)", {uid(), finding, now(), "User review decision"}, &error)
         : sql(db.connection, "UPDATE ignore_rules SET revoked_utc=? WHERE finding_id=? AND revoked_utc IS NULL", {now(), finding}, &error);
-    if (ok) loadScan(report_.value("id").toString());
-    else { status_ = "Cannot update ignore decision: " + error; emit changed(); }
+    if (ok) {
+        emit dispositionChanged(finding, ignored);
+        auto rows = report_.value("findings").toList();
+        for (auto& item : rows) { auto row = item.toMap(); if (row.value("id") == finding) { row["ignored"] = ignored; item = row; } }
+        report_["findings"] = rows; emit reportChanged();
+        status_ = ignored ? "Finding ignored; evidence retained" : "Finding returned to review";
+    } else status_ = "Cannot update ignore decision: " + error;
+    emit changed();
+    return ok;
 }
-void InvestigationController::lookupHash(const QString& hash) {
+void InvestigationController::lookupHash(const QString& input) {
+    const auto hash = input.trimmed().toLower();
     if (!ready_ || !QRegularExpression("^[a-f0-9]{64}$").match(hash).hasMatch()) return;
     Db db(database_); QSqlQuery q(db.connection);
     q.prepare("SELECT size_bytes,first_seen_utc,last_seen_utc,(SELECT count(*) FROM file_observations WHERE sha256=?) FROM file_contents WHERE sha256=?");
     q.addBindValue(hash); q.addBindValue(hash);
-    if (!q.exec() || !q.next()) { status_ = "Content hash is not in local history"; emit changed(); return; }
+    if (!q.exec() || !q.next()) { content_history_.clear(); status_ = "Content hash is not in local history"; emit changed(); return; }
     content_history_ = {{"sha256", hash}, {"size", q.value(0)}, {"firstSeen", q.value(1)}, {"lastSeen", q.value(2)}, {"observations", q.value(3)}};
     q.prepare("SELECT o.observed_path,o.observed_utc,o.scan_id,f.rule_id,f.verdict,f.explanation,EXISTS(SELECT 1 FROM ignore_rules i WHERE i.finding_id=f.id AND i.revoked_utc IS NULL AND (i.expires_utc IS NULL OR i.expires_utc>?)) FROM file_observations o LEFT JOIN findings f ON f.file_observation_id=o.id WHERE o.sha256=? ORDER BY o.observed_utc DESC LIMIT 100");
     q.addBindValue(now()); q.addBindValue(hash); QVariantList rows;

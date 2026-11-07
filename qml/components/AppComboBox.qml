@@ -25,7 +25,7 @@ ComboBox {
     popup: Popup {
         y: control.height + Theme.spacing4; width: control.width; padding: Theme.spacing4
         implicitHeight: Math.min(contentItem.implicitHeight + Theme.spacing8, Theme.popupHeight)
-        contentItem: ListView { clip: true; implicitHeight: contentHeight; model: control.popup.visible ? control.delegateModel : null; currentIndex: control.highlightedIndex; ScrollIndicator.vertical: ScrollIndicator {} }
+        contentItem: ListView { clip: true; implicitHeight: contentHeight; model: control.popup.visible ? control.delegateModel : null; currentIndex: control.highlightedIndex; ScrollBar.vertical: AppScrollBar {} }
         background: Rectangle { color: Theme.surfaceRaised; radius: Theme.radiusSm; border.color: Theme.borderStrong }
     }
 }
