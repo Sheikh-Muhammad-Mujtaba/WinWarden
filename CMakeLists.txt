@@ -69,10 +69,11 @@ if(ZERODAY_BUILD_GUI)
     endif()
     qt_add_executable(zeroday_scanner src/app/main.cpp)
     set_source_files_properties(qml/Main.qml PROPERTIES QT_RESOURCE_ALIAS Main.qml)
+    set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE QT_RESOURCE_ALIAS Theme.qml)
     qt_add_qml_module(zeroday_scanner
         URI ZeroDayScanner
         VERSION 1.0
-        QML_FILES qml/Main.qml
+        QML_FILES qml/Main.qml qml/Theme.qml
     )
     qt_add_resources(zeroday_backend storage_resources
         PREFIX "/storage"
@@ -95,6 +96,7 @@ if(ZERODAY_BUILD_GUI)
             assets/brand/zeroday-mark.png
             assets/brand/zeroday.ico
     )
+    qt_add_resources(zeroday_backend ui_assets PREFIX "/ui" BASE assets FILES assets/fonts/IBMPlexSans.ttf)
     target_include_directories(zeroday_scanner PRIVATE src)
     target_link_libraries(zeroday_scanner PRIVATE
         zeroday_backend Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::QuickDialogs2)
