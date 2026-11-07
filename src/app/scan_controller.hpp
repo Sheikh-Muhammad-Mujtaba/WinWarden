@@ -1,0 +1,279 @@
+#pragma once
+
+#include "core/domain.hpp"
+#include "app/investigation_controller.hpp"
+#include "app/indicator_store.hpp"
+#include "app/response_controller.hpp"
+
+#include <QAbstractListModel>
+#include <QDateTime>
+#include <QHash>
+#include <QPointer>
+#include <QSqlDatabase>
+#include <QString>
+#include <QThread>
+#include <QUrl>
+#include <QVariantMap>
+
+#include <atomic>
+
+class QFileInfo;
+
+namespace zeroday {
+
+class ExtensionStatsModel final : public QAbstractListModel {
+    Q_OBJECT
+public:
+    enum Roles {
+        ExtensionRole = Qt::UserRole + 1,
+        DiscoveredRole,
+        CompletedRole,
+        SkippedRole,
+        FailedRole,
+        HashedRole,
+        BytesReadRole
+    };
+
+    explicit ExtensionStatsModel(QObject* parent = nullptr);
+    [[nodiscard]] int rowCount(const QModelIndex& parent = {}) const override;
+    [[nodiscard]] QVariant data(const QModelIndex& index, int role) const override;
+    [[nodiscard]] QHash<int, QByteArray> roleNames() const override;
+
+    void replaceFromVariant(const QVariantList& rows);
+    void clear();
+
+private:
+    struct Row {
+        QString extension;
+        quint64 discovered{0};
+        quint64 completed{0};
+        quint64 skipped{0};
+        quint64 failed{0};
+        quint64 hashed{0};
+        quint64 bytes_read{0};
+    };
+    QList<Row> rows_;
+};
+
+class FileObservationModel final : public QAbstractListModel {
+    Q_OBJECT
+public:
+    enum Roles {
+        PathRole = Qt::UserRole + 1,
+        ExtensionRole,
+        OutcomeRole,
+        HashStateRole,
+        Sha256Role,
+        HistoryRole,
+        ReasonRole,
+        ObservedUtcRole
+    };
+
+    explicit FileObservationModel(QObject* parent = nullptr);
+    [[nodiscard]] int rowCount(const QModelIndex& parent = {}) const override;
+    [[nodiscard]] QVariant data(const QModelIndex& index, int role) const override;
+    [[nodiscard]] QHash<int, QByteArray> roleNames() const override;
+
+    void appendObservation(const QVariantMap& row);
+    void clear();
+
+private:
+    static constexpr int max_rows_ = 500;
+    QList<QVariantMap> rows_;
+};
+
+class FindingModel final : public QAbstractListModel {
+    Q_OBJECT
+public:
+    enum Roles {
+        IdRole = Qt::UserRole + 1,
+        PathRole,
+        RuleRole,
+        EvidenceRole,
+        VerdictRole,
+        ExplanationRole,
+        Sha256Role,
+        IgnoredRole
+    };
+
+    explicit FindingModel(QObject* parent = nullptr);
+    [[nodiscard]] int rowCount(const QModelIndex& parent = {}) const override;
+    [[nodiscard]] QVariant data(const QModelIndex& index, int role) const override;
+    [[nodiscard]] QHash<int, QByteArray> roleNames() const override;
+
+    void appendFinding(const QVariantMap& row);
+    [[nodiscard]] bool markIgnored(const QString& id, bool ignored = true);
+    void clear();
+
+private:
+    QList<QVariantMap> rows_;
+};
+
+class NetworkObservationModel final : public QAbstractListModel {
+    Q_OBJECT
+public:
+    enum Roles {
+        ProtocolRole = Qt::UserRole + 1,
+        KindRole,
+        LocalRole,
+        RemoteRole,
+        StateRole,
+        PidRole,
+        VisibilityRole
+    };
+
+    explicit NetworkObservationModel(QObject* parent = nullptr);
+    [[nodiscard]] int rowCount(const QModelIndex& parent = {}) const override;
+    [[nodiscard]] QVariant data(const QModelIndex& index, int role) const override;
+    [[nodiscard]] QHash<int, QByteArray> roleNames() const override;
+
+    void replaceRows(const QList<QVariantMap>& rows);
+
+private:
+    QList<QVariantMap> rows_;
+};
+
+class FileScanWorker final : public QObject {
+    Q_OBJECT
+public:
+    FileScanWorker(QString database_path, QString scan_id, QString root_path,
+                   QString indicator_path = ":/indicators/adfection_iocs.txt");
+    void requestCancel();
+
+public slots:
+    void run();
+
+signals:
+    void statusChanged(const QString& status);
+    void currentPathChanged(const QString& path);
+    void totalsChanged(const QVariantMap& totals, const QVariantList& extension_rows);
+    void observationReady(const QVariantMap& observation);
+    void findingReady(const QVariantMap& finding);
+    void finished(bool cancelled, bool failed, const QString& message);
+
+private:
+    struct HashResult {
+        QString state;
+        QString outcome;
+        QString sha256;
+        quint64 bytes_read{0};
+        QString reason;
+    };
+
+    [[nodiscard]] HashResult hashFile(const QFileInfo& info, const QString& identity);
+    [[nodiscard]] bool persistScanStart(QSqlDatabase& db, QString* error);
+    [[nodiscard]] bool persistObservation(QSqlDatabase& db, const QFileInfo& info, const QString& identity,
+                                          HashResult* hash, bool* seen_before, QString* observation_id,
+                                          QString* error);
+    [[nodiscard]] bool persistHeuristicFinding(QSqlDatabase& db, const QFileInfo& info, const QString& scan_observation_id,
+                                               const QString& sha256, QVariantMap* finding, QString* error);
+    [[nodiscard]] bool persistStatistics(QSqlDatabase& db, const ScanStatistics& stats, QString* error);
+    [[nodiscard]] bool finishScan(QSqlDatabase& db, QStringView state, QString* error);
+    [[nodiscard]] QVariantMap totalsMap(const ScanStatistics& stats) const;
+    [[nodiscard]] QVariantList extensionRows(const ScanStatistics& stats) const;
+
+    QString database_path_;
+    QString scan_id_;
+    QString root_path_;
+    std::atomic_bool cancel_requested_{false};
+    IndicatorStore indicators_;
+    QString indicator_path_;
+};
+
+class ScanController final : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(bool running READ running NOTIFY runningChanged)
+    Q_PROPERTY(bool storageReady READ storageReady CONSTANT)
+    Q_PROPERTY(QString selectedRoot READ selectedRoot NOTIFY selectedRootChanged)
+    Q_PROPERTY(QString status READ status NOTIFY statusChanged)
+    Q_PROPERTY(QString currentPath READ currentPath NOTIFY currentPathChanged)
+    Q_PROPERTY(QString scanId READ scanId NOTIFY scanIdChanged)
+    Q_PROPERTY(qulonglong discovered READ discovered NOTIFY metricsChanged)
+    Q_PROPERTY(qulonglong completed READ completed NOTIFY metricsChanged)
+    Q_PROPERTY(qulonglong skipped READ skipped NOTIFY metricsChanged)
+    Q_PROPERTY(qulonglong failed READ failed NOTIFY metricsChanged)
+    Q_PROPERTY(qulonglong hashed READ hashed NOTIFY metricsChanged)
+    Q_PROPERTY(qulonglong bytesRead READ bytesRead NOTIFY metricsChanged)
+    Q_PROPERTY(qulonglong findingCount READ findingCount NOTIFY findingCountChanged)
+    Q_PROPERTY(qulonglong networkCount READ networkCount NOTIFY networkCountChanged)
+    Q_PROPERTY(QObject* extensionStatsModel READ extensionStatsModel CONSTANT)
+    Q_PROPERTY(QObject* fileObservationModel READ fileObservationModel CONSTANT)
+    Q_PROPERTY(QObject* findingModel READ findingModel CONSTANT)
+    Q_PROPERTY(QObject* networkModel READ networkModel CONSTANT)
+    Q_PROPERTY(QObject* investigation READ investigation CONSTANT)
+    Q_PROPERTY(QObject* response READ response CONSTANT)
+    Q_PROPERTY(bool darkTheme READ darkTheme WRITE setDarkTheme NOTIFY themeChanged)
+
+public:
+    ScanController(bool storage_ready, QString database_path, QObject* parent = nullptr);
+    ~ScanController() override;
+
+    [[nodiscard]] bool running() const { return running_; }
+    [[nodiscard]] bool storageReady() const { return storage_ready_; }
+    [[nodiscard]] QString selectedRoot() const { return selected_root_; }
+    [[nodiscard]] QString status() const { return status_; }
+    [[nodiscard]] QString currentPath() const { return current_path_; }
+    [[nodiscard]] QString scanId() const { return scan_id_; }
+    [[nodiscard]] qulonglong discovered() const { return totals_.discovered; }
+    [[nodiscard]] qulonglong completed() const { return totals_.completed; }
+    [[nodiscard]] qulonglong skipped() const { return totals_.skipped; }
+    [[nodiscard]] qulonglong failed() const { return totals_.failed; }
+    [[nodiscard]] qulonglong hashed() const { return totals_.hashed; }
+    [[nodiscard]] qulonglong bytesRead() const { return totals_.bytes_read; }
+    [[nodiscard]] qulonglong findingCount() const { return finding_count_; }
+    [[nodiscard]] qulonglong networkCount() const { return network_count_; }
+    [[nodiscard]] QObject* extensionStatsModel() { return &extension_model_; }
+    [[nodiscard]] QObject* fileObservationModel() { return &observation_model_; }
+    [[nodiscard]] QObject* findingModel() { return &finding_model_; }
+    [[nodiscard]] QObject* networkModel() { return &network_model_; }
+    [[nodiscard]] QObject* investigation() { return &investigation_; }
+    [[nodiscard]] QObject* response() { return &response_; }
+    bool darkTheme() const { return dark_theme_; }
+    void setDarkTheme(bool value);
+
+    Q_INVOKABLE void setRootFromUrl(const QUrl& url);
+    Q_INVOKABLE void setDriveRoot(const QString& path) { setRootFromUrl(QUrl::fromLocalFile(path)); }
+    Q_INVOKABLE void startScan();
+    Q_INVOKABLE void cancelScan();
+    Q_INVOKABLE void ignoreFinding(const QString& finding_id, bool ignored = true);
+    Q_INVOKABLE void refreshNetworkSnapshot();
+
+signals:
+    void runningChanged();
+    void selectedRootChanged();
+    void statusChanged();
+    void currentPathChanged();
+    void scanIdChanged();
+    void metricsChanged();
+    void findingCountChanged();
+    void networkCountChanged();
+    void themeChanged();
+
+private:
+    void setStatus(QString status);
+    void setRunning(bool running);
+    void resetMetrics();
+    void stopWorkerThread();
+
+    bool storage_ready_{false};
+    bool running_{false};
+    bool dark_theme_{false};
+    QString database_path_;
+    QString selected_root_;
+    QString status_;
+    QString current_path_;
+    QString scan_id_;
+    Counters totals_;
+    qulonglong finding_count_{0};
+    qulonglong network_count_{0};
+    ExtensionStatsModel extension_model_;
+    FileObservationModel observation_model_;
+    FindingModel finding_model_;
+    NetworkObservationModel network_model_;
+    InvestigationController investigation_;
+    ResponseController response_;
+    QPointer<QThread> scan_thread_;
+    QPointer<FileScanWorker> worker_;
+};
+
+} // namespace zeroday

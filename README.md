@@ -1,0 +1,162 @@
+# ZeroDay Scanner
+
+Windows-first C++20 / Qt 6 Quick/QML application, inspired by
+[Zero Breach](https://github.com/interplains/zero-breach).
+
+**Status: Windows development build with tested local scanning and file response.**
+The Qt Quick app supports folder or whole-local-drive inventory, streaming SHA-256,
+405 pinned published indicators, extension counts, hash recurrence, scoped ignore,
+registry/browser/host checks, saved reports and JSON export. Passive Windows
+IPv4/IPv6 socket tables run in a background worker with process correlation and
+an observed communication-path view and optional offline geolocation map.
+Registry target hashes/offline trust, retained DNS events, known driver paths and
+optional pinned YARA-X research patterns are implemented. Windows file findings support explicit
+quarantine, verified restore and permanent deletion through a recovery journal.
+
+This is not complete upstream parity or a production-security certification.
+Some browser decoding/registry heuristics, request telemetry, full upstream fixture
+parity, independent hardening and multi-platform releases remain open.
+See [PLAN.md](PLAN.md), [docs/UPSTREAM_PARITY.md](docs/UPSTREAM_PARITY.md),
+[docs/RESPONSE_SECURITY.md](docs/RESPONSE_SECURITY.md) and
+[docs/VERIFICATION.md](docs/VERIFICATION.md) for exact limits.
+
+## Intended capabilities
+
+- Existing browser/file/Windows host indicator checks and evidence-graded findings.
+- File inventory and progress by extension, including executable/script/documents.
+- SQLite observations and SHA-256 history; repeat hashes mean seen before.
+- Explicit quarantine, verified restore, permanent delete, and scoped ignore.
+- Passive connection/listener inventories, process correlation, communication graph,
+  optional request metadata, and optional offline endpoint geolocation.
+- Responsive GUI, scan history, coverage gaps, local reports, platform capabilities.
+
+## Build the portable core now (Windows)
+
+Requirements: installed MSVC x64 tools, Windows SDK, Visual Studio CMake/Ninja.
+The helper discovers Visual Studio and configures its environment for this process.
+It installs nothing and builds with two jobs for the current 8 GB machine.
+
+```powershell
+./scripts/build.ps1 -Preset core-debug
+```
+
+This builds `build/core-debug/zeroday_core_tests.exe` and runs CTest. This executable
+is a test runner, not the scanner GUI. Build outputs are ignored by Git.
+
+## Build the GUI after Qt SDK setup
+
+This machine has the pinned desktop kit installed at `C:\Qt\6.8.3\msvc2022_64`.
+It includes Core, Gui, Qml, Quick, Quick Controls 2, Quick Dialogs 2, Sql, Network, the
+SQLite plugin, QML linting, and deployment tools. Qt Creator is not required.
+
+```powershell
+./scripts/build.ps1 -Preset desktop-release -QtRoot 'C:\Qt\6.8.3\msvc2022_64'
+```
+
+The current generated executable is:
+
+```text
+build\desktop-release\zeroday_scanner.exe
+```
+
+The build helper now stages the Qt runtime beside the executable by running
+`windeployqt --release --compiler-runtime --qmldir qml` from the imported Visual
+Studio developer environment. This copies the `platforms\qwindows.dll` plugin plus
+Qt 6.8 DirectX shader compiler files such as `dxcompiler.dll` and `dxil.dll`;
+without those files, Windows may show “no Qt platform plugin could be initialized”
+even when `qwindows.dll` is present. Qt builds also expose a
+`zeroday_scanner_qmllint` target; it currently runs clean. Before distribution,
+include the applicable runtime/dependency notices and repeat deployment from a
+clean build.
+
+At launch, the shell creates/migrates its own SQLite database under Qt's
+`QStandardPaths::AppLocalDataLocation`. It displays the actual path and initialization
+errors in Settings. No scan starts on launch. SQLite metadata is not encrypted.
+Schema version 2 migrates version 1 databases and preserves their records.
+Interrupted response journals are checked without automatically changing files.
+
+## Portable core on Linux
+
+With a C++20 compiler, CMake >= 3.24 and Ninja installed:
+
+```sh
+cmake --preset core-debug
+cmake --build --preset core-debug
+ctest --preset core-debug
+```
+
+Linux/Android GUI builds and OS collectors have not been verified. Android needs a
+matching Qt Android kit, SDK/NDK and JDK; its supported scan scope will be narrower.
+
+## Schema validation
+
+Python 3 is a development-test dependency only, not an application runtime dependency.
+The standard library's SQLite module validates the bundled migration in memory:
+
+```text
+python tests/test_schema.py
+```
+
+On this machine, the initial schema tests used Python already present in Kali WSL:
+
+```powershell
+wsl -d kali-linux --exec python3 /mnt/c/Users/dell/Downloads/ctf/zeroday_scanner/tests/test_schema.py
+```
+
+## Layout
+
+```text
+assets/brand/    original supplied artwork, FFmpeg crops, embedded-image SVGs, Windows icon
+src/core/        portable evidence, action-policy, and statistics types
+src/app/         Qt bootstrap, local SQLite initialization, read-only scan worker
+src/storage/     versioned schema
+src/platform/    bounded Windows/local collectors and optional pattern engine
+src/response/    explicit Windows file response and journal recovery
+qml/            responsive shell
+tests/          synthetic core and schema checks
+scripts/        repeatable build helper
+docs/           architecture, parity matrix, verification, attribution
+```
+
+Read [AGENTS.md](AGENTS.md) before changing code. Third-party licensing and reference
+provenance are recorded in [docs/ATTRIBUTION.md](docs/ATTRIBUTION.md). Pinned IOC
+data and separately licensed research rules are included with their notices.
+
+## Optional patterns and Windows package
+
+Run `./scripts/install-pattern-engine.ps1` and rebuild to enable the pinned
+YARA-X C API. No Rust compiler is required. The development kit uses about 81 MiB
+plus its 19 MB archive; the runtime DLL adds about 21 MiB to the app. See
+[docs/PATTERN_SCANNING.md](docs/PATTERN_SCANNING.md).
+
+`./scripts/package.ps1 -QtRoot 'C:\Qt\6.8.3\msvc2022_64'` builds/tests and stages a
+fresh portable development folder and ZIP under `dist/`, with Qt plugins,
+dependency notices, SDK SBOMs and a SHA-256 manifest. This is an unsigned local
+test bundle; signing, clean-machine acceptance and public licensing review remain
+open. Keep the folder intact; the EXE depends on its accompanying files.
+
+`zeroday_scanner.exe --smoke-test` renders with a disposable database and exits.
+It does not scan files or profiles. Normal launch uses the persistent workspace.
+
+## Branding and resizing
+
+The logo now uses the user's original image, cropped with FFmpeg, rather than a
+redrawn approximation. PNGs are used directly in QML, matching SVG files embed the
+same original pixels, and a multi-size ICO is embedded in the Windows executable.
+The SVGs preserve appearance but are not editable vector tracings. See
+[assets/brand/README.md](assets/brand/README.md) for crops and reproduction steps.
+
+The window supports sizes down to 360 × 360 logical pixels. Navigation switches
+to a dropdown below 1050 pixels; cards stack according to the available content
+width. Hero and data rows grow with wrapped content, and short windows scroll.
+Desktop CTest includes rendered layout checks for all seven pages, both themes,
+empty and synthetic populated models, long paths/IPv6 addresses, scrolling, and
+keyboard navigation at eight sizes and at 100%/150% display scaling. Captures are
+saved under `build/desktop-release/ui-captures-100pct` and `ui-captures-150pct`.
+
+`zeroday_ui_tests.exe` is a developer test runner; the application to open is
+`zeroday_scanner.exe`. The runner now configures the selected SDK's offscreen
+plugin and QML paths before Qt startup, independently of CTest or shell settings.
+Missing SDK/plugin dependencies produce a console diagnostic before GUI startup.
+Run `build/desktop-release/zeroday_ui_tests.exe --check-startup` for a quick
+headless plugin/QML/render check. It does not scan files or collect connections.

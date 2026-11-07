@@ -1,0 +1,44 @@
+# Reference and dependency provenance
+
+- Zero Breach: https://github.com/interplains/zero-breach
+- Reference commit: `1c7e9b6df81ea45982ec7d0f4fb607ffbbd55e00`.
+- Upstream code is Apache-2.0, with NOTICE attribution to archivegenocide.com.
+- Upstream IOC data has a separate CC0 grant.
+- Optional upstream rules have separate Detection Rule License 1.1 and CC BY-SA
+  4.0 terms; copying/adapting them requires retaining their original attribution
+  and satisfying the applicable terms. They are not covered by the IOC CC0 grant.
+
+The CC0 indicator feed from the pinned revision is vendored under assets/indicators,
+with its original license/provenance file. Apache-2.0 LICENSE and NOTICE are
+retained under third_party/zero-breach. Boundary matching, artifact categories,
+evidence grading and HSTS fingerprint logic are ported/adapted into C++; the
+Python runtime is not required. The indicator date is 2026-10-18 and is shown
+in the app. The two unchanged research rules, original provenance and separate
+licenses are retained under third_party/candiru. Native YARA-X 1.21.0 comes from
+the checksum-pinned official C API release; its BSD license is under
+third_party/yara-x. Inert header/pattern fixtures adapt upstream tests.
+
+Natural Earth public-domain land outlines are included under assets/map with
+their source notice. Endpoint location data is user-supplied and retains its
+own provenance/license; the application does not download a location database.
+
+Qt licenses depend on the chosen modules and distribution model. Use essential
+modules deliberately, inventory them, and meet the applicable LGPL/GPL/commercial
+terms before distributing binaries. Dynamic linking alone is not the entire
+compliance process. No public license for the new project is selected by this file.
+
+Official implementation references:
+
+Brand artwork comes from the user's supplied 1536 × 1024 logo sheet on 2026-11-07.
+It is retained under `assets/brand/reference.png`; FFmpeg crop coordinates and
+conversion steps are documented alongside it. The SVGs embed lossless crops,
+and the Windows icon is resized from the supplied artwork. No new artwork license
+is inferred from the upload.
+
+- https://doc.qt.io/qt-6/cmake-build-qml-application.html
+- https://doc.qt.io/qt-6/qt6-port-to-qt-add-qml-module.html
+- https://doc.qt.io/qt-6/qsqldatabase.html
+- https://doc.qt.io/qt-6/qsqlquery.html
+- https://doc.qt.io/qt-6/qtquick-performance.html
+- https://doc.qt.io/qt-6/windows-deployment.html
+- https://www.qt.io/development/open-source-lgpl-obligations

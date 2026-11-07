@@ -1,0 +1,153 @@
+# Project verification
+
+Date: 2026-11-07 (Asia/Karachi).
+
+Verification results are recorded after execution below. An unexecuted check is
+not a pass. Qt 6.8.3 MSVC x64 is now installed locally and the desktop target
+has been built, linted, deployed, and startup-smoke tested.
+
+## Current Windows acceptance — 2026-11-07 continuation
+
+The entries below supersede the older initialization-only limits later in this
+document. Current build: Qt 6.8.3 MSVC x64, Windows, native YARA-X C API 1.21.0.
+
+- Desktop CTest: all four tests passed. Backend: **331 assertions, zero failures**.
+  The two QML suites cover **448 page/size/theme/data combinations** plus **18
+  response-dialog combinations**, 100% and 150% scaling, keyboard navigation,
+  scrolling, narrow windows, plain-text handling and long paths. No QML warnings.
+- Portable core built independently without Qt and passed CTest. All **13 Python
+  schema tests** pass. Generated QML lint target passes. Git whitespace check
+  passes; Git emits only expected CRLF normalization notices.
+- Startup with the normal Windows Qt platform, launched from a different working
+  directory using --smoke-test: exit 0, empty stderr, disposable database removed.
+  No Qt platform-plugin dialog. App/runtime deployment includes the platform
+  plugin and DirectX shader compiler dependencies.
+- Synthetic filesystem tests: zero-byte, Unicode, multi-chunk, locked, repeated
+  content, hard-link identity deduplication, exact sample vs vulnerable-driver
+  roles, cancellation and terminal counters. No real user directory is scanned.
+- Persistence: fresh schema 2, schema 1 migration/preservation, future-version
+  refusal, interrupted scans, history/ignore/revoke/export/retention, physical-file
+  and network links. An injected SQL trigger abort verifies report rollback and
+  that unsaved reports cannot acquire persisted IDs.
+- Browser/host: disposable Chromium metadata DBs, corrupt DB gaps, no cookie
+  secrets in reports, host vs URL-path references, independent HSTS fingerprint,
+  structured connection records/failed alternatives, separate Firefox cache,
+  hosts/DNS protective blocks, malformed historical DNS XML, known driver hash
+  distinction and offline file probe. Registry tests create/delete only a random
+  HKCU Software/ZeroDayScannerFixture subtree.
+- Patterns: both unchanged Candiru rules run in the real native engine. Inert
+  zero-code PE headers/strings and public pattern fragments match; negative and
+  six-pattern controls do not. Full digest/provenance, size/pruning gaps, remote
+  root refusal, pre-read cancellation and DB persistence pass. No malware used.
+- Network: synthetic contact/attempt/reference classifications and normalized
+  SQLite records; actual controlled loopback TCP listener/established connection,
+  process path/start time, UDP IPv4 and UDP IPv6 are observed through native
+  IP Helper tables. Only loopback traffic is created. OS snapshot observations
+  unrelated to the fixture are not printed, exported or persisted.
+- Geo: longest-prefix lookup, invalid coordinate rejection, unknown/private/
+  mapped-private/reserved exclusion and bundled outline parsing. Render captures
+  cover network and finding pages at narrow/desktop sizes in both themes.
+- Response: real operations only on disposable fixtures. Quarantine/decrypt/hash,
+  restore/new-destination collision, explicit deletion, changed content/hash,
+  protected paths, hard links, ADS, source/ancestor rename attempts, actual NTFS
+  junction, confirmation mismatch, restricted vault/execute permissions,
+  corrupted/failed copies, failed journal progress and interrupted stages pass.
+  Windows symbolic-link creation is explicitly **skipped** because this token
+  lacks the privilege; junction refusal is tested independently.
+
+Logs: build/acceptance.log, build/core-validation.log, build/qmllint-final.log,
+build/startup-smoke.stderr, build/desktop-release/Testing/Temporary/LastTest.log.
+Screenshots: build/desktop-release/ui-captures-100pct and ui-captures-150pct.
+These generated files are local outputs and ignored by Git.
+
+Remaining qualification: full upstream behavioral fixture equivalence; structured
+cache/LevelDB decoding and broader COM checks; egress monitoring and parser
+isolation; long-running whole-drive memory/performance; physical full-disk/power
+loss; hostile concurrent filesystem changes; PID churn/limited privilege; real
+DNS-channel discovery and live browser schema variants; independent security and
+assistive-technology reviews; clean-machine deployment, signing and public-release
+licensing; Linux/Android GUI acceptance. Request/packet capture is not implemented.
+This is a tested Windows development build, not a production-certified antivirus.
+
+## Historical initialization checks
+
+- Portable core MSVC build and CTest: passed (MSVC 19.51.36252.0, CMake 4.3.1,
+  Ninja; one test executable exercises extension counts, history semantics and
+  response-request gates). Command: `./scripts/build.ps1 -Preset core-debug`.
+- Qt SDK install: passed with `aqtinstall` 3.3.0 installing Qt 6.8.3
+  `win64_msvc2022_64` to `C:\Qt\6.8.3\msvc2022_64`. The kit size measured about
+  1.91 GiB and includes `Qt6Config.cmake`, `qmake`, `qmllint`, and `windeployqt`.
+- Qt desktop build and CTest: passed. Command:
+  `./scripts/build.ps1 -Preset desktop-release -QtRoot 'C:\Qt\6.8.3\msvc2022_64'`.
+- QML lint: passed with the generated `zeroday_scanner_qmllint` target after the dashboard/branding refresh.
+- Runtime smoke: passed. `build\desktop-release\zeroday_scanner.exe -platform offscreen`
+  started, created/migrated the local database, and remained running until the
+  smoke test terminated it after startup. A normal Windows launch from
+  `build\desktop-release` was verified after deployment by enumerating the visible
+  process window titled `ZeroDay Scanner`. A modernized dashboard UI and local SVG
+  brand assets were included in the same desktop release build. The earlier platform-plugin dialog was
+  traced to an incomplete manual deployment that had `platforms\qwindows.dll` but
+  lacked Qt 6.8 DirectX shader compiler files; rerunning `windeployqt` from the
+  Visual Studio environment copied `dxcompiler.dll`, `dxil.dll`, and
+  `vc_redist.x64.exe`.
+- SQLite runtime bootstrap: passed. The app-created database at
+  `C:\Users\dell\AppData\Local\ZeroDayScanner\ZeroDayScanner\zeroday.sqlite3`
+  reports `user_version=1` and contains the expected migration tables.
+- SQLite migration and constraint tests: all 12 passed using existing Python in
+  Kali WSL, including repeated-hash scan history and persisted extension statistics.
+  Command: `wsl -d kali-linux --exec python3 /mnt/c/Users/dell/Downloads/ctf/zeroday_scanner/tests/test_schema.py`.
+- Git whitespace/patch check: passed with `git diff --check` on the initialized
+  source files. Git repository initialized on `main`; no commit or remote created.
+
+## Limits
+
+Core tests use synthetic values and do not touch scan targets. Schema tests use
+SQLite in memory. Runtime smoke validates application startup and database
+bootstrap. The separate UI checks below exercise rendering and navigation. They do not yet
+validate file response, map rendering, active capture, IOC/YARA matching, or
+production security. The passive network view was implemented, but no active
+network probing occurred. No quarantine or deletion occurred.
+
+## Original artwork and responsive UI correction — 2026-11-07
+
+- FFmpeg generated exact crops of the supplied logo sheet. Pillow pixel-difference
+  checks confirmed both PNGs match their corresponding source rectangles exactly.
+  Decoding the embedded PNG from each SVG produced byte-identical PNG files.
+  SVGs are image containers, not vector tracings. The executable embeds the ICO
+  made from the supplied icon; QML loads the original PNG crops directly.
+- Desktop CTest now includes `responsive_qml_layout` and `responsive_qml_highdpi`.
+  Both passed: 224 combinations each (448 total), covering seven pages, light/dark,
+  empty/synthetic rows, and 360×640, 620×620, 800×480, 1049×700, 1050×700,
+  1280×720, 1440×900, and 1920×1080 logical windows at 100% and 150% scaling.
+- Assertions cover horizontal text bounds, wrapped text height, viewport width,
+  hero action containment, navigation availability, disabled scan state, and
+  scrolling to the page bottom. Keyboard Home/End and dropdown selection passed.
+  Synthetic records include long paths, full hashes, and IPv6 endpoints. No real
+  file scan, network snapshot, or file response is executed by these UI tests.
+- Rendered screenshots were reviewed at narrow and desktop sizes in both themes;
+  captures are under `build/desktop-release/ui-captures-100pct` and `ui-captures-150pct`.
+  Tests use the Qt offscreen software renderer with installed Windows fonts.
+- Final QML lint passed without warnings. Normal Windows-platform startup was
+  separately verified by enumerating the process window titled `ZeroDay Scanner`;
+  runtime stderr was empty. Build/deployment uses the same Qt 6.8.3 kit.
+
+These checks establish the tested responsive layouts, not Android support, a full
+screen-reader audit, scan performance, or security-feature acceptance.
+
+## UI test platform-plugin startup correction — 2026-11-07
+
+The reported dialog names `zeroday_ui_tests`. Earlier test startup relied on
+CTest-supplied `QT_PLUGIN_PATH` to find `qoffscreen.dll`, while the application
+deployment's `platforms/` directory contains only `qwindows.dll`.
+
+The test runner now obtains plugin/QML locations from the configured Qt kit via
+qmake at build time, selects offscreen/software rendering before constructing
+QGuiApplication, and checks that the plugin can load before GUI startup. CTest
+no longer supplies those paths. The ordinary app's runtime is unchanged.
+
+Standalone `--check-startup` runs passed from a different working directory with
+Qt paths removed from PATH and Qt environment variables cleared; a second run
+also passed with deliberately conflicting plugin paths and `windows` selected
+in the inherited environment. Both loaded QML, rendered a frame, exited 0, and
+reported no stderr. Normal Windows application startup was independently
+rechecked: its process owned a `ZeroDay Scanner` window with empty stderr.

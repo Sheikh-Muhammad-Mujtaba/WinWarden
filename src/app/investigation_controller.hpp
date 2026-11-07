@@ -1,0 +1,70 @@
+#pragma once
+#include <QObject>
+#include <QPointer>
+#include <QThread>
+#include <QVariantMap>
+#include <QUrl>
+#include <atomic>
+
+namespace zeroday {
+class InvestigationController final : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QVariantList drives READ drives NOTIFY drivesChanged)
+    Q_PROPERTY(bool drivesBusy READ drivesBusy NOTIFY drivesChanged)
+    Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    Q_PROPERTY(QString status READ status NOTIFY changed)
+    Q_PROPERTY(QString indicatorInfo READ indicatorInfo CONSTANT)
+    Q_PROPERTY(QVariantMap report READ report NOTIFY reportChanged)
+    Q_PROPERTY(QVariantList history READ history NOTIFY historyChanged)
+    Q_PROPERTY(QVariantMap contentHistory READ contentHistory NOTIFY changed)
+    Q_PROPERTY(QVariantList landPolygons READ landPolygons CONSTANT)
+    Q_PROPERTY(QString geoStatus READ geoStatus NOTIFY changed)
+    Q_PROPERTY(bool patternsAvailable READ patternsAvailable CONSTANT)
+public:
+    InvestigationController(bool ready, QString database, QObject* parent = nullptr);
+    ~InvestigationController() override;
+    QVariantList drives() const { return drives_; }
+    bool drivesBusy() const { return drive_thread_; }
+    bool busy() const { return busy_; }
+    QString status() const { return status_; }
+    QString indicatorInfo() const { return indicator_info_; }
+    QVariantMap report() const { return report_; }
+    QVariantList history() const { return history_; }
+    QVariantMap contentHistory() const { return content_history_; }
+    QVariantList landPolygons() const { return land_; }
+    QString geoStatus() const { return geo_status_; }
+    bool patternsAvailable() const;
+    Q_INVOKABLE void refreshDrives();
+    Q_INVOKABLE void scanRegistry();
+    Q_INVOKABLE void scanBrowsers();
+    Q_INVOKABLE void scanHost();
+    Q_INVOKABLE void scanNetwork();
+    Q_INVOKABLE void scanPatterns(const QString& root);
+    Q_INVOKABLE void cancel();
+    Q_INVOKABLE void reloadHistory();
+    Q_INVOKABLE void loadScan(const QString& id);
+    Q_INVOKABLE void exportReport(const QUrl& destination);
+    Q_INVOKABLE void setIgnored(const QString& finding, bool ignored);
+    Q_INVOKABLE void lookupHash(const QString& sha256);
+    Q_INVOKABLE void forgetScan(const QString& id);
+    Q_INVOKABLE void importGeo(const QUrl& source);
+    // Runs collectors without persisting or touching real registry roots in tests.
+    void setTestReport(const QVariantMap& report) { report_ = report; emit reportChanged(); emit changed(); }
+private:
+    void start(const QString& module, const QString& root = {});
+    QString database_, status_, indicator_info_;
+    bool ready_ = false, busy_ = false;
+    QVariantList drives_, history_;
+    QVariantMap report_;
+    QVariantMap content_history_;
+    QVariantList land_;
+    QString geo_status_;
+    std::atomic_bool cancelled_{false};
+    QPointer<QThread> thread_, drive_thread_;
+signals:
+    void changed();
+    void reportChanged();
+    void drivesChanged();
+    void historyChanged();
+};
+}

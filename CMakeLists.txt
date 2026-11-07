@@ -1,0 +1,149 @@
+cmake_minimum_required(VERSION 3.24)
+project(ZeroDayScanner VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+option(ZERODAY_BUILD_GUI "Build the Qt Quick desktop shell" ON)
+include(CTest)
+
+add_library(zeroday_core STATIC src/core/domain.cpp)
+target_include_directories(zeroday_core PUBLIC src)
+if(MSVC)
+    target_compile_options(zeroday_core PRIVATE /W4 /permissive- /utf-8)
+else()
+    target_compile_options(zeroday_core PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+if(BUILD_TESTING)
+    add_executable(zeroday_core_tests tests/core_tests.cpp)
+    target_link_libraries(zeroday_core_tests PRIVATE zeroday_core)
+    add_test(NAME core_policy_and_counts COMMAND zeroday_core_tests)
+endif()
+
+if(ZERODAY_BUILD_GUI)
+    find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 QuickDialogs2 Sql Network)
+    qt_standard_project_setup(REQUIRES 6.8)
+    add_library(zeroday_backend OBJECT
+        src/app/database.cpp
+        src/app/database.hpp
+        src/app/scan_controller.cpp
+        src/app/scan_controller.hpp
+        src/app/investigation_controller.cpp
+        src/app/investigation_controller.hpp
+        src/app/response_controller.cpp
+        src/app/response_controller.hpp
+        src/app/indicator_store.cpp
+        src/app/geo_store.cpp
+        src/platform/local_paths.cpp
+        src/platform/file_probe.cpp
+        src/platform/patterns.cpp
+        src/platform/registry.cpp
+        src/platform/browser.cpp
+        src/platform/host.cpp
+        src/platform/dns_events.cpp
+        src/platform/network.cpp
+        src/response/response_service.cpp
+    )
+    target_include_directories(zeroday_backend PUBLIC src)
+    target_link_libraries(zeroday_backend PUBLIC zeroday_core Qt6::Core Qt6::Gui Qt6::Sql Qt6::Network)
+    set(ZERODAY_YARAX_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/dependencies/yara-x/1.21.0" CACHE PATH "Optional pinned YARA-X C API kit")
+    if(WIN32 AND EXISTS "${ZERODAY_YARAX_ROOT}/yara_x_capi.dll.lib")
+        file(SHA256 "${ZERODAY_YARAX_ROOT}/yara_x_capi.dll" zeroday_yarax_hash)
+        if(NOT zeroday_yarax_hash STREQUAL "8566a23d8df2bd76570caf36e5587e8bc8a1e6b32f84cf88f59d2b753bb8e4ab")
+            message(FATAL_ERROR "YARA-X DLL differs from pinned 1.21.0. Inspect the dependency kit.")
+        endif()
+        target_include_directories(zeroday_backend PRIVATE "${ZERODAY_YARAX_ROOT}")
+        target_compile_definitions(zeroday_backend PRIVATE ZERODAY_HAVE_YARAX=1)
+        target_link_libraries(zeroday_backend PUBLIC "${ZERODAY_YARAX_ROOT}/yara_x_capi.dll.lib")
+        configure_file("${ZERODAY_YARAX_ROOT}/yara_x_capi.dll" "${CMAKE_CURRENT_BINARY_DIR}/yara_x_capi.dll" COPYONLY)
+        message(STATUS "Optional YARA-X 1.21.0 pattern engine enabled")
+    else()
+        message(STATUS "Optional YARA-X engine unavailable; pattern checks disabled")
+    endif()
+    if(WIN32)
+        target_link_libraries(zeroday_backend PUBLIC advapi32 iphlpapi ws2_32 crypt32 shell32 ole32 uuid wevtapi wintrust)
+    endif()
+    if(MSVC)
+        target_compile_options(zeroday_backend PRIVATE /W4 /permissive- /utf-8)
+    endif()
+    qt_add_executable(zeroday_scanner src/app/main.cpp)
+    set_source_files_properties(qml/Main.qml PROPERTIES QT_RESOURCE_ALIAS Main.qml)
+    qt_add_qml_module(zeroday_scanner
+        URI ZeroDayScanner
+        VERSION 1.0
+        QML_FILES qml/Main.qml
+    )
+    qt_add_resources(zeroday_backend storage_resources
+        PREFIX "/storage"
+        BASE src/storage
+        FILES src/storage/001_initial.sql src/storage/002_reports.sql
+    )
+    qt_add_resources(zeroday_backend indicator_resources PREFIX "/indicators"
+        BASE assets/indicators FILES assets/indicators/adfection_iocs.txt)
+    qt_add_resources(zeroday_backend map_resources PREFIX "/map"
+        BASE assets/map FILES assets/map/land.geojson)
+    qt_add_resources(zeroday_backend pattern_resources PREFIX "/patterns" BASE third_party/candiru
+        FILES third_party/candiru/apt_candiru.yar third_party/candiru/win_devilstongue_auto.yar third_party/candiru/PROVENANCE.json)
+    qt_add_resources(zeroday_scanner brand_resources
+        PREFIX "/brand"
+        BASE assets/brand
+        FILES
+            assets/brand/zeroday-logo.svg
+            assets/brand/zeroday-mark.svg
+            assets/brand/zeroday-logo.png
+            assets/brand/zeroday-mark.png
+            assets/brand/zeroday.ico
+    )
+    target_include_directories(zeroday_scanner PRIVATE src)
+    target_link_libraries(zeroday_scanner PRIVATE
+        zeroday_backend Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::QuickDialogs2)
+    set_target_properties(zeroday_scanner PROPERTIES WIN32_EXECUTABLE TRUE)
+    if(WIN32)
+        target_sources(zeroday_scanner PRIVATE assets/brand/zeroday.rc)
+    endif()
+    if(MSVC)
+        target_compile_options(zeroday_scanner PRIVATE /W4 /permissive- /utf-8)
+    endif()
+    if(BUILD_TESTING)
+        # Use the selected kit, not a developer's shell or a sibling app's deployment.
+        get_target_property(zeroday_qmake Qt6::qmake IMPORTED_LOCATION)
+        execute_process(COMMAND "${zeroday_qmake}" -query QT_INSTALL_PLUGINS
+            OUTPUT_VARIABLE zeroday_test_plugins OUTPUT_STRIP_TRAILING_WHITESPACE
+            COMMAND_ERROR_IS_FATAL ANY)
+        execute_process(COMMAND "${zeroday_qmake}" -query QT_INSTALL_QML
+            OUTPUT_VARIABLE zeroday_test_qml OUTPUT_STRIP_TRAILING_WHITESPACE
+            COMMAND_ERROR_IS_FATAL ANY)
+        qt_add_executable(zeroday_ui_tests tests/ui_layout_tests.cpp)
+        qt_add_executable(zeroday_backend_tests tests/backend_tests.cpp)
+        target_link_libraries(zeroday_backend_tests PRIVATE zeroday_backend)
+        target_compile_definitions(zeroday_backend_tests PRIVATE ZERODAY_TEST_PLUGIN_DIR="${zeroday_test_plugins}")
+        if(MSVC)
+            target_compile_options(zeroday_backend_tests PRIVATE /utf-8)
+        endif()
+        add_test(NAME backend_synthetic_fixtures COMMAND zeroday_backend_tests)
+        set_tests_properties(backend_synthetic_fixtures PROPERTIES
+            ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>" TIMEOUT 60)
+        target_include_directories(zeroday_ui_tests PRIVATE src)
+        target_link_libraries(zeroday_ui_tests PRIVATE zeroday_backend Qt6::Core Qt6::Gui
+            Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Sql)
+        target_compile_definitions(zeroday_ui_tests PRIVATE
+            ZERODAY_QML_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/qml/Main.qml"
+            ZERODAY_TEST_PLUGIN_DIR="${zeroday_test_plugins}"
+            ZERODAY_TEST_QML_DIR="${zeroday_test_qml}")
+        if(MSVC)
+            target_compile_options(zeroday_ui_tests PRIVATE /utf-8)
+        endif()
+        qt_add_resources(zeroday_ui_tests test_brand_resources
+            PREFIX "/brand" BASE assets/brand
+            FILES assets/brand/zeroday-logo.png assets/brand/zeroday-mark.png)
+        add_test(NAME responsive_qml_layout COMMAND zeroday_ui_tests)
+        add_test(NAME responsive_qml_highdpi COMMAND zeroday_ui_tests)
+        set_tests_properties(responsive_qml_layout responsive_qml_highdpi PROPERTIES
+            ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+            TIMEOUT 120)
+        set_property(TEST responsive_qml_layout PROPERTY ENVIRONMENT "QT_SCALE_FACTOR=1")
+        set_property(TEST responsive_qml_highdpi PROPERTY ENVIRONMENT "QT_SCALE_FACTOR=1.5")
+    endif()
+    install(TARGETS zeroday_scanner RUNTIME DESTINATION bin BUNDLE DESTINATION .)
+endif()

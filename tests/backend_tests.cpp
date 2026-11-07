@@ -1,0 +1,464 @@
+#include "app/database.hpp"
+#include "app/scan_controller.hpp"
+#include "platform/collectors.hpp"
+#include "platform/local_paths.hpp"
+#include "response/response_service.hpp"
+#include "app/geo_store.hpp"
+#include "platform/file_probe.hpp"
+#include "app/report_store.hpp"
+#include "platform/patterns.hpp"
+#include <QRegularExpression>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QUdpSocket>
+#include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFile>
+#include <QJsonDocument>
+#include <QElapsedTimer>
+#include <QThread>
+#include <QSet>
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QTemporaryDir>
+#include <QUuid>
+#include <iostream>
+#include <cstring>
+#ifdef Q_OS_WIN
+#define NOMINMAX
+#include <windows.h>
+#include <winioctl.h>
+#endif
+namespace {
+int failures = 0, checks = 0;
+void check(bool value, const QString& label) {
+    ++checks; if (!value) { ++failures; std::cerr << "FAIL: " << label.toStdString() << '\n'; }
+}
+void write(const QString& path, const QByteArray& data) {
+    QDir().mkpath(QFileInfo(path).absolutePath()); QFile file(path);
+    check(file.open(QIODevice::WriteOnly) && file.write(data) == data.size(), "Fixture write: " + path);
+}
+QString hash(const QByteArray& data) { return QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex()); }
+QString uuid() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
+struct Db {
+    QString name = uuid(); QSqlDatabase db = QSqlDatabase::addDatabase("QSQLITE", name);
+    explicit Db(const QString& path) { db.setDatabaseName(path); check(db.open(), db.lastError().text()); }
+    ~Db() { db.close(); db = {}; QSqlDatabase::removeDatabase(name); }
+    QVariant scalar(const QString& sql) { QSqlQuery q(db); check(q.exec(sql), q.lastError().text()); return q.next() ? q.value(0) : QVariant{}; }
+    void exec(const QString& sql) { QSqlQuery q(db); check(q.exec(sql), q.lastError().text()); }
+};
+}
+int main(int argc, char** argv) {
+    QCoreApplication::setLibraryPaths({QStringLiteral(ZERODAY_TEST_PLUGIN_DIR)});
+    QCoreApplication app(argc, argv);
+    QTemporaryDir temp; check(temp.isValid(), "Temporary fixture directory"); const auto root = temp.path();
+    const auto feed = QByteArray("# as-of: 2026-11-07\nfixture.invalid\tcc\tprimary\tfixture-source\n203.0.113.42\tcandiru-ip\tsecondary\tfixture-source\n") +
+        hash("synthetic sample").toUtf8() + "\tsample\tprimary\tfixture-source\n" +
+        hash("synthetic driver").toUtf8() + "\tvuln-driver\tprimary\tfixture-source\n";
+    zeroday::IndicatorStore indicators, published;
+    check(published.load(), "Bundled feed: " + published.error());
+    check(published.size() == 405, "All 405 pinned indicators");
+    check(indicators.parse(feed), "Fixture feed");
+    check(indicators.matchText("https://sub.fixture.invalid/path").size() == 1, "Subdomain matches");
+    check(indicators.matchText("notfixture.invalid fixture.invalid.evil 203.0.113.420").isEmpty(), "Boundary lookalikes do not match");
+    check(indicators.matchText("https://fixture.invalid:443/ 203.0.113.42").size() == 2, "IP and domain matching");
+    check(indicators.matchHash(hash("synthetic driver"))->tier == "vuln-driver", "Driver provenance");
+    zeroday::IndicatorStore invalid;
+    check(!invalid.parse(feed + "bad row\n") && invalid.size() == 0, "Malformed feed fails closed");
+    check(!zeroday::localPathProblem("//server/share/folder").isEmpty(), "Remote paths refused");
+    check(!zeroday::localPathProblem("C:/file.txt:stream").isEmpty(), "Alternate streams refused");
+    zeroday::GeoStore geo;
+    check(geo.parse(R"({"version":1,"source":"Synthetic fixture only","records":[{"cidr":"8.8.0.0/16","latitude":10,"longitude":20,"label":"Broad fixture"},{"cidr":"8.8.8.8/32","latitude":30,"longitude":40,"label":"Specific fixture"},{"cidr":"10.0.0.0/8","latitude":50,"longitude":60,"label":"Must stay unmapped"}]})"), "Offline geo fixture parsed");
+    check(geo.lookup("8.8.8.8").value("label") == "Specific fixture", "Most specific IP prefix wins");
+    check(geo.lookup("10.0.0.1").isEmpty() && geo.lookup("::ffff:10.0.0.1").isEmpty() &&
+        geo.lookup("203.0.113.42").isEmpty() && geo.lookup("2001:db8::1").isEmpty(), "Private/reserved IPs never mapped even when dataset supplies coordinates");
+    check(geo.lookup("1.1.1.1").isEmpty(), "Unknown endpoint has no invented coordinates");
+    check(!geo.parse(R"({"version":1,"source":"invalid","records":[{"cidr":"8.8.8.8/32","latitude":91,"longitude":0}]})"), "Invalid latitude refused");
+    check(!zeroday::GeoStore::landPolygons().isEmpty(), "Bundled map outlines parse");
+    const auto dbPath = root + "/database/test.sqlite";
+    auto status = zeroday::initialize_database(dbPath); check(status.ready, "Schema: " + status.message);
+    { Db db(dbPath); check(db.scalar("PRAGMA user_version").toInt() == 2, "Version 2");
+      db.exec("INSERT INTO scans(id,started_utc,platform,mode,state,configuration_json) VALUES('old','2026-01-01','windows','custom','running','{}')"); }
+    check(zeroday::initialize_database(dbPath).ready, "Migration idempotent");
+    { Db db(dbPath); check(db.scalar("SELECT state FROM scans WHERE id='old'") == "interrupted", "Interrupted scan recovered"); }
+    const auto v1Path = root + "/database/legacy.sqlite";
+    { Db db(v1Path); QFile schema(":/storage/001_initial.sql"); check(schema.open(QIODevice::ReadOnly), "Legacy schema fixture");
+      for (const auto& statement : QString::fromUtf8(schema.readAll()).split("-- statement-break", Qt::SkipEmptyParts)) db.exec(statement);
+      db.exec("PRAGMA user_version=1");
+      db.exec("INSERT INTO file_contents VALUES('" + hash("legacy bytes") + "',12,'2026-01-01','2026-01-01')"); }
+    check(zeroday::initialize_database(v1Path).ready, "Version 1 upgrades to 2");
+    { Db db(v1Path); check(db.scalar("SELECT count(*) FROM file_contents").toInt() == 1, "Migration preserves content history"); db.exec("PRAGMA user_version=999"); }
+    check(!zeroday::initialize_database(v1Path).ready, "Future schema refused without downgrade");
+    const auto files = root + "/files";
+    write(root + "/fixture.tsv", feed);
+    write(files + "/empty", ""); write(files + "/unicode-文件.txt", "plain bytes");
+    write(files + "/invoice.pdf.exe", "synthetic sample"); write(files + "/driver.sys", "synthetic driver");
+    write(files + "/sub/large.bin", QByteArray(3 * 1024 * 1024, 'x'));
+#ifdef Q_OS_WIN
+    const auto native = [](const QString& text) { return QDir::toNativeSeparators(text).toStdWString(); };
+    check(CreateHardLinkW(native(files + "/same-content-link.bin").c_str(), native(files + "/sub/large.bin").c_str(), nullptr), "Hard-link fixture");
+    write(files + "/locked.dat", "locked");
+    HANDLE lock = CreateFileW(native(files + "/locked.dat").c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    check(lock != INVALID_HANDLE_VALUE, "Locked fixture held");
+#endif
+    QVariantMap totals; QVariantList observed, findings; bool finished = false, failed = false;
+    const auto scanId = uuid();
+    zeroday::FileScanWorker worker(dbPath, scanId, files, root + "/fixture.tsv");
+    QObject::connect(&worker, &zeroday::FileScanWorker::totalsChanged, [&](const QVariantMap& map, const QVariantList&) { totals = map; });
+    QObject::connect(&worker, &zeroday::FileScanWorker::observationReady, [&](const QVariantMap& map) { observed.append(map); });
+    QObject::connect(&worker, &zeroday::FileScanWorker::findingReady, [&](const QVariantMap& map) { findings.append(map); });
+    QObject::connect(&worker, &zeroday::FileScanWorker::finished, [&](bool, bool error, const QString& message) { finished = true; failed = error; if (error) std::cerr << message.toStdString() << '\n'; });
+    worker.run();
+#ifdef Q_OS_WIN
+    if (lock != INVALID_HANDLE_VALUE) CloseHandle(lock);
+    check(totals.value("discovered").toInt() == 6, "Unique identities counted once including locked file");
+    check(totals.value("failed").toInt() == 1, "Locked file is failure");
+#else
+    check(totals.value("discovered").toInt() == 5, "File counts");
+#endif
+    check(finished && !failed, "Worker finishes without DB failure");
+    check(totals.value("hashed").toInt() == 5, "Zero-byte, Unicode and multi-chunk hashing");
+    check(totals.value("discovered").toInt() == totals.value("completed").toInt() + totals.value("failed").toInt() + totals.value("skipped").toInt(), "Terminal counts reconcile");
+    bool malicious = false, vulnerable = false, empty = false;
+    for (const auto& value : findings) { const auto row = value.toMap();
+        malicious |= row.value("sha256") == hash("synthetic sample") && row.value("verdict") == "known_malicious";
+        vulnerable |= row.value("sha256") == hash("synthetic driver") && row.value("verdict") == "needs_review"; }
+    for (const auto& value : observed) empty |= value.toMap().value("sha256") == hash("");
+    check(malicious && vulnerable, "Samples and vulnerable drivers have distinct verdicts");
+    check(empty, "Empty-file full hash");
+    zeroday::FileScanWorker repeat(dbPath, uuid(), files, root + "/fixture.tsv"); int seen = 0;
+    QObject::connect(&repeat, &zeroday::FileScanWorker::observationReady, [&](const QVariantMap& map) { if (map.value("history").toString().contains("Seen before", Qt::CaseInsensitive)) ++seen; });
+    repeat.run(); check(seen >= 5, "Repeat hashes recognized");
+    zeroday::FileScanWorker cancel(dbPath, uuid(), files, root + "/fixture.tsv"); bool cancelled = false;
+    cancel.requestCancel();
+    QObject::connect(&cancel, &zeroday::FileScanWorker::finished, [&](bool value, bool, const QString&) { cancelled = value; });
+    cancel.run(); check(cancelled, "Cancellation recorded");
+    zeroday::InvestigationController history(true, dbPath); history.loadScan(scanId);
+    const auto savedFindings = history.report().value("findings").toList();
+    check(savedFindings.size() >= 2, "Persisted findings loaded");
+    if (!savedFindings.isEmpty()) {
+        const auto id = savedFindings.first().toMap().value("id").toString();
+        history.setIgnored(id, true); check(history.report().value("findings").toList().first().toMap().value("ignored").toBool(), "Ignore persisted");
+        history.setIgnored(id, false); check(!history.report().value("findings").toList().first().toMap().value("ignored").toBool(), "Ignore reversible");
+    }
+    history.exportReport(QUrl::fromLocalFile(root + "/report.json")); check(QFileInfo::exists(root + "/report.json"), "Report export");
+    history.lookupHash(hash("synthetic sample"));
+    check(history.contentHistory().value("observations").toInt() == 2, "Hash detail shows recurrence count");
+    const auto profile = root + "/profile"; QDir().mkpath(profile + "/Network");
+    { Db db(profile + "/History"); db.exec("CREATE TABLE urls(url TEXT,visit_count INTEGER,last_visit_time INTEGER)");
+      db.exec("INSERT INTO urls VALUES('https://fixture.invalid/page',1,13300000000000000),('https://clean.invalid/fixture.invalid',1,13300000000000000),('https://notfixture.invalid/',1,0)"); }
+    { Db db(profile + "/Network/Cookies"); db.exec("CREATE TABLE cookies(host_key TEXT,last_access_utc INTEGER,creation_utc INTEGER,encrypted_value BLOB)");
+      db.exec("INSERT INTO cookies VALUES('.fixture.invalid',13300000000000000,13300000000000000,'SECRET_COOKIE_NOT_TO_READ')"); }
+    write(profile + "/Local Storage/fixture", "A reference to fixture.invalid");
+    write(profile + "/Network/TransportSecurity", R"({"sts":[{"host":"kzzDeyVVUPOvHTdWa3LUEL62+7UYKSGJo5DiIYqCZcg=","sts_observed":1700000000}]})");
+    write(profile + "/Network/Network Persistent State", R"({"net":{"http_server_properties":{"servers":[{"server":"https://fixture.invalid:443"},{"server":"https://clean.invalid/fixture.invalid"}],"broken_alternative_services":[{"host":"fixture.invalid"}]}}})");
+    std::atomic_bool stop{false}; auto progress = [](const QString&) {};
+    auto browser = zeroday::collectBrowsers(indicators, stop, progress, {QVariantMap{{"path", profile}, {"name", "Synthetic Chrome"}, {"firefox", false}}});
+    check(!QJsonDocument::fromVariant(browser).toJson().contains("SECRET_COOKIE_NOT_TO_READ"), "No cookie secrets in report");
+    check(browser.value("findings").toList().size() >= 3, "History, cookies and storage matches");
+    bool reference = false, contact = false;
+    for (const auto& value : browser.value("findings").toList()) { reference |= value.toMap().value("evidence") == "referenced"; contact |= value.toMap().value("evidence") == "contacted"; }
+    check(reference && contact, "References and contacts distinguished");
+    bool hsts = false;
+    for (const auto& value : browser.value("findings").toList()) hsts |= value.toMap().value("location").toString().endsWith("/TransportSecurity") && value.toMap().value("evidence") == "contacted";
+    check(hsts, "Chromium HSTS exact fingerprint matched against independent expected value");
+    int connectedOrigins = 0, attemptedOrigins = 0;
+    for (const auto& value : browser.value("findings").toList()) {
+        const auto row = value.toMap();
+        if (row.value("location").toString().endsWith("Network Persistent State")) {
+            connectedOrigins += row.value("evidence") == "contacted";
+            attemptedOrigins += row.value("evidence") == "attempted";
+        }
+    }
+    check(connectedOrigins == 1 && attemptedOrigins == 1, "Parsed origin hosts contact; broken service only attempted; path-only indicator ignored");
+    const auto firefoxRoot = root + "/firefox", firefoxCache = root + "/separate-cache";
+    write(firefoxRoot + "/SiteSecurityServiceState.txt", "fixture.invalid:HSTS\t0\t123\n");
+    write(firefoxCache + "/cache2/entries/synthetic", "Stored reference to fixture.invalid");
+    const auto firefox = zeroday::collectBrowsers(indicators, stop, progress, {QVariantMap{{"path", firefoxRoot}, {"cachePath", firefoxCache}, {"name", "Synthetic Firefox"}, {"firefox", true}}});
+    bool separateCache = false;
+    for (const auto& value : firefox.value("findings").toList()) separateCache |= value.toMap().value("location").toString().startsWith(firefoxCache) && value.toMap().value("evidence") == "referenced";
+    check(separateCache, "Firefox separate local cache discovered without reading user profiles");
+    write(profile + "/History", "corrupt SQLite fixture");
+    browser = zeroday::collectBrowsers(indicators, stop, progress, {QVariantMap{{"path", profile}, {"name", "Synthetic Chrome"}}});
+    bool gap = false;
+    for (const auto& value : browser.value("coverage").toList()) gap |= value.toMap().value("state") == "failed";
+    check(gap, "Corrupt browser DB visible gap");
+    write(root + "/hosts", "127.0.0.1 fixture.invalid\n203.0.113.1 sub.fixture.invalid\n# fixture.invalid\n");
+    const auto host = zeroday::collectHosts(indicators, stop, progress, root + "/hosts",
+        R"([{"Entry":"fixture.invalid","Name":"fixture.invalid","Data":"203.0.113.1"},{"Entry":"blocked.fixture.invalid","Data":"0.0.0.0"}])");
+    QSet<QString> grades;
+    for (const auto& value : host.value("findings").toList()) grades.insert(value.toMap().value("evidence").toString());
+    check(!grades.contains("referenced") && grades.contains("configured") && grades.contains("dns-record") &&
+        host.value("findings").toList().size() == 2 && host.value("dnsProtectiveEntries").toInt() == 1, "Protective hosts/cache blocks do not produce findings");
+    const QStringList events{R"(<Event><System><TimeCreated SystemTime="2026-11-07T00:00:00Z"/></System><EventData><Data Name="QueryName">fixture.invalid</Data><Data Name="QueryStatus">9003</Data></EventData></Event>)", "<broken"};
+    const auto eventReport = zeroday::collectDnsEvents(indicators, stop, progress, &events);
+    const auto driverProbe = zeroday::probeLocalFile(files + "/driver.sys", stop);
+    check(driverProbe.value("sha256") == hash("synthetic driver") && !driverProbe.value("signature").toString().isEmpty(), "Read-only target fingerprint and offline signature metadata");
+    const auto driverReport = zeroday::collectHosts(indicators, stop, progress, root + "/hosts", "[]", files + "/driver.sys");
+    bool driverReview = false;
+    for (const auto& item : driverReport.value("findings").toList()) driverReview |= item.toMap().value("fileSha256") == hash("synthetic driver") && item.toMap().value("verdict") == "needs_review";
+    check(driverReview, "Known driver path preserves legitimate vulnerable-driver distinction");
+    auto savedDriver = driverReport;
+    auto refusedReport = driverReport;
+    { Db db(dbPath); db.exec("CREATE TRIGGER refuse_report BEFORE INSERT ON investigation_reports BEGIN SELECT RAISE(ABORT,'synthetic storage failure'); END"); }
+    check(!zeroday::persistInvestigationReport(dbPath, &refusedReport, "2026-11-07T00:00:00Z", "fixture-date").isEmpty(), "Report write failure surfaced");
+    check(!refusedReport.contains("id") && refusedReport == driverReport, "Failed transaction cannot publish saved IDs or mutate report");
+    { Db db(dbPath); check(db.scalar("SELECT count(*) FROM scans WHERE started_utc='2026-11-07T00:00:00Z'").toInt() == 0, "Failed report transaction rolled back scan and findings"); db.exec("DROP TRIGGER refuse_report"); }
+    check(zeroday::persistInvestigationReport(dbPath, &savedDriver, "2026-11-07T00:00:00Z", "fixture-date").isEmpty(), "Host file report stored atomically");
+    history.loadScan(savedDriver.value("id").toString());
+    bool actionableDriver = false;
+    for (const auto& item : history.report().value("findings").toList()) actionableDriver |= item.toMap().value("artifactKind") == "local_file" && item.toMap().value("sha256") == hash("synthetic driver");
+    check(actionableDriver, "Host hash finding links to a verified physical-file observation");
+    check(eventReport.value("findings").toList().size() == 1 && eventReport.value("findings").toList().first().toMap().value("evidence") == "dns-record", "DNS event is not proof of endpoint contact");
+    check(eventReport.value("coverage").toList().first().toMap().value("state") == "partial", "Malformed historical event is a coverage gap");
+    const QVariantList sockets{
+        QVariantMap{{"remoteAddress", "203.0.113.42"}, {"remote", "203.0.113.42:443"}, {"pid", "42"}, {"state", "established"}},
+        QVariantMap{{"remoteAddress", "203.0.113.42"}, {"remote", "203.0.113.42:80"}, {"pid", "43"}, {"state", "syn_sent"}},
+        QVariantMap{{"remoteAddress", "0.0.0.0"}, {"remote", "0.0.0.0:0"}, {"pid", "44"}, {"state", "listening"}},
+        QVariantMap{{"remoteAddress", "203.0.113.43"}, {"remote", "203.0.113.43:443"}, {"pid", "45"}, {"state", "established"}}
+    };
+    const auto network = zeroday::collectNetwork(indicators, stop, progress, &sockets);
+    check(network.value("observations").toList().size() == 4 && network.value("findings").toList().size() == 2, "Sockets remain observations unless an exact published IP matches");
+    check(network.value("findings").toList().first().toMap().value("evidence") == "contacted" &&
+        network.value("findings").toList().last().toMap().value("evidence") == "attempted", "TCP established and SYN evidence differs");
+    auto persistedNetwork = network;
+    auto socketRows = persistedNetwork.value("observations").toList();
+    for (auto& item : socketRows) {
+        auto row = item.toMap();
+        row["protocol"] = "TCP"; row["family"] = 4; row["kind"] = row.value("state") == "listening" ? "listener" : "connection";
+        row["localAddress"] = "127.0.0.1"; row["localPort"] = 50000; row["remotePort"] = 443;
+        row["processStarted"] = "2026-11-07T00:00:00Z"; row["process"] = "C:/Synthetic/process.exe";
+        row["observed"] = "2026-11-07T00:00:00Z"; row["visibility"] = "Synthetic provider fixture";
+        item = row;
+    }
+    persistedNetwork["observations"] = socketRows;
+    check(zeroday::persistInvestigationReport(dbPath, &persistedNetwork, "2026-11-07T00:00:00Z", "fixture-date").isEmpty(), "Network report and socket evidence stored");
+    if (zeroday::patternEngineAvailable()) {
+        QFile rule(":/patterns/win_devilstongue_auto.yar"); check(rule.open(QIODevice::ReadOnly), "Bundled pattern fixture source");
+        const auto text = QString::fromUtf8(rule.readAll());
+        QRegularExpression sequences(R"(\$sequence_\d+\s*=\s*\{([^}]+)\})");
+        auto at = sequences.globalMatch(text); QByteArray six, seven;
+        for (int i = 0; i < 7 && at.hasNext(); ++i) {
+            const auto hex = at.next().captured(1).replace('?', '0').remove(QRegularExpression("\\s+"));
+            seven.append(QByteArray::fromHex(hex.toLatin1())); seven.append(QByteArray(64, '\0'));
+            if (i == 5) six = seven;
+        }
+        const auto patternRoot = root + "/patterns";
+        write(patternRoot + "/match.fixture", seven); write(patternRoot + "/six.fixture", six);
+        write(patternRoot + "/clean.txt", "ordinary synthetic text");
+        write(patternRoot + "/too-large.fixture", QByteArray(1024 * 1024 + 1, 'x'));
+        write(patternRoot + "/node_modules/skipped.fixture", seven);
+        // Adapted from upstream: inert PE header, zero entry point and zero code sections.
+        QByteArray pe(512, '\0');
+        auto little = [&](int offset, quint32 value, int count) { for (int i = 0; i < count; ++i) pe[offset + i] = static_cast<char>((value >> (8 * i)) & 0xff); };
+        pe[0] = 'M'; pe[1] = 'Z'; little(0x3c, 0x80, 4); pe[0x80] = 'P'; pe[0x81] = 'E';
+        little(0x84, 0x8664, 2); little(0x94, 240, 2); little(0x96, 0x2022, 2); little(0x98, 0x20b, 2);
+        static constexpr char inertStrings[] = "Harmless header and strings; no code sections.\0NtQueryInformationThread\0StackWalk64\0ConvertSidToStringSidW\0SMNew.dll\0";
+        pe.append(inertStrings, sizeof(inertStrings) - 1);
+        write(patternRoot + "/header.fixture", pe);
+        auto patterns = zeroday::collectPatterns(patternRoot, stop, progress);
+        const auto matches = patterns.value("findings").toList();
+        check(patterns.value("checked").toInt() == 4 && matches.size() == 2, "Both pinned rules match inert fixtures; clean and six-pattern controls do not match");
+        check(patterns.value("coverage").toList().last().toMap().value("state") == "partial", "Oversized/pruned files leave explicit pattern gaps");
+        bool malpediaHit = false, msticHit = false;
+        for (const auto& item : matches) {
+            const auto match = item.toMap();
+            check(match.value("evidence") == "file-pattern" && match.value("verdict") == "needs_review", "Pattern hit is not exact sample identification");
+            if (match.value("indicator") == "win_devilstongue_auto") malpediaHit = match.value("fileSha256") == hash(seven) && match.value("license") == "CC BY-SA 4.0";
+            if (match.value("indicator") == "MAL_DevilsTongue_HijackDll") msticHit = match.value("fileSha256") == hash(pe) && match.value("license") == "DRL 1.1";
+        }
+        check(malpediaHit && msticHit, "Both pattern findings retain full digest and separate licenses");
+        check(zeroday::persistInvestigationReport(dbPath, &patterns, "2026-11-07T00:00:00Z", "fixture-date").isEmpty(), "Pattern findings persist as actionable file evidence");
+        std::atomic_bool patternCancelled{true};
+        check(zeroday::collectPatterns(patternRoot, patternCancelled, progress).value("checked").toInt() == 0, "Pattern cancellation before reading");
+        check(zeroday::collectPatterns("//server/share", stop, progress).value("coverage").toList().last().toMap().value("state") == "failed", "Pattern remote root refused");
+    } else std::cout << "SKIP: optional YARA-X not installed\n";
+    { Db db(dbPath); check(db.scalar("SELECT count(*) FROM network_observations WHERE session_id='" + persistedNetwork.value("id").toString() + "'").toInt() == 4, "All synthetic socket observations persisted"); }
+#ifdef Q_OS_WIN
+    // Controlled loopback service; no traffic leaves this machine. Native tables
+    // are inspected in memory, but only this process's fixture sockets are asserted.
+    QTcpServer loopbackServer;
+    check(loopbackServer.listen(QHostAddress::LocalHost, 0), "Controlled loopback listener opened");
+    QTcpSocket loopbackClient;
+    loopbackClient.connectToHost(QHostAddress::LocalHost, loopbackServer.serverPort());
+    check(loopbackClient.waitForConnected(2000) && loopbackServer.waitForNewConnection(2000), "Controlled loopback connection established");
+    auto* accepted = loopbackServer.nextPendingConnection();
+    QUdpSocket udp4, udp6;
+    check(udp4.bind(QHostAddress::LocalHost, 0), "Controlled IPv4 UDP socket bound");
+    const bool hasIpv6 = udp6.bind(QHostAddress::LocalHostIPv6, 0);
+    const auto nativeNetwork = zeroday::collectNetwork(indicators, stop, progress);
+    bool foundListener = false, foundConnection = false, foundUdp = false, foundUdp6 = false, foundProcess = false;
+    for (const auto& item : nativeNetwork.value("observations").toList()) {
+        const auto row = item.toMap();
+        if (row.value("pid").toLongLong() != QCoreApplication::applicationPid()) continue;
+        const auto port = row.value("localPort").toUInt();
+        if (row.value("protocol") == "TCP" && port == loopbackServer.serverPort()) {
+            foundListener |= row.value("kind") == "listener";
+            foundConnection |= row.value("state") == "established";
+            foundProcess |= !row.value("process").toString().isEmpty() && !row.value("processStarted").toString().isEmpty();
+        }
+        if (row.value("protocol") == "UDP") {
+            foundUdp |= row.value("family").toInt() == 4 && port == udp4.localPort();
+            foundUdp6 |= hasIpv6 && row.value("family").toInt() == 6 && port == udp6.localPort();
+        }
+    }
+    check(foundListener && foundConnection && foundProcess, "Native TCP table resolves controlled listener, established state and process lifetime");
+    check(foundUdp, "Native UDP IPv4 fixture discovered");
+    if (hasIpv6) check(foundUdp6, "Native UDP IPv6 fixture discovered");
+    else std::cout << "SKIP: loopback IPv6 unavailable\n";
+    loopbackClient.abort(); if (accepted) { accepted->abort(); delete accepted; }
+    loopbackServer.close(); udp4.close(); udp6.close();
+    const auto registryRoot = QString("Software\\ZeroDayScannerFixture\\") + uuid();
+    const auto sub = registryRoot + "\\{fixture}\\InprocServer32"; HKEY key = nullptr;
+    check(RegCreateKeyExW(HKEY_CURRENT_USER, reinterpret_cast<LPCWSTR>(sub.utf16()), 0, nullptr, 0, KEY_WRITE | KEY_WOW64_64KEY, nullptr, &key, nullptr) == ERROR_SUCCESS, "Synthetic registry subtree");
+    if (key) {
+        const QString value = "C:\\fixture.invalid\\test.dll";
+        check(RegSetValueExW(key, nullptr, 0, REG_SZ, reinterpret_cast<const BYTE*>(value.utf16()), static_cast<DWORD>((value.size() + 1) * 2)) == ERROR_SUCCESS, "Synthetic COM value");
+        RegCloseKey(key);
+        const auto registry = zeroday::collectRegistry(indicators, stop, progress, registryRoot);
+        const auto hits = registry.value("findings").toList();
+        check(!hits.isEmpty(), "Fixture-only COM match");
+        if (!hits.isEmpty()) check(hits.first().toMap().value("evidence") == "persistence", "Registry grade");
+        check(RegDeleteTreeW(HKEY_CURRENT_USER, reinterpret_cast<LPCWSTR>(registryRoot.utf16())) == ERROR_SUCCESS, "Fixture registry subtree removed");
+    }
+#endif
+    stop = true;
+    browser = zeroday::collectBrowsers(indicators, stop, progress, {QVariantMap{{"path", profile}, {"name", "Fixture"}}});
+    check(browser.value("checked").toInt() == 0, "Cancelled browser reads nothing");
+#ifdef Q_OS_WIN
+    // Real file response is exercised only inside this disposable fixture root.
+    stop = false;
+    auto actionFixture = [&](const QString& name, const QByteArray& bytes) {
+        const auto file = root + "/response/" + name; write(file, bytes);
+        const auto finding = uuid(), observation = uuid(), sha = hash(bytes);
+        Db db(dbPath); QSqlQuery query(db.db);
+        auto execute = [&](const QString& sql, const QVariantList& args) {
+            check(query.prepare(sql), query.lastError().text()); for (const auto& arg : args) query.addBindValue(arg);
+            check(query.exec(), query.lastError().text()); query.finish();
+        };
+        execute("INSERT OR IGNORE INTO file_contents(sha256,size_bytes,first_seen_utc,last_seen_utc) VALUES(?,?,?,?)", {sha, bytes.size(), "2026-11-07", "2026-11-07"});
+        execute("INSERT INTO file_observations(id,scan_id,platform_identity,observed_path,extension,sha256,hash_state,outcome,observed_utc) VALUES(?,?,?,?,?,?,'complete','completed',?)",
+            {observation, scanId, zeroday::fileIdentity(file), file, ".fixture", sha, "2026-11-07"});
+        execute("INSERT INTO findings(id,scan_id,file_observation_id,artifact_kind,evidence_digest,evidence_grade,verdict,indicator,indicator_tier,source,rule_id,rule_version,observed_utc,explanation) VALUES(?,?,?,'local_file',?,'on-disk','needs_review',?,'test','fixture','fixture','1','2026-11-07','Synthetic response test')",
+            {finding, scanId, observation, hash(finding.toUtf8()), sha});
+        return QVariantMap{{"id", finding}, {"path", file}, {"hash", sha}};
+    };
+    auto act = [&](const QVariantMap& fixture, const QString& action, const QString& destination = QString{},
+                   zeroday::ResponseFault fault = zeroday::ResponseFault::none) {
+        return zeroday::performResponse(dbPath, action, fixture.value("id").toString(), fixture.value("path").toString(),
+            fixture.value("hash").toString(), destination, stop, fault);
+    };
+    const auto normal = actionFixture("normal.fixture", "PRIVATE_SYNTHETIC_QUARANTINE_BYTES");
+    auto result = act(normal, "quarantine");
+    check(result.value("ok").toBool(), "Quarantine: " + result.value("message").toString());
+    check(!QFileInfo::exists(normal.value("path").toString()), "Verified quarantine removes original");
+    const auto restored = root + "/response/restored.fixture";
+    result = act(normal, "restore", restored);
+    check(result.value("ok").toBool(), "Restore: " + result.value("message").toString());
+    QFile restoredFile(restored);
+    check(restoredFile.open(QIODevice::ReadOnly) && restoredFile.readAll() == "PRIVATE_SYNTHETIC_QUARANTINE_BYTES", "Restore exact bytes"); restoredFile.close();
+    const auto changed = actionFixture("changed.fixture", "original");
+    write(changed.value("path").toString(), "changed");
+    check(!act(changed, "permanent_delete").value("ok").toBool() && QFileInfo::exists(changed.value("path").toString()), "Changed content refused");
+    const auto linked = actionFixture("linked.fixture", "linked fixture");
+    check(CreateHardLinkW(native(root + "/response/alias.fixture").c_str(), native(linked.value("path").toString()).c_str(), nullptr), "Response hard-link fixture");
+    check(!act(linked, "quarantine").value("ok").toBool() && QFileInfo::exists(linked.value("path").toString()), "Hard-link ambiguity refused");
+    const auto gone = actionFixture("delete.fixture", "delete fixture");
+    result = act(gone, "permanent_delete");
+    check(result.value("ok").toBool() && !QFileInfo::exists(gone.value("path").toString()), "Explicit permanent delete fixture");
+    int faultNumber = 0;
+    for (const auto fault : {zeroday::ResponseFault::after_prepare, zeroday::ResponseFault::copy_write, zeroday::ResponseFault::copy_corrupt,
+                            zeroday::ResponseFault::after_copy, zeroday::ResponseFault::database_commit, zeroday::ResponseFault::after_source_removed}) {
+        const auto fixture = actionFixture(QString("failure-%1.fixture").arg(++faultNumber), "fault fixture bytes");
+        result = act(fixture, "quarantine", {}, fault);
+        check(!result.value("ok").toBool(), "Injected failure reported");
+        const bool sourceRemoved = fault == zeroday::ResponseFault::after_source_removed;
+        check(QFileInfo::exists(fixture.value("path").toString()) != sourceRemoved, "Original preserved until verified-copy boundary");
+        zeroday::recoverResponses(dbPath);
+        if (fault == zeroday::ResponseFault::after_copy || fault == zeroday::ResponseFault::database_commit || sourceRemoved) {
+            const auto target = root + QString("/response/recovered-%1.fixture").arg(faultNumber);
+            result = act(fixture, "restore", target);
+            check(result.value("ok").toBool(), "Restart recovery restore: " + result.value("message").toString());
+            QFile recovered(target); check(recovered.open(QIODevice::ReadOnly) && recovered.readAll() == "fault fixture bytes", "Recovery exact bytes");
+        }
+    }
+    const auto restoreFailures = actionFixture("restore-failure.fixture", "restore failure bytes");
+    check(act(restoreFailures, "quarantine").value("ok").toBool(), "Quarantine for restore failure tests");
+    const auto collision = root + "/response/collision.fixture"; write(collision, "DO NOT OVERWRITE");
+    check(!act(restoreFailures, "restore", collision).value("ok").toBool(), "Restore collision refused");
+    QFile collisionFile(collision); check(collisionFile.open(QIODevice::ReadOnly) && collisionFile.readAll() == "DO NOT OVERWRITE", "Collision content preserved"); collisionFile.close();
+    const auto partialRestore = root + "/response/partial.fixture";
+    check(!act(restoreFailures, "restore", partialRestore, zeroday::ResponseFault::restore_write).value("ok").toBool() && !QFileInfo::exists(partialRestore), "Partial restore cleaned up; vault retained");
+    check(act(restoreFailures, "restore", root + "/response/retry.fixture").value("ok").toBool(), "Restore remains possible after write failure");
+    const auto rename = actionFixture("rename.fixture", "rename fixture");
+    check(act(rename, "quarantine", {}, zeroday::ResponseFault::rename_attempt).value("ok").toBool(), "Ancestor and source rename attempts blocked while handles held");
+    const auto ads = actionFixture("streams.fixture", "main stream");
+    write(ads.value("path").toString() + ":extra", "alternate stream");
+    check(!act(ads, "quarantine").value("ok").toBool() && QFileInfo::exists(ads.value("path").toString()), "Alternate stream content never silently discarded");
+    const auto wrongConfirmation = zeroday::performResponse(dbPath, "permanent_delete", ads.value("id").toString(),
+        ads.value("path").toString(), QString(64, '0'), {}, stop);
+    check(!wrongConfirmation.value("ok").toBool(), "Exact hash confirmation enforced");
+    check(!act(restoreFailures, "restore", QCoreApplication::applicationDirPath() + "/forbidden.fixture").value("ok").toBool(), "Protected application destination refused");
+    const auto symlink = root + "/response/symlink.fixture";
+    const bool symlinkCreated = CreateSymbolicLinkW(native(symlink).c_str(), native(ads.value("path").toString()).c_str(), 0x2) != FALSE;
+    if (symlinkCreated) check(!zeroday::localPathProblem(symlink).isEmpty(), "Real symlink refused by local path guard");
+    else std::cout << "SKIP: Windows symbolic-link creation privilege unavailable. NTFS junctions are tested separately.\n";
+    const auto junctionVictim = actionFixture("real/junction.fixture", "junction target");
+    const auto junctionPath = root + "/response/junction";
+    QDir().mkpath(junctionPath);
+    HANDLE junctionHandle = CreateFileW(native(junctionPath).c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+        FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    bool junctionCreated = false;
+    if (junctionHandle != INVALID_HANDLE_VALUE) {
+        const auto print = QDir::toNativeSeparators(root + "/response/real");
+        const auto substitute = QString("\\??\\") + print;
+        const auto subBytes = substitute.size() * 2, printBytes = print.size() * 2;
+        QByteArray buffer(16 + subBytes + 2 + printBytes + 2, '\0');
+        const DWORD tag = IO_REPARSE_TAG_MOUNT_POINT;
+        const WORD dataSize = static_cast<WORD>(buffer.size() - 8), subOffset = 0,
+            subLength = static_cast<WORD>(subBytes), printOffset = static_cast<WORD>(subBytes + 2),
+            printLength = static_cast<WORD>(printBytes);
+        std::memcpy(buffer.data(), &tag, 4); std::memcpy(buffer.data() + 4, &dataSize, 2);
+        std::memcpy(buffer.data() + 8, &subOffset, 2); std::memcpy(buffer.data() + 10, &subLength, 2);
+        std::memcpy(buffer.data() + 12, &printOffset, 2); std::memcpy(buffer.data() + 14, &printLength, 2);
+        std::memcpy(buffer.data() + 16, substitute.utf16(), subBytes);
+        std::memcpy(buffer.data() + 16 + printOffset, print.utf16(), printBytes);
+        DWORD returned = 0;
+        junctionCreated = DeviceIoControl(junctionHandle, FSCTL_SET_REPARSE_POINT, buffer.data(), buffer.size(), nullptr, 0, &returned, nullptr) != FALSE;
+        CloseHandle(junctionHandle);
+    }
+    check(junctionCreated, "Real NTFS junction fixture created");
+    if (junctionCreated) {
+        const auto aliasPath = junctionPath + "/junction.fixture";
+        check(!zeroday::localPathProblem(aliasPath).isEmpty(), "Junction traversal refused");
+        { Db db(dbPath); QSqlQuery q(db.db); q.prepare("UPDATE file_observations SET observed_path=? WHERE id=(SELECT file_observation_id FROM findings WHERE id=?)");
+          q.addBindValue(aliasPath); q.addBindValue(junctionVictim.value("id")); check(q.exec(), q.lastError().text()); }
+        auto aliasFinding = junctionVictim; aliasFinding["path"] = aliasPath;
+        check(!act(aliasFinding, "quarantine").value("ok").toBool() && QFileInfo::exists(junctionVictim.value("path").toString()), "Response rejects junction and preserves target");
+        check(RemoveDirectoryW(native(junctionPath).c_str()), "Remove junction itself without traversing target");
+    }
+    const auto vaultFiles = QDir(root + "/database/quarantine").entryInfoList({"*.zqv"}, QDir::Files);
+    check(!vaultFiles.isEmpty(), "Opaque vault objects exist");
+    for (const auto& file : vaultFiles) {
+        QFile encrypted(file.absoluteFilePath()); check(encrypted.open(QIODevice::ReadOnly), "Vault readable by owner");
+        const auto bytes = encrypted.readAll(); check(!bytes.contains("PRIVATE_SYNTHETIC_QUARANTINE_BYTES"), "Quarantine content encrypted");
+        HANDLE execute = CreateFileW(native(file.absoluteFilePath()).c_str(), FILE_EXECUTE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+        check(execute == INVALID_HANDLE_VALUE, "Vault objects deny execute permission");
+        if (execute != INVALID_HANDLE_VALUE) CloseHandle(execute);
+    }
+#endif
+    auto waitHistory = [&] {
+        QElapsedTimer elapsed; elapsed.start();
+        while (history.busy() && elapsed.elapsed() < 10000) { QCoreApplication::processEvents(); QThread::msleep(1); }
+        check(!history.busy(), "History maintenance completes");
+    };
+    history.forgetScan("old"); waitHistory();
+    { Db db(dbPath); check(db.scalar("SELECT count(*) FROM scans WHERE id='old'").toInt() == 0, "Explicit scan metadata purge"); }
+#ifdef Q_OS_WIN
+    history.forgetScan(scanId); waitHistory();
+    { Db db(dbPath); check(db.scalar("SELECT count(*) FROM scans WHERE id='" + scanId + "'").toInt() == 1, "Response recovery metadata cannot be purged"); }
+#endif
+    std::cout << checks << " backend fixture assertions; " << failures << " failures.\n";
+    return failures ? 1 : 0;
+}

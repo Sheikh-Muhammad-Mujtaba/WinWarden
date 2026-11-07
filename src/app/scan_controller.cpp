@@ -1,0 +1,919 @@
+#include "app/scan_controller.hpp"
+#include "platform/local_paths.hpp"
+
+#include <QCryptographicHash>
+#include <QDir>
+#include <QDirIterator>
+#include <QElapsedTimer>
+#include <QJsonDocument>
+#include <QSettings>
+#include <QFile>
+#include <QFileInfo>
+#include <QProcess>
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QUuid>
+#include <QVariant>
+
+#include <exception>
+#include <utility>
+#include <filesystem>
+#ifdef Q_OS_WIN
+#define NOMINMAX
+#include <windows.h>
+#endif
+
+namespace zeroday {
+namespace {
+
+QString nowUtc() {
+    return QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
+}
+
+QString stripBraces(const QUuid& uuid) {
+    return uuid.toString(QUuid::WithoutBraces);
+}
+
+QString normalizedIdentity(const QFileInfo& info) {
+    QString path = info.canonicalFilePath();
+    if (path.isEmpty()) path = info.absoluteFilePath();
+    path = QDir::cleanPath(path);
+#ifdef Q_OS_WIN
+    path = path.toCaseFolded();
+#endif
+    return QStringLiteral("path:%1").arg(path);
+}
+
+QString extensionForPath(const QString& path) {
+    return QString::fromStdString(extension_category(path.toStdString()));
+}
+
+QString sha256Text(const QString& text) {
+    return QString::fromLatin1(QCryptographicHash::hash(text.toUtf8(), QCryptographicHash::Sha256).toHex());
+}
+
+QString findingRuleFor(const QFileInfo& info, QString* evidence, QString* explanation) {
+    const auto path = info.absoluteFilePath();
+    const auto folded = QDir::fromNativeSeparators(path).toCaseFolded();
+    const auto ext = extensionForPath(path);
+    const auto name = info.fileName().toCaseFolded();
+    const bool executable = ext == QStringLiteral(".exe") || ext == QStringLiteral(".dll") ||
+                            ext == QStringLiteral(".sys") || ext == QStringLiteral(".scr");
+    const bool script = ext == QStringLiteral(".bat") || ext == QStringLiteral(".cmd") ||
+                        ext == QStringLiteral(".ps1") || ext == QStringLiteral(".vbs") ||
+                        ext == QStringLiteral(".js");
+    const bool macro_document = ext == QStringLiteral(".xlsm") || ext == QStringLiteral(".docm") ||
+                                ext == QStringLiteral(".pptm");
+    const bool temp_path = folded.contains(QStringLiteral("/temp/")) || folded.contains(QStringLiteral("/tmp/"));
+    const bool startup_path = folded.contains(QStringLiteral("/start menu/programs/startup/"));
+    const bool double_extension = name.contains(QStringLiteral(".pdf.")) || name.contains(QStringLiteral(".doc.")) ||
+                                  name.contains(QStringLiteral(".xls.")) || name.contains(QStringLiteral(".jpg.")) ||
+                                  name.contains(QStringLiteral(".png."));
+
+    if (startup_path && (executable || script)) {
+        *evidence = QStringLiteral("persistence");
+        *explanation = QStringLiteral("Executable or script is in a user startup location. Review whether this persistence is expected.");
+        return QStringLiteral("local-startup-executable-or-script");
+    }
+    if (double_extension && (executable || script)) {
+        *evidence = QStringLiteral("on-disk");
+        *explanation = QStringLiteral("Filename uses a document/image-looking double extension ending in executable or script content.");
+        return QStringLiteral("double-extension-executable-or-script");
+    }
+    if (temp_path && (executable || script)) {
+        *evidence = QStringLiteral("on-disk");
+        *explanation = QStringLiteral("Executable or script is located in a temporary directory. This can be legitimate, but deserves review.");
+        return QStringLiteral("temp-executable-or-script");
+    }
+    if (macro_document) {
+        *evidence = QStringLiteral("on-disk");
+        *explanation = QStringLiteral("Macro-enabled Office document. Review provenance before opening or enabling content.");
+        return QStringLiteral("macro-enabled-office-document");
+    }
+    return {};
+}
+
+bool execPrepared(QSqlQuery& query, const QString& sql, const QVariantList& values, QString* error) {
+    if (!query.prepare(sql)) {
+        if (error) *error = query.lastError().text();
+        return false;
+    }
+    for (int i = 0; i < values.size(); ++i) query.bindValue(i, values.at(i));
+    if (!query.exec()) {
+        if (error) *error = query.lastError().text();
+        return false;
+    }
+    query.finish();
+    return true;
+}
+
+quint64 valueAsU64(const QVariantMap& map, const QString& key) {
+    return map.value(key).toULongLong();
+}
+
+void closeAndRemove(QSqlDatabase& db, const QString& connection_name) {
+    db.close();
+    db = QSqlDatabase();
+    QSqlDatabase::removeDatabase(connection_name);
+}
+
+
+
+
+
+} // namespace
+
+ExtensionStatsModel::ExtensionStatsModel(QObject* parent) : QAbstractListModel(parent) {}
+
+int ExtensionStatsModel::rowCount(const QModelIndex& parent) const {
+    return parent.isValid() ? 0 : rows_.size();
+}
+
+QVariant ExtensionStatsModel::data(const QModelIndex& index, int role) const {
+    if (!index.isValid() || index.row() < 0 || index.row() >= rows_.size()) return {};
+    const auto& row = rows_.at(index.row());
+    switch (role) {
+    case ExtensionRole: return row.extension;
+    case DiscoveredRole: return QVariant::fromValue(row.discovered);
+    case CompletedRole: return QVariant::fromValue(row.completed);
+    case SkippedRole: return QVariant::fromValue(row.skipped);
+    case FailedRole: return QVariant::fromValue(row.failed);
+    case HashedRole: return QVariant::fromValue(row.hashed);
+    case BytesReadRole: return QVariant::fromValue(row.bytes_read);
+    default: return {};
+    }
+}
+
+QHash<int, QByteArray> ExtensionStatsModel::roleNames() const {
+    return {
+        {ExtensionRole, "extension"},
+        {DiscoveredRole, "discovered"},
+        {CompletedRole, "completed"},
+        {SkippedRole, "skipped"},
+        {FailedRole, "failed"},
+        {HashedRole, "hashed"},
+        {BytesReadRole, "bytesRead"}
+    };
+}
+
+void ExtensionStatsModel::replaceFromVariant(const QVariantList& rows) {
+    beginResetModel();
+    rows_.clear();
+    rows_.reserve(rows.size());
+    for (const auto& value : rows) {
+        const auto map = value.toMap();
+        rows_.append({
+            map.value(QStringLiteral("extension")).toString(),
+            valueAsU64(map, QStringLiteral("discovered")),
+            valueAsU64(map, QStringLiteral("completed")),
+            valueAsU64(map, QStringLiteral("skipped")),
+            valueAsU64(map, QStringLiteral("failed")),
+            valueAsU64(map, QStringLiteral("hashed")),
+            valueAsU64(map, QStringLiteral("bytesRead"))
+        });
+    }
+    endResetModel();
+}
+
+void ExtensionStatsModel::clear() {
+    beginResetModel();
+    rows_.clear();
+    endResetModel();
+}
+
+FileObservationModel::FileObservationModel(QObject* parent) : QAbstractListModel(parent) {}
+
+int FileObservationModel::rowCount(const QModelIndex& parent) const {
+    return parent.isValid() ? 0 : rows_.size();
+}
+
+QVariant FileObservationModel::data(const QModelIndex& index, int role) const {
+    if (!index.isValid() || index.row() < 0 || index.row() >= rows_.size()) return {};
+    const auto& row = rows_.at(index.row());
+    switch (role) {
+    case PathRole: return row.value(QStringLiteral("path"));
+    case ExtensionRole: return row.value(QStringLiteral("extension"));
+    case OutcomeRole: return row.value(QStringLiteral("outcome"));
+    case HashStateRole: return row.value(QStringLiteral("hashState"));
+    case Sha256Role: return row.value(QStringLiteral("sha256"));
+    case HistoryRole: return row.value(QStringLiteral("history"));
+    case ReasonRole: return row.value(QStringLiteral("reason"));
+    case ObservedUtcRole: return row.value(QStringLiteral("observedUtc"));
+    default: return {};
+    }
+}
+
+QHash<int, QByteArray> FileObservationModel::roleNames() const {
+    return {
+        {PathRole, "path"},
+        {ExtensionRole, "extension"},
+        {OutcomeRole, "outcome"},
+        {HashStateRole, "hashState"},
+        {Sha256Role, "sha256"},
+        {HistoryRole, "history"},
+        {ReasonRole, "reason"},
+        {ObservedUtcRole, "observedUtc"}
+    };
+}
+
+void FileObservationModel::appendObservation(const QVariantMap& row) {
+    const int insert_at = rows_.size();
+    beginInsertRows({}, insert_at, insert_at);
+    rows_.append(row);
+    endInsertRows();
+    if (rows_.size() > max_rows_) {
+        beginRemoveRows({}, 0, 0);
+        rows_.removeFirst();
+        endRemoveRows();
+    }
+}
+
+void FileObservationModel::clear() {
+    beginResetModel();
+    rows_.clear();
+    endResetModel();
+}
+
+FindingModel::FindingModel(QObject* parent) : QAbstractListModel(parent) {}
+
+int FindingModel::rowCount(const QModelIndex& parent) const {
+    return parent.isValid() ? 0 : rows_.size();
+}
+
+QVariant FindingModel::data(const QModelIndex& index, int role) const {
+    if (!index.isValid() || index.row() < 0 || index.row() >= rows_.size()) return {};
+    const auto& row = rows_.at(index.row());
+    switch (role) {
+    case IdRole: return row.value(QStringLiteral("id"));
+    case PathRole: return row.value(QStringLiteral("path"));
+    case RuleRole: return row.value(QStringLiteral("rule"));
+    case EvidenceRole: return row.value(QStringLiteral("evidence"));
+    case VerdictRole: return row.value(QStringLiteral("verdict"));
+    case ExplanationRole: return row.value(QStringLiteral("explanation"));
+    case Sha256Role: return row.value(QStringLiteral("sha256"));
+    case IgnoredRole: return row.value(QStringLiteral("ignored"));
+    default: return {};
+    }
+}
+
+QHash<int, QByteArray> FindingModel::roleNames() const {
+    return {
+        {IdRole, "id"},
+        {PathRole, "path"},
+        {RuleRole, "rule"},
+        {EvidenceRole, "evidence"},
+        {VerdictRole, "verdict"},
+        {ExplanationRole, "explanation"},
+        {Sha256Role, "sha256"},
+        {IgnoredRole, "ignored"}
+    };
+}
+
+void FindingModel::appendFinding(const QVariantMap& row) {
+    if (rows_.size() >= 1000) {
+        beginRemoveRows({}, 0, 0); rows_.removeFirst(); endRemoveRows();
+    }
+    const int insert_at = rows_.size();
+    beginInsertRows({}, insert_at, insert_at);
+    rows_.append(row);
+    endInsertRows();
+}
+
+bool FindingModel::markIgnored(const QString& id, bool ignored) {
+    for (int row = 0; row < rows_.size(); ++row) {
+        if (rows_.at(row).value(QStringLiteral("id")).toString() == id) {
+            if (rows_.at(row).value("ignored").toBool() == ignored) return true;
+            rows_[row][QStringLiteral("ignored")] = ignored;
+            const auto index = createIndex(row, 0);
+            emit dataChanged(index, index, {IgnoredRole});
+            return true;
+        }
+    }
+    return false;
+}
+
+void FindingModel::clear() {
+    beginResetModel();
+    rows_.clear();
+    endResetModel();
+}
+
+NetworkObservationModel::NetworkObservationModel(QObject* parent) : QAbstractListModel(parent) {}
+
+int NetworkObservationModel::rowCount(const QModelIndex& parent) const {
+    return parent.isValid() ? 0 : rows_.size();
+}
+
+QVariant NetworkObservationModel::data(const QModelIndex& index, int role) const {
+    if (!index.isValid() || index.row() < 0 || index.row() >= rows_.size()) return {};
+    const auto& row = rows_.at(index.row());
+    switch (role) {
+    case ProtocolRole: return row.value(QStringLiteral("protocol"));
+    case KindRole: return row.value(QStringLiteral("kind"));
+    case LocalRole: return row.value(QStringLiteral("local"));
+    case RemoteRole: return row.value(QStringLiteral("remote"));
+    case StateRole: return row.value(QStringLiteral("state"));
+    case PidRole: return row.value(QStringLiteral("pid"));
+    case VisibilityRole: return row.value(QStringLiteral("visibility"));
+    default: return {};
+    }
+}
+
+QHash<int, QByteArray> NetworkObservationModel::roleNames() const {
+    return {
+        {ProtocolRole, "protocol"},
+        {KindRole, "kind"},
+        {LocalRole, "local"},
+        {RemoteRole, "remote"},
+        {StateRole, "state"},
+        {PidRole, "pid"},
+        {VisibilityRole, "visibility"}
+    };
+}
+
+void NetworkObservationModel::replaceRows(const QList<QVariantMap>& rows) {
+    beginResetModel();
+    rows_ = rows;
+    endResetModel();
+}
+
+FileScanWorker::FileScanWorker(QString database_path, QString scan_id, QString root_path, QString indicator_path)
+    : database_path_(std::move(database_path)), scan_id_(std::move(scan_id)), root_path_(std::move(root_path)),
+      indicator_path_(std::move(indicator_path)) {}
+
+void FileScanWorker::requestCancel() {
+    cancel_requested_.store(true, std::memory_order_relaxed);
+}
+
+void FileScanWorker::run() {
+    QString error;
+    const auto connection_name = QStringLiteral("scan-%1").arg(scan_id_);
+    auto db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection_name);
+    db.setDatabaseName(database_path_);
+    db.setConnectOptions(QStringLiteral("QSQLITE_BUSY_TIMEOUT=5000"));
+    if (!db.open()) {
+        emit finished(false, true, db.lastError().text());
+        closeAndRemove(db, connection_name);
+        return;
+    }
+
+    {
+        QSqlQuery pragma(db);
+        if (!pragma.exec(QStringLiteral("PRAGMA foreign_keys=ON"))) {
+            emit finished(false, true, pragma.lastError().text());
+            closeAndRemove(db, connection_name);
+            return;
+        }
+    }
+
+    QFileInfo root_info(root_path_);
+    if (!root_info.exists() || !root_info.isDir() || !localPathProblem(root_path_).isEmpty()) {
+        emit finished(false, true, QStringLiteral("Selected root is not a readable directory"));
+        closeAndRemove(db, connection_name);
+        return;
+    }
+    if (!persistScanStart(db, &error)) {
+        emit finished(false, true, error);
+        closeAndRemove(db, connection_name);
+        return;
+    }
+
+    if (!indicators_.load(indicator_path_)) {
+        const bool updated = finishScan(db, u"failed", &error);
+        Q_UNUSED(updated);
+        closeAndRemove(db, connection_name);
+        emit finished(false, true, "Indicator set unavailable: " + indicators_.error());
+        return;
+    }
+    emit statusChanged(QStringLiteral("Discovering, hashing and matching published indicators"));
+    ScanStatistics stats;
+    bool failed = false;
+    QString fail_message;
+
+    QElapsedTimer updates, batchTime; updates.start(); batchTime.start();
+    quint64 gaps = 0, duplicatePaths = 0, batch = 0;
+    const auto dbRoot = QFileInfo(database_path_).absolutePath();
+    QStringList pending{root_info.absoluteFilePath()};
+    std::filesystem::directory_iterator iterator, end;
+    auto fsPath = [](const QString& value) {
+#ifdef Q_OS_WIN
+        return std::filesystem::path(value.toStdWString());
+#else
+        return std::filesystem::path(value.toStdString());
+#endif
+    };
+    auto pathString = [](const std::filesystem::path& value) {
+#ifdef Q_OS_WIN
+        return QDir::fromNativeSeparators(QString::fromStdWString(value.wstring()));
+#else
+        return QString::fromStdString(value.string());
+#endif
+    };
+    auto coverage = [&](const QString& check, const QString& state, const QString& reason) {
+        QSqlQuery query(db);
+        if (!execPrepared(query, "INSERT OR REPLACE INTO coverage(scan_id,check_id,state,reason) VALUES(?,?,?,?)",
+            {scan_id_, check, state, reason}, &error)) { failed = true; fail_message = error; }
+    };
+    if (!db.transaction()) { failed = true; fail_message = db.lastError().text(); }
+    while (!failed && (iterator != end || !pending.isEmpty())) {
+        if (cancel_requested_.load(std::memory_order_relaxed)) break;
+        if (iterator == end) {
+            const auto directory = pending.takeLast();
+            auto problem = localPathProblem(directory);
+            std::error_code ec;
+            if (problem.isEmpty()) iterator = std::filesystem::directory_iterator(fsPath(directory), ec);
+            if (ec || !problem.isEmpty()) {
+                ++gaps;
+                if (gaps <= 1000) coverage(directory, "skipped", problem.isEmpty() ? QString::fromStdString(ec.message()) : problem);
+            }
+            continue;
+        }
+        const auto entryPath = pathString(iterator->path());
+        std::error_code incrementError;
+        iterator.increment(incrementError);
+        if (incrementError) { ++gaps; if (gaps <= 1000) coverage(entryPath, "partial", QString::fromStdString(incrementError.message())); }
+        if (QFileInfo(entryPath).absolutePath() == dbRoot || entryPath == dbRoot) {
+            ++gaps; if (gaps <= 1000) coverage("application-data", "skipped", "App database and quarantine storage excluded"); continue;
+        }
+        const auto problem = localPathProblem(entryPath);
+        if (!problem.isEmpty()) { ++gaps; if (gaps <= 1000) coverage(entryPath, "skipped", problem); continue; }
+        const QFileInfo info(entryPath);
+        if (info.isDir()) {
+            if (pending.size() < 100000) pending.append(entryPath);
+            else { ++gaps; coverage("directory-queue", "partial", "100,000 pending-directory limit reached"); }
+            continue;
+        }
+        if (!info.isFile()) continue;
+        auto identity = fileIdentity(info.absoluteFilePath());
+        if (identity.isEmpty()) identity = normalizedIdentity(info);
+        {
+            QSqlQuery duplicate(db);
+            duplicate.prepare("SELECT 1 FROM file_observations WHERE scan_id=? AND platform_identity=?");
+            duplicate.addBindValue(scan_id_); duplicate.addBindValue(identity);
+            if (!duplicate.exec()) { failed = true; fail_message = duplicate.lastError().text(); break; }
+            if (duplicate.next()) { ++duplicatePaths; continue; }
+        }
+        if (updates.elapsed() >= 100) emit currentPathChanged(info.absoluteFilePath());
+        const auto path_for_counts = info.absoluteFilePath();
+        stats.discover(path_for_counts.toStdString());
+
+        HashResult hash;
+        if (cancel_requested_.load(std::memory_order_relaxed)) {
+            hash = {QStringLiteral("skipped"), QStringLiteral("skipped"), {}, 0,
+                    QStringLiteral("Scan cancelled before hashing this file")};
+        } else {
+            hash = hashFile(info, identity);
+        }
+
+        try {
+            stats.finish(path_for_counts.toStdString(),
+                         hash.outcome == QStringLiteral("completed") ? Outcome::completed
+                         : hash.outcome == QStringLiteral("skipped") ? Outcome::skipped
+                                                                    : Outcome::failed,
+                         hash.state == QStringLiteral("complete"), hash.bytes_read);
+        } catch (const std::exception& exception) {
+            failed = true;
+            fail_message = QString::fromUtf8(exception.what());
+            break;
+        }
+
+        bool seen_before = false;
+        QString observation_id;
+        if (!persistObservation(db, info, identity, &hash, &seen_before, &observation_id, &error)) {
+            failed = true;
+            fail_message = error;
+            break;
+        }
+
+        HashMatch match{seen_before, false, Verdict::unclassified};
+        const auto history = hash.sha256.isEmpty()
+                                 ? QStringLiteral("Not hashed")
+                                 : QString::fromStdString(history_label(match));
+        if (stats.totals().discovered <= 500 || updates.elapsed() >= 100) emit observationReady({
+            {QStringLiteral("path"), info.absoluteFilePath()},
+            {QStringLiteral("extension"), extensionForPath(path_for_counts)},
+            {QStringLiteral("outcome"), hash.outcome},
+            {QStringLiteral("hashState"), hash.state},
+            {QStringLiteral("sha256"), hash.sha256},
+            {QStringLiteral("history"), history},
+            {QStringLiteral("reason"), hash.reason},
+            {QStringLiteral("observedUtc"), nowUtc()}
+        });
+        QVariantMap finding;
+        if (hash.state == QStringLiteral("complete") &&
+            !persistHeuristicFinding(db, info, observation_id, hash.sha256, &finding, &error)) {
+            failed = true;
+            fail_message = error;
+            break;
+        }
+        if (!finding.isEmpty()) emit findingReady(finding);
+        if (updates.elapsed() >= 100) { emit totalsChanged(totalsMap(stats), extensionRows(stats)); updates.restart(); }
+        ++batch;
+        if (batch >= 128 || batchTime.elapsed() >= 500) {
+            if (!persistStatistics(db, stats, &error) || !db.commit() || !db.transaction()) { failed = true; fail_message = error.isEmpty() ? db.lastError().text() : error; break; }
+            batch = 0; batchTime.restart();
+        }
+    }
+
+    coverage("filesystem-enumeration", cancel_requested_ ? "cancelled" : failed ? "failed" : gaps ? "partial" : "completed",
+        QString("%1 excluded/unreadable paths; %2 duplicate identities counted once. First 1000 path gaps retained; inaccessible child counts are unknown.").arg(gaps).arg(duplicatePaths));
+    coverage("sha256", cancel_requested_ ? "cancelled" : stats.totals().failed || stats.totals().skipped ? "partial" : "completed",
+        QString("%1 complete hashes; %2 failed and %3 skipped files").arg(stats.totals().hashed).arg(stats.totals().failed).arg(stats.totals().skipped));
+    if (!failed && !persistStatistics(db, stats, &error)) {
+        failed = true;
+        fail_message = error;
+    }
+    const bool cancelled = cancel_requested_.load(std::memory_order_relaxed) && !failed;
+    const auto final_state = failed ? QStringLiteral("failed")
+                           : cancelled ? QStringLiteral("cancelled")
+                           : gaps || stats.totals().failed || stats.totals().skipped ? QStringLiteral("partial")
+                                       : QStringLiteral("completed");
+    if (!finishScan(db, final_state, &error) && !failed) {
+        failed = true;
+        fail_message = error;
+    }
+
+    if (!db.commit()) { failed = true; fail_message = db.lastError().text(); db.rollback(); }
+    closeAndRemove(db, connection_name);
+    emit totalsChanged(totalsMap(stats), extensionRows(stats));
+    emit currentPathChanged({});
+    emit finished(cancelled, failed, failed ? fail_message
+                             : cancelled ? QStringLiteral("Scan cancelled; completed observations were preserved")
+                                         : QStringLiteral("Scan %1; review coverage in saved history").arg(final_state));
+}
+
+FileScanWorker::HashResult FileScanWorker::hashFile(const QFileInfo& info, const QString& identity) {
+#ifdef Q_OS_WIN
+    const auto path = QDir::toNativeSeparators(info.absoluteFilePath());
+    struct Handle { HANDLE value = INVALID_HANDLE_VALUE; ~Handle() { if (value != INVALID_HANDLE_VALUE) CloseHandle(value); } } handle;
+    handle.value = CreateFileW(reinterpret_cast<LPCWSTR>(path.utf16()), GENERIC_READ, FILE_SHARE_READ,
+        nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+    if (handle.value == INVALID_HANDLE_VALUE) return {"failed", "failed", {}, 0, QString("Cannot safely open file (Windows error %1)").arg(GetLastError())};
+    BY_HANDLE_FILE_INFORMATION before{}, after{};
+    if (!GetFileInformationByHandle(handle.value, &before) || (before.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)))
+        return {"skipped", "skipped", {}, 0, "File identity or type cannot be verified"};
+    const auto actual = QString("win:%1:%2:%3").arg(before.dwVolumeSerialNumber).arg(before.nFileIndexHigh).arg(before.nFileIndexLow);
+    wchar_t finalName[32768]{};
+    const DWORD length = GetFinalPathNameByHandleW(handle.value, finalName, 32768, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    auto finalPath = QString::fromWCharArray(finalName, length < 32768 ? length : 0);
+    if (finalPath.startsWith("\\\\?\\")) finalPath.remove(0, 4);
+    if (actual != identity || !length || length >= 32768 || QDir::fromNativeSeparators(finalPath).compare(info.absoluteFilePath(), Qt::CaseInsensitive) != 0)
+        return {"changed", "failed", {}, 0, "File path or identity changed before hashing"};
+    QCryptographicHash hasher(QCryptographicHash::Sha256);
+    QByteArray buffer(1024 * 1024, '\0'); quint64 total = 0;
+    for (;;) {
+        if (cancel_requested_) return {"skipped", "skipped", {}, total, "Cancelled during hashing"};
+        DWORD read = 0;
+        if (!ReadFile(handle.value, buffer.data(), static_cast<DWORD>(buffer.size()), &read, nullptr))
+            return {"failed", "failed", {}, total, QString("Read failed (Windows error %1)").arg(GetLastError())};
+        if (!read) break;
+        total += read; hasher.addData(QByteArrayView(buffer.constData(), read));
+    }
+    if (!GetFileInformationByHandle(handle.value, &after) || before.nFileSizeHigh != after.nFileSizeHigh ||
+        before.nFileSizeLow != after.nFileSizeLow || CompareFileTime(&before.ftLastWriteTime, &after.ftLastWriteTime) != 0 ||
+        total != ((static_cast<quint64>(before.nFileSizeHigh) << 32) | before.nFileSizeLow))
+        return {"changed", "failed", {}, total, "File changed during hashing"};
+    return {"complete", "completed", QString::fromLatin1(hasher.result().toHex()), total, {}};
+#else
+    const auto before_size = static_cast<quint64>(info.size());
+    const auto before_modified = info.lastModified();
+    QFile file(info.absoluteFilePath());
+    if (!file.open(QIODevice::ReadOnly)) {
+        return {QStringLiteral("failed"), QStringLiteral("failed"), {}, 0, file.errorString()};
+    }
+
+    QCryptographicHash hasher(QCryptographicHash::Sha256);
+    quint64 bytes_read = 0;
+    while (!file.atEnd()) {
+        if (cancel_requested_.load(std::memory_order_relaxed)) {
+            return {QStringLiteral("skipped"), QStringLiteral("skipped"), {}, bytes_read,
+                    QStringLiteral("Scan cancelled while hashing this file")};
+        }
+        const QByteArray chunk = file.read(1024 * 1024);
+        if (chunk.isEmpty() && file.error() != QFile::NoError) {
+            return {QStringLiteral("failed"), QStringLiteral("failed"), {}, bytes_read, file.errorString()};
+        }
+        bytes_read += static_cast<quint64>(chunk.size());
+        hasher.addData(chunk);
+    }
+
+    const QFileInfo after(info.absoluteFilePath());
+    if (static_cast<quint64>(after.size()) != before_size || after.lastModified() != before_modified || fileIdentity(info.absoluteFilePath()) != identity) {
+        return {QStringLiteral("changed"), QStringLiteral("failed"), {}, bytes_read,
+                QStringLiteral("File changed while it was being hashed")};
+    }
+
+    return {QStringLiteral("complete"), QStringLiteral("completed"),
+            QString::fromLatin1(hasher.result().toHex()), bytes_read, {}};
+#endif
+}
+
+bool FileScanWorker::persistScanStart(QSqlDatabase& db, QString* error) {
+    QSqlQuery query(db);
+    return execPrepared(query,
+        QStringLiteral("INSERT INTO scans(id, started_utc, platform, mode, state, configuration_json) VALUES(?,?,?,?,?,?)"),
+        {scan_id_, nowUtc(), QStringLiteral("windows"), QStringLiteral("custom"), QStringLiteral("running"),
+         QString::fromUtf8(QJsonDocument::fromVariant(QVariantMap{{"collector", "filesystem_inventory_v2"}, {"root", root_path_}}).toJson(QJsonDocument::Compact))},
+        error);
+}
+
+bool FileScanWorker::persistObservation(QSqlDatabase& db, const QFileInfo& info, const QString& identity,
+                                        HashResult* hash, bool* seen_before, QString* observation_id, QString* error) {
+    QSqlQuery query(db);
+    const auto observed = nowUtc();
+    if (hash->state == QStringLiteral("complete")) {
+        if (!query.prepare(QStringLiteral("SELECT first_seen_utc FROM file_contents WHERE sha256=?"))) {
+            if (error) *error = query.lastError().text();
+            return false;
+        }
+        query.bindValue(0, hash->sha256);
+        if (!query.exec()) {
+            if (error) *error = query.lastError().text();
+            return false;
+        }
+        *seen_before = query.next();
+        query.finish();
+
+        if (!execPrepared(query,
+            QStringLiteral("INSERT OR IGNORE INTO file_contents(sha256,size_bytes,first_seen_utc,last_seen_utc) VALUES(?,?,?,?)"),
+            {hash->sha256, QVariant::fromValue(static_cast<qlonglong>(info.size())), observed, observed}, error))
+            return false;
+        if (!execPrepared(query,
+            QStringLiteral("UPDATE file_contents SET last_seen_utc=? WHERE sha256=?"),
+            {observed, hash->sha256}, error))
+            return false;
+    } else {
+        *seen_before = false;
+    }
+
+    *observation_id = stripBraces(QUuid::createUuid());
+    return execPrepared(query,
+        QStringLiteral("INSERT INTO file_observations(id,scan_id,platform_identity,observed_path,extension,sha256,hash_state,outcome,observed_utc,reason) "
+                       "VALUES(?,?,?,?,?,?,?,?,?,?)"),
+        {*observation_id, scan_id_, identity, info.absoluteFilePath(), extensionForPath(info.absoluteFilePath()),
+         hash->sha256.isEmpty() ? QVariant{} : QVariant(hash->sha256), hash->state, hash->outcome, observed,
+         hash->reason.isEmpty() ? QVariant{} : QVariant(hash->reason)},
+        error);
+}
+
+bool FileScanWorker::persistHeuristicFinding(QSqlDatabase& db, const QFileInfo& info, const QString& scan_observation_id,
+                                             const QString& sha256, QVariantMap* finding, QString* error) {
+    QString evidence;
+    QString explanation;
+    auto rule = findingRuleFor(info, &evidence, &explanation);
+    QString indicator = extensionForPath(info.absoluteFilePath()), tier = "heuristic-review",
+        source = "zeroday-scanner-local-heuristics", verdict = "needs_review", version = "2";
+    if (const auto* match = indicators_.matchHash(sha256)) {
+        rule = match->tier == "vuln-driver" ? "published-vulnerable-driver-hash" : "published-sample-hash";
+        evidence = "on-disk"; indicator = match->value; tier = match->tier; source = match->source; version = indicators_.asOf();
+        verdict = match->tier == "vuln-driver" ? "needs_review" : "known_malicious";
+        explanation = match->tier == "vuln-driver" ? "Exact published hash of a legitimate but vulnerable driver. Presence alone is not proof of spyware or exploitation." :
+            "Complete SHA-256 matches a published spyware sample indicator. The match identifies content, not whether it executed.";
+    }
+    if (rule.isEmpty()) return true;
+
+    const auto id = stripBraces(QUuid::createUuid());
+    const auto digest = sha256Text(sha256 + u'|' + rule + u'|' + info.absoluteFilePath());
+    QSqlQuery query(db);
+    if (!execPrepared(query,
+        QStringLiteral("INSERT INTO findings(id,scan_id,file_observation_id,artifact_kind,evidence_digest,evidence_grade,"
+                       "verdict,indicator,indicator_tier,source,rule_id,rule_version,observed_utc,explanation) "
+                       "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)"),
+        {id, scan_id_, scan_observation_id, QStringLiteral("local_file"), digest, evidence,
+         verdict, indicator, tier, source, rule, version, nowUtc(), explanation},
+        error))
+        return false;
+
+    *finding = {
+        {QStringLiteral("id"), id},
+        {QStringLiteral("path"), info.absoluteFilePath()},
+        {QStringLiteral("rule"), rule},
+        {QStringLiteral("evidence"), evidence},
+        {QStringLiteral("verdict"), verdict},
+        {QStringLiteral("explanation"), explanation},
+        {QStringLiteral("sha256"), sha256},
+        {QStringLiteral("ignored"), false}
+    };
+    return true;
+}
+
+bool FileScanWorker::persistStatistics(QSqlDatabase& db, const ScanStatistics& stats, QString* error) {
+    QSqlQuery query(db);
+    if (!execPrepared(query, QStringLiteral("DELETE FROM extension_statistics WHERE scan_id=?"), {scan_id_}, error))
+        return false;
+    for (const auto& [extension, counters] : stats.extensions()) {
+        if (!execPrepared(query,
+            QStringLiteral("INSERT INTO extension_statistics(scan_id,extension,discovered,completed,skipped,failed,hashed,bytes_read) "
+                           "VALUES(?,?,?,?,?,?,?,?)"),
+            {scan_id_, QString::fromStdString(extension), QVariant::fromValue(counters.discovered),
+             QVariant::fromValue(counters.completed), QVariant::fromValue(counters.skipped),
+             QVariant::fromValue(counters.failed), QVariant::fromValue(counters.hashed),
+             QVariant::fromValue(counters.bytes_read)}, error))
+            return false;
+    }
+    return true;
+}
+
+bool FileScanWorker::finishScan(QSqlDatabase& db, QStringView state, QString* error) {
+    QSqlQuery query(db);
+    return execPrepared(query, QStringLiteral("UPDATE scans SET state=?, finished_utc=? WHERE id=?"),
+                        {state.toString(), nowUtc(), scan_id_}, error);
+}
+
+QVariantMap FileScanWorker::totalsMap(const ScanStatistics& stats) const {
+    const auto& totals = stats.totals();
+    return {
+        {QStringLiteral("discovered"), QVariant::fromValue(totals.discovered)},
+        {QStringLiteral("completed"), QVariant::fromValue(totals.completed)},
+        {QStringLiteral("skipped"), QVariant::fromValue(totals.skipped)},
+        {QStringLiteral("failed"), QVariant::fromValue(totals.failed)},
+        {QStringLiteral("hashed"), QVariant::fromValue(totals.hashed)},
+        {QStringLiteral("bytesRead"), QVariant::fromValue(totals.bytes_read)}
+    };
+}
+
+QVariantList FileScanWorker::extensionRows(const ScanStatistics& stats) const {
+    QVariantList rows;
+    for (const auto& [extension, counters] : stats.extensions()) {
+        rows.append(QVariantMap{
+            {QStringLiteral("extension"), QString::fromStdString(extension)},
+            {QStringLiteral("discovered"), QVariant::fromValue(counters.discovered)},
+            {QStringLiteral("completed"), QVariant::fromValue(counters.completed)},
+            {QStringLiteral("skipped"), QVariant::fromValue(counters.skipped)},
+            {QStringLiteral("failed"), QVariant::fromValue(counters.failed)},
+            {QStringLiteral("hashed"), QVariant::fromValue(counters.hashed)},
+            {QStringLiteral("bytesRead"), QVariant::fromValue(counters.bytes_read)}
+        });
+    }
+    return rows;
+}
+
+ScanController::ScanController(bool storage_ready, QString database_path, QObject* parent)
+    : QObject(parent), storage_ready_(storage_ready), database_path_(std::move(database_path)),
+      investigation_(storage_ready_, database_path_, this), response_(storage_ready_, database_path_, this) {
+    if (storage_ready_) dark_theme_ = QSettings().value("appearance/dark", false).toBool();
+    connect(&investigation_, &InvestigationController::reportChanged, this, [this] {
+        const auto report = investigation_.report();
+        for (const auto& item : report.value("findings").toList()) {
+            const auto finding = item.toMap();
+            const bool updated = finding_model_.markIgnored(finding.value("id").toString(), finding.value("ignored").toBool());
+            Q_UNUSED(updated);
+        }
+        if (report.value("module") != "network") return;
+        QList<QVariantMap> rows;
+        for (const auto& entry : report.value("observations").toList()) rows.append(entry.toMap());
+        network_model_.replaceRows(rows); network_count_ = rows.size(); emit networkCountChanged();
+    });
+    setStatus(storage_ready_ ? QStringLiteral("Choose a folder to start a read-only inventory scan")
+                             : QStringLiteral("Local database is unavailable; scanning is disabled"));
+}
+
+ScanController::~ScanController() {
+    if (worker_) worker_->requestCancel();
+    stopWorkerThread();
+}
+
+void ScanController::setRootFromUrl(const QUrl& url) {
+    const auto path = QDir::cleanPath(url.isLocalFile() ? url.toLocalFile() : url.toString());
+    if (path == selected_root_) return;
+    selected_root_ = path;
+    emit selectedRootChanged();
+    if (!running_) {
+        setStatus(selected_root_.isEmpty() ? QStringLiteral("Choose a folder to start a read-only inventory scan")
+                                           : QStringLiteral("Ready to scan selected folder"));
+    }
+}
+
+void ScanController::startScan() {
+    if (running_ || scan_thread_ || response_.busy() || investigation_.busy()) return;
+    if (!storage_ready_) {
+        setStatus(QStringLiteral("Local database is unavailable; scanning is disabled"));
+        return;
+    }
+    QFileInfo root(selected_root_);
+    if (selected_root_.isEmpty() || !root.exists() || !root.isDir() || !localPathProblem(selected_root_).isEmpty()) {
+        setStatus(QStringLiteral("Choose a valid local folder first"));
+        return;
+    }
+
+    resetMetrics();
+    scan_id_ = stripBraces(QUuid::createUuid());
+    emit scanIdChanged();
+    auto* thread = new QThread(this);
+    auto* worker = new FileScanWorker(database_path_, scan_id_, root.absoluteFilePath());
+    scan_thread_ = thread;
+    worker_ = worker;
+    worker->moveToThread(thread);
+    connect(thread, &QThread::started, worker, &FileScanWorker::run);
+    connect(worker, &FileScanWorker::statusChanged, this, &ScanController::setStatus);
+    connect(worker, &FileScanWorker::currentPathChanged, this, [this](const QString& path) {
+        if (current_path_ == path) return;
+        current_path_ = path;
+        emit currentPathChanged();
+    });
+    connect(worker, &FileScanWorker::totalsChanged, this, [this](const QVariantMap& totals, const QVariantList& extension_rows) {
+        totals_.discovered = valueAsU64(totals, QStringLiteral("discovered"));
+        totals_.completed = valueAsU64(totals, QStringLiteral("completed"));
+        totals_.skipped = valueAsU64(totals, QStringLiteral("skipped"));
+        totals_.failed = valueAsU64(totals, QStringLiteral("failed"));
+        totals_.hashed = valueAsU64(totals, QStringLiteral("hashed"));
+        totals_.bytes_read = valueAsU64(totals, QStringLiteral("bytesRead"));
+        extension_model_.replaceFromVariant(extension_rows);
+        emit metricsChanged();
+    });
+    connect(worker, &FileScanWorker::observationReady, &observation_model_, &FileObservationModel::appendObservation);
+    connect(worker, &FileScanWorker::findingReady, this, [this](const QVariantMap& finding) {
+        finding_model_.appendFinding(finding);
+        ++finding_count_;
+        emit findingCountChanged();
+    });
+    connect(worker, &FileScanWorker::finished, worker, &QObject::deleteLater);
+    connect(worker, &FileScanWorker::finished, thread, &QThread::quit);
+    connect(worker, &FileScanWorker::finished, this, [this, thread, worker](bool cancelled, bool failed, const QString& message) {
+        Q_UNUSED(cancelled);
+        Q_UNUSED(failed);
+        Q_UNUSED(thread);
+        Q_UNUSED(worker);
+        setStatus(message);
+        investigation_.reloadHistory();
+        worker_ = nullptr;
+        setRunning(false);
+    });
+    connect(thread, &QThread::finished, this, [this, thread] { if (scan_thread_ == thread) scan_thread_ = nullptr; });
+    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+    setRunning(true);
+    setStatus(QStringLiteral("Starting scan"));
+    thread->start();
+}
+
+void ScanController::cancelScan() {
+    if (!running_ || !worker_) return;
+    worker_->requestCancel();
+    setStatus(QStringLiteral("Cancelling after the current file operation"));
+}
+
+void ScanController::setDarkTheme(bool value) {
+    if (dark_theme_ == value) return;
+    dark_theme_ = value;
+    if (storage_ready_) QSettings().setValue("appearance/dark", value);
+    emit themeChanged();
+}
+void ScanController::ignoreFinding(const QString& finding_id, bool ignored) {
+    if (finding_id.isEmpty()) return;
+    const auto connection_name = QStringLiteral("ignore-%1").arg(stripBraces(QUuid::createUuid()));
+    auto db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection_name);
+    db.setDatabaseName(database_path_);
+    db.setConnectOptions(QStringLiteral("QSQLITE_BUSY_TIMEOUT=5000"));
+    QString error;
+    if (db.open()) {
+        QSqlQuery query(db);
+        query.exec(QStringLiteral("PRAGMA foreign_keys=ON"));
+        if (ignored) execPrepared(query,
+            QStringLiteral("INSERT INTO ignore_rules(id,scope,finding_id,created_utc,reason) VALUES(?,?,?,?,?)"),
+            {stripBraces(QUuid::createUuid()), QStringLiteral("finding"), finding_id, nowUtc(),
+             QStringLiteral("Ignored from review UI")}, &error);
+        else execPrepared(query, "UPDATE ignore_rules SET revoked_utc=? WHERE finding_id=? AND revoked_utc IS NULL", {nowUtc(), finding_id}, &error);
+    } else {
+        error = db.lastError().text();
+    }
+    closeAndRemove(db, connection_name);
+    if (error.isEmpty() && finding_model_.markIgnored(finding_id, ignored)) setStatus(ignored ? "Finding ignored; evidence preserved" : "Ignore revoked; evidence preserved");
+    if (!error.isEmpty()) setStatus(QStringLiteral("Could not ignore finding: ") + error);
+}
+
+void ScanController::refreshNetworkSnapshot() {
+    investigation_.scanNetwork();
+}
+
+void ScanController::setStatus(QString status) {
+    if (status_ == status) return;
+    status_ = std::move(status);
+    emit statusChanged();
+}
+
+void ScanController::setRunning(bool running) {
+    if (running_ == running) return;
+    running_ = running;
+    emit runningChanged();
+}
+
+void ScanController::resetMetrics() {
+    totals_ = {};
+    finding_count_ = 0;
+    extension_model_.clear();
+    observation_model_.clear();
+    finding_model_.clear();
+    current_path_.clear();
+    emit metricsChanged();
+    emit findingCountChanged();
+    emit currentPathChanged();
+}
+
+void ScanController::stopWorkerThread() {
+    if (!scan_thread_) return;
+    scan_thread_->quit();
+    scan_thread_->wait();
+    scan_thread_ = nullptr;
+}
+
+} // namespace zeroday

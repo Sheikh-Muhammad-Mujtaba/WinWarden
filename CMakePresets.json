@@ -1,0 +1,28 @@
+{
+  "version": 5,
+  "cmakeMinimumRequired": {"major": 3, "minor": 24, "patch": 0},
+  "configurePresets": [
+    {
+      "name": "core-debug",
+      "displayName": "Portable core and tests (no Qt SDK required)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/core-debug",
+      "cacheVariables": {"CMAKE_BUILD_TYPE": "Debug", "ZERODAY_BUILD_GUI": "OFF", "BUILD_TESTING": "ON"}
+    },
+    {
+      "name": "desktop-release",
+      "displayName": "Qt Quick desktop shell and core tests",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/desktop-release",
+      "cacheVariables": {"CMAKE_BUILD_TYPE": "Release", "ZERODAY_BUILD_GUI": "ON", "BUILD_TESTING": "ON"}
+    }
+  ],
+  "buildPresets": [
+    {"name": "core-debug", "configurePreset": "core-debug", "jobs": 2},
+    {"name": "desktop-release", "configurePreset": "desktop-release", "jobs": 2}
+  ],
+  "testPresets": [
+    {"name": "core-debug", "configurePreset": "core-debug", "output": {"outputOnFailure": true}},
+    {"name": "desktop-release", "configurePreset": "desktop-release", "output": {"outputOnFailure": true}}
+  ]
+}

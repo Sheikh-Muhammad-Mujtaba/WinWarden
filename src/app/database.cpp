@@ -1,0 +1,52 @@
+#include "app/database.hpp"
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QSqlDatabase>
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QStandardPaths>
+#include <QUuid>
+#include <QVariant>
+
+namespace zeroday {
+DatabaseStatus initialize_database(const QString& test_path) {
+    const auto root = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    const auto path = test_path.isEmpty() ? QDir(root).filePath("zeroday.sqlite3") : test_path;
+    if ((test_path.isEmpty() && root.isEmpty()) || !QDir().mkpath(QFileInfo(path).absolutePath()))
+        return {false, "Cannot create the local application-data directory", path};
+    const auto name = "bootstrap-" + QUuid::createUuid().toString();
+    DatabaseStatus result{false, {}, path};
+    {
+        auto db = QSqlDatabase::addDatabase("QSQLITE", name);
+        db.setDatabaseName(path); db.setConnectOptions("QSQLITE_BUSY_TIMEOUT=5000");
+        auto migrate = [&]() -> QString {
+            if (!db.open()) return db.lastError().text();
+            QSqlQuery query(db);
+            if (!query.exec("PRAGMA foreign_keys=ON")) return query.lastError().text();
+            if (!query.exec("PRAGMA user_version") || !query.next()) return "Cannot read schema version";
+            const int version = query.value(0).toInt(); query.finish();
+            if (version > 2) return "Database is newer than this application; migration refused";
+            const QStringList migrations{"001_initial.sql", "002_reports.sql"};
+            if (!db.transaction()) return db.lastError().text();
+            for (int next = version; next < migrations.size(); ++next) {
+                QFile migration(":/storage/" + migrations[next]);
+                if (!migration.open(QIODevice::ReadOnly)) { db.rollback(); return "Bundled schema unavailable"; }
+                for (const auto& statement : QString::fromUtf8(migration.readAll()).split("-- statement-break", Qt::SkipEmptyParts)) {
+                    if (!query.exec(statement.trimmed())) { const auto error = query.lastError().text(); db.rollback(); return error; }
+                }
+                if (!query.exec(QString("PRAGMA user_version=%1").arg(next + 1))) { const auto error = query.lastError().text(); db.rollback(); return error; }
+            }
+            if (!query.exec("UPDATE scans SET state='interrupted' WHERE state='running'")) { const auto error = query.lastError().text(); db.rollback(); return error; }
+            query.finish();
+            if (!db.commit()) return db.lastError().text();
+            return {};
+        };
+        result.message = migrate(); result.ready = result.message.isEmpty();
+        if (result.ready) result.message = "Local SQLite schema version 2 ready";
+        db.close();
+    }
+    QSqlDatabase::removeDatabase(name);
+    return result;
+}
+}
