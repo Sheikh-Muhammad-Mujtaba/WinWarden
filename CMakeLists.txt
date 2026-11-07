@@ -25,6 +25,8 @@ if(ZERODAY_BUILD_GUI)
     find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 QuickDialogs2 Sql Network)
     qt_standard_project_setup(REQUIRES 6.8)
     add_library(zeroday_backend OBJECT
+        src/app/ui_state.cpp
+        src/app/ui_state.hpp
         src/app/database.cpp
         src/app/database.hpp
         src/app/scan_controller.cpp
@@ -70,10 +72,15 @@ if(ZERODAY_BUILD_GUI)
     qt_add_executable(zeroday_scanner src/app/main.cpp)
     set_source_files_properties(qml/Main.qml PROPERTIES QT_RESOURCE_ALIAS Main.qml)
     set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE QT_RESOURCE_ALIAS Theme.qml)
+    file(GLOB_RECURSE zeroday_qml CONFIGURE_DEPENDS qml/*.qml qml/*.js)
+    foreach(qml_file IN LISTS zeroday_qml)
+        file(RELATIVE_PATH qml_alias "${CMAKE_CURRENT_SOURCE_DIR}/qml" "${qml_file}")
+        set_source_files_properties("${qml_file}" PROPERTIES QT_RESOURCE_ALIAS "${qml_alias}")
+    endforeach()
     qt_add_qml_module(zeroday_scanner
         URI ZeroDayScanner
         VERSION 1.0
-        QML_FILES qml/Main.qml qml/Theme.qml
+        QML_FILES ${zeroday_qml}
     )
     qt_add_resources(zeroday_backend storage_resources
         PREFIX "/storage"

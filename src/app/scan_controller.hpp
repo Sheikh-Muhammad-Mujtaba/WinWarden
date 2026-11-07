@@ -1,6 +1,11 @@
 #pragma once
 
 #include "core/domain.hpp"
+#include "app/ui_state.hpp"
+#include <QElapsedTimer>
+#include <QTimer>
+#include <condition_variable>
+#include <mutex>
 #include "app/investigation_controller.hpp"
 #include "app/indicator_store.hpp"
 #include "app/response_controller.hpp"
@@ -139,6 +144,8 @@ public:
     FileScanWorker(QString database_path, QString scan_id, QString root_path,
                    QString indicator_path = ":/indicators/adfection_iocs.txt");
     void requestCancel();
+    void requestPause(bool paused);
+    void waitWhilePaused();
 
 public slots:
     void run();
@@ -176,6 +183,9 @@ private:
     QString scan_id_;
     QString root_path_;
     std::atomic_bool cancel_requested_{false};
+    std::mutex pause_mutex_;
+    std::condition_variable pause_condition_;
+    bool pause_requested_ = false;
     IndicatorStore indicators_;
     QString indicator_path_;
 };
@@ -183,6 +193,10 @@ private:
 class ScanController final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool running READ running NOTIFY runningChanged)
+    Q_PROPERTY(bool paused READ paused NOTIFY progressChanged)
+    Q_PROPERTY(double elapsedSeconds READ elapsedSeconds NOTIFY progressChanged)
+    Q_PROPERTY(double filesPerSecond READ filesPerSecond NOTIFY progressChanged)
+    Q_PROPERTY(QObject* ui READ ui CONSTANT)
     Q_PROPERTY(bool storageReady READ storageReady CONSTANT)
     Q_PROPERTY(QString selectedRoot READ selectedRoot NOTIFY selectedRootChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
@@ -209,6 +223,11 @@ public:
     ~ScanController() override;
 
     [[nodiscard]] bool running() const { return running_; }
+    bool paused() const { return paused_; }
+    double elapsedSeconds() const;
+    double filesPerSecond() const;
+    QObject* ui() { return &ui_; }
+    Q_INVOKABLE void setPaused(bool value);
     [[nodiscard]] bool storageReady() const { return storage_ready_; }
     [[nodiscard]] QString selectedRoot() const { return selected_root_; }
     [[nodiscard]] QString status() const { return status_; }
@@ -248,6 +267,7 @@ signals:
     void findingCountChanged();
     void networkCountChanged();
     void themeChanged();
+    void progressChanged();
 
 private:
     void setStatus(QString status);
@@ -257,7 +277,11 @@ private:
 
     bool storage_ready_{false};
     bool running_{false};
-    bool dark_theme_{false};
+    bool dark_theme_{true};
+    bool paused_ = false;
+    QElapsedTimer elapsed_;
+    QTimer progress_timer_;
+    qint64 finished_ms_ = 0, paused_ms_ = 0, pause_start_ms_ = 0;
     QString database_path_;
     QString selected_root_;
     QString status_;
@@ -272,6 +296,7 @@ private:
     NetworkObservationModel network_model_;
     InvestigationController investigation_;
     ResponseController response_;
+    UiState ui_;
     QPointer<QThread> scan_thread_;
     QPointer<FileScanWorker> worker_;
 };

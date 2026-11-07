@@ -343,6 +343,7 @@ FileScanWorker::FileScanWorker(QString database_path, QString scan_id, QString r
 
 void FileScanWorker::requestCancel() {
     cancel_requested_.store(true, std::memory_order_relaxed);
+    pause_condition_.notify_all();
 }
 
 void FileScanWorker::run() {
@@ -416,6 +417,7 @@ void FileScanWorker::run() {
     };
     if (!db.transaction()) { failed = true; fail_message = db.lastError().text(); }
     while (!failed && (iterator != end || !pending.isEmpty())) {
+        waitWhilePaused();
         if (cancel_requested_.load(std::memory_order_relaxed)) break;
         if (iterator == end) {
             const auto directory = pending.takeLast();
@@ -562,6 +564,7 @@ FileScanWorker::HashResult FileScanWorker::hashFile(const QFileInfo& info, const
     QCryptographicHash hasher(QCryptographicHash::Sha256);
     QByteArray buffer(1024 * 1024, '\0'); quint64 total = 0;
     for (;;) {
+        waitWhilePaused();
         if (cancel_requested_) return {"skipped", "skipped", {}, total, "Cancelled during hashing"};
         DWORD read = 0;
         if (!ReadFile(handle.value, buffer.data(), static_cast<DWORD>(buffer.size()), &read, nullptr))
@@ -585,6 +588,7 @@ FileScanWorker::HashResult FileScanWorker::hashFile(const QFileInfo& info, const
     QCryptographicHash hasher(QCryptographicHash::Sha256);
     quint64 bytes_read = 0;
     while (!file.atEnd()) {
+        waitWhilePaused();
         if (cancel_requested_.load(std::memory_order_relaxed)) {
             return {QStringLiteral("skipped"), QStringLiteral("skipped"), {}, bytes_read,
                     QStringLiteral("Scan cancelled while hashing this file")};
@@ -750,8 +754,11 @@ QVariantList FileScanWorker::extensionRows(const ScanStatistics& stats) const {
 
 ScanController::ScanController(bool storage_ready, QString database_path, QObject* parent)
     : QObject(parent), storage_ready_(storage_ready), database_path_(std::move(database_path)),
-      investigation_(storage_ready_, database_path_, this), response_(storage_ready_, database_path_, this) {
-    if (storage_ready_) dark_theme_ = QSettings().value("appearance/dark", false).toBool();
+      investigation_(storage_ready_, database_path_, this), response_(storage_ready_, database_path_, this),
+      ui_(storage_ready_, &observation_model_, &finding_model_, &investigation_, this) {
+    progress_timer_.setInterval(250);
+    connect(&progress_timer_, &QTimer::timeout, this, &ScanController::progressChanged);
+    if (storage_ready_) dark_theme_ = QSettings().value("appearance/dark", true).toBool();
     connect(&investigation_, &InvestigationController::reportChanged, this, [this] {
         const auto report = investigation_.report();
         for (const auto& item : report.value("findings").toList()) {
@@ -774,7 +781,8 @@ ScanController::~ScanController() {
 }
 
 void ScanController::setRootFromUrl(const QUrl& url) {
-    const auto path = QDir::cleanPath(url.isLocalFile() ? url.toLocalFile() : url.toString());
+    if (running_) return;
+    const auto path = url.isEmpty() ? QString{} : QDir::cleanPath(url.isLocalFile() ? url.toLocalFile() : url.toString());
     if (path == selected_root_) return;
     selected_root_ = path;
     emit selectedRootChanged();
@@ -797,6 +805,7 @@ void ScanController::startScan() {
     }
 
     resetMetrics();
+    paused_ = false; paused_ms_ = 0; pause_start_ms_ = 0; finished_ms_ = 0; elapsed_.start();
     scan_id_ = stripBraces(QUuid::createUuid());
     emit scanIdChanged();
     auto* thread = new QThread(this);
@@ -842,6 +851,8 @@ void ScanController::startScan() {
     connect(thread, &QThread::finished, this, [this, thread] { if (scan_thread_ == thread) scan_thread_ = nullptr; });
     connect(thread, &QThread::finished, thread, &QObject::deleteLater);
     setRunning(true);
+    progress_timer_.start();
+    if (ui_.startPaused()) setPaused(true);
     setStatus(QStringLiteral("Starting scan"));
     thread->start();
 }
@@ -849,7 +860,32 @@ void ScanController::startScan() {
 void ScanController::cancelScan() {
     if (!running_ || !worker_) return;
     worker_->requestCancel();
+    setPaused(false);
     setStatus(QStringLiteral("Cancelling after the current file operation"));
+}
+
+void FileScanWorker::requestPause(bool paused) {
+    { std::lock_guard lock(pause_mutex_); pause_requested_ = paused; }
+    pause_condition_.notify_all();
+}
+void FileScanWorker::waitWhilePaused() {
+    std::unique_lock lock(pause_mutex_);
+    pause_condition_.wait(lock, [this] { return !pause_requested_ || cancel_requested_.load(); });
+}
+double ScanController::elapsedSeconds() const {
+    return double(running_ && elapsed_.isValid() ? elapsed_.elapsed() : finished_ms_) / 1000.0;
+}
+double ScanController::filesPerSecond() const {
+    const double active = elapsedSeconds() - double(paused_ms_ + (paused_ ? elapsed_.elapsed() - pause_start_ms_ : 0)) / 1000.0;
+    return active > 0 ? double(totals_.completed + totals_.failed + totals_.skipped) / active : 0;
+}
+void ScanController::setPaused(bool value) {
+    if (!running_ || !worker_ || paused_ == value) return;
+    paused_ = value;
+    if (value) pause_start_ms_ = elapsed_.elapsed();
+    else paused_ms_ += elapsed_.elapsed() - pause_start_ms_;
+    worker_->requestPause(value);
+    emit progressChanged();
 }
 
 void ScanController::setDarkTheme(bool value) {
@@ -893,6 +929,12 @@ void ScanController::setStatus(QString status) {
 
 void ScanController::setRunning(bool running) {
     if (running_ == running) return;
+    if (!running) {
+        if (paused_) { paused_ms_ += elapsed_.elapsed() - pause_start_ms_; paused_ = false; }
+        finished_ms_ = elapsed_.isValid() ? elapsed_.elapsed() : 0;
+        progress_timer_.stop();
+        emit progressChanged();
+    }
     running_ = running;
     emit runningChanged();
 }

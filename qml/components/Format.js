@@ -1,0 +1,11 @@
+.pragma library
+function bytes(value) {
+    var n = Number(value || 0), units = ["B", "KiB", "MiB", "GiB", "TiB"], i = 0;
+    while (n >= 1024 && i < units.length - 1) { n /= 1024; ++i; }
+    return (i ? n.toFixed(1) : n.toFixed(0)) + " " + units[i];
+}
+function count(n) { return Number(n || 0).toLocaleString(Qt.locale(), "f", 0); }
+function duration(seconds) { return Math.floor(seconds / 60) + ":" + ("0" + Math.floor(seconds % 60)).slice(-2); }
+function date(value) { var d = new Date(value); return isNaN(d.getTime()) ? value || "" : d.toLocaleString(Qt.locale(), Locale.ShortFormat); }
+function moduleName(configuration) { try { var c = JSON.parse(configuration); return c.module || c.root || c.rootPath || "filesystem"; } catch (_) { return configuration || ""; } }
+
