@@ -14,7 +14,7 @@ ColumnLayout {
     spacing: Theme.spacing12
     RowLayout {
         Layout.fillWidth: true
-        AppComboBox { id: picker; objectName: "drivePicker"; Layout.fillWidth: true; label: root.busy ? qsTr("Detecting drives…") : qsTr("Choose a drive"); model: root.drives.map(d => (d.name || d.root) + " · " + d.root + " · " + d.kind); enabled: !root.busy && root.drives.length > 0 }
+        AppComboBox { id: picker; objectName: "drivePicker"; Layout.fillWidth: true; label: root.busy ? qsTr("Detecting drives…") : qsTr("Choose a drive"); model: root.drives.map(d => [d.name, d.root, d.kind].filter((part, index, parts) => part && parts.indexOf(part) === index).join(" · ")); enabled: !root.busy && root.drives.length > 0 }
         AppButton { text: qsTr("Refresh"); iconName: "refresh-cw"; loading: root.busy; enabled: !root.busy; tip: qsTr("Detect connected local drives"); onClicked: root.refresh() }
     }
     RowLayout {

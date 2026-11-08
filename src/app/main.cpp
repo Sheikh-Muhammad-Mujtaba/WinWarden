@@ -5,6 +5,8 @@
 #include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
+#include <QQuickWindow>
+#include <QSGRendererInterface>
 #include <QVariant>
 #include <QVariantMap>
 #include <QDir>
@@ -13,7 +15,23 @@
 #include <QTemporaryDir>
 #include <QTimer>
 
+#include <string_view>
+
+namespace {
+// Compatibility path for older GPUs, remote sessions and virtual machines where
+// the default Direct3D 11 scene graph cannot create a device. Opt-in only.
+bool requestsSoftwareRenderer(int argc, char* argv[]) {
+    for (int index = 1; index < argc; ++index) {
+        if (std::string_view(argv[index]) == "--software-renderer") return true;
+    }
+    return false;
+}
+}  // namespace
+
 int main(int argc, char* argv[]) {
+    if (requestsSoftwareRenderer(argc, argv)) {
+        QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
+    }
     QGuiApplication application(argc, argv);
     QCoreApplication::setOrganizationName(QStringLiteral("ZeroDayScanner"));
     QCoreApplication::setApplicationName(QStringLiteral("ZeroDayScanner"));
