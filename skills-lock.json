@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "skills": {
+    "c-systems-programming": {
+      "source": "thebushidocollective/han",
+      "sourceType": "github",
+      "skillPath": "plugins/languages/c/skills/c-systems-programming/SKILL.md",
+      "computedHash": "e9ef9066ffbcf4c865106cf0b480b8255f95ec91747d2fdf0960393c4f4a3e24"
+    },
+    "winui-app": {
+      "source": "openai/skills",
+      "sourceType": "github",
+      "skillPath": "skills/.curated/winui-app/SKILL.md",
+      "computedHash": "d4d9408ca78c5f574af0699ad6749ba840505ba18d0913f470af32d5ffab7c64"
+    }
+  }
+}

@@ -1,0 +1,121 @@
+name: Windows build
+
+# Builds, tests and packages the Qt desktop app on every push and pull request.
+# Pushing a tag such as v0.1.0 also publishes a GitHub pre-release with the
+# setup executable, portable archive and SHA-256 files, unless a release for
+# that tag already exists (a manually verified release is never overwritten).
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: version
+        shell: pwsh
+        run: |
+          $cmake = Get-Content CMakeLists.txt -Raw
+          if ($cmake -notmatch 'project\(ZeroDayScanner VERSION (\d+\.\d+\.\d+)') { throw 'No project VERSION in CMakeLists.txt' }
+          $version = $Matches[1]
+          if ('${{ github.ref_type }}' -eq 'tag') {
+            $tagVersion = '${{ github.ref_name }}'.TrimStart('v')
+            if ($tagVersion -ne $version) { throw "Tag $tagVersion does not match CMake project version $version" }
+          }
+          "value=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Install Qt 6.8.3 (MSVC x64)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          cache: true
+
+      - name: Cache pinned YARA-X kit
+        uses: actions/cache@v4
+        with:
+          path: dependencies/yara-x
+          key: yara-x-1.21.0-${{ hashFiles('scripts/install-pattern-engine.ps1') }}
+
+      - name: Install pinned YARA-X C API (SHA-256 verified)
+        shell: pwsh
+        run: ./scripts/install-pattern-engine.ps1
+
+      - name: Ensure Inno Setup 6
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path -LiteralPath $iscc)) { choco install innosetup -y --no-progress }
+
+      - name: Schema and contrast tests
+        shell: pwsh
+        run: |
+          python tests/test_schema.py
+          if ($LASTEXITCODE -ne 0) { throw 'Schema tests failed' }
+          python tests/test_ui_contrast.py
+          if ($LASTEXITCODE -ne 0) { throw 'Contrast tests failed' }
+
+      - name: Build, test, package and compile installer
+        shell: pwsh
+        run: ./scripts/installer.ps1 -QtRoot "$env:QT_ROOT_DIR" -AppVersion '${{ steps.version.outputs.value }}'
+
+      - name: Upload test logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-logs
+          path: build/desktop-release/Testing/Temporary/
+          if-no-files-found: ignore
+
+      - name: Upload installer and portable archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZeroDayScanner-${{ steps.version.outputs.value }}-windows-x64
+          path: |
+            dist/ZeroDayScanner-Setup-*.exe
+            dist/ZeroDayScanner-Setup-*.exe.sha256
+            dist/ZeroDayScanner-*-windows-x64-*.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Publish pre-release (skip if one already exists)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; CI artifacts stay on the workflow run."
+            exit 0
+          fi
+          gh release create "$TAG" artifacts/* --repo "$GITHUB_REPOSITORY" \
+            --title "ZeroDay Scanner $TAG (development preview)" \
+            --prerelease --generate-notes

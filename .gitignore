@@ -1,20 +1,78 @@
+# ---------------------------------------------------------------------------
+# ZeroDay Scanner - files that must never be committed
+# ---------------------------------------------------------------------------
+
+# Build trees, packaged output and generated screenshots
 /build/
-/dependencies/
-/dist/
 /out/
-/.vs/
-/.idea/
-/.qt/
-*.user
+/dist/
+/redesign-*pct/
+cmake-build-*/
+CMakeCache.txt
+CMakeFiles/
+CMakeUserPresets.json
+CMakeLists.txt.user*
+compile_commands.json
+Testing/
+
+# Downloaded third-party binaries (fetched and hash-verified by scripts)
+/dependencies/
+
+# Compiled objects and binaries
+*.obj
+*.o
+*.exe
+*.dll
+*.pdb
+*.ilk
+*.exp
+*.idb
+*.res
+*.qmlc
+*.jsc
+*.qm
+
+# Workspace data, evidence and reports: sensitive, keep local
 *.sqlite
 *.sqlite3
 *.sqlite3-*
 *.db
 *.db-*
-__pycache__/
 /reports/
 /quarantine/
 /fixtures-private/
-/CMakeUserPresets.json
+*.log
 
-/redesign-*pct/
+# Secrets and signing material (never commit certificates or keys)
+.env
+.env.*
+*.pfx
+*.p12
+*.pem
+*.key
+*.snk
+*.cer
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Editors and IDEs
+/.vs/
+/.vscode/
+/.idea/
+/.qt/
+/.qtcreator/
+*.user
+*.suo
+*.swp
+
+# Local assistant settings (shared skills stay tracked)
+.claude/settings.local.json
+
+# OS clutter
+Thumbs.db
+Desktop.ini
+.DS_Store

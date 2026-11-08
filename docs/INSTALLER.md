@@ -31,7 +31,25 @@ winget install --id JRSoftware.InnoSetup -e --scope user   # one-time, ~6 MB
   "Windows protected your PC" on other machines until a code-signing certificate
   is used (`SignTool` in the Inno script). Do not describe the build as signed.
 - `--software-renderer` uses Qt Quick's software scene graph for GPUs, remote
-  sessions or VMs without working Direct3D 11. It is opt-in; layout tests run
-  on the default renderer.
+  sessions or VMs without working Direct3D 11. It is opt-in. The automated
+  layout tests render offscreen with the software backend; the default
+  Direct3D 11 path was startup- and visually checked on the build machine.
 - Verified on the build machine (Windows 10 Pro 19045). A clean Windows 11 VM
   run has not been recorded; see `docs/UI_VERIFICATION.md`.
+
+## Releases and CI
+
+`.github/workflows/windows.yml` runs on every push and pull request: schema and
+contrast tests, Qt 6.8.3 install, pinned/hash-verified YARA-X kit, full build,
+CTest suite, deployment and installer compile. The setup, `.sha256` and
+portable zip are kept as workflow artifacts for 30 days.
+
+To publish a version:
+
+1. Set `project(ZeroDayScanner VERSION x.y.z)` in `CMakeLists.txt` (the
+   workflow refuses a tag that does not match), plus `AppVersion` in `main.cpp`
+   and the `zeroday.rc` version fields.
+2. `git tag -a vx.y.z -m "ZeroDay Scanner x.y.z"` and `git push origin vx.y.z`.
+3. CI publishes a GitHub pre-release with the artifacts. If a release for the
+   tag already exists (for example one made from a locally verified build),
+   CI leaves it untouched.
