@@ -40,7 +40,8 @@ jobs:
           "value=$version" >> $env:GITHUB_OUTPUT
 
       - name: Install Qt 6.8.3 (MSVC x64)
-        uses: jurplel/install-qt-action@v4
+        # Third-party action pinned to an immutable commit; Dependabot proposes updates.
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
           version: '6.8.3'
           host: windows
