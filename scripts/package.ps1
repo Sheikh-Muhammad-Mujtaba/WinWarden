@@ -22,24 +22,36 @@ if (Test-Path -LiteralPath (Join-Path $buildRoot 'yara_x_capi.dll')) {
 $deploy = Join-Path $QtRoot 'bin\windeployqt.exe'
 & $deploy --release --no-compiler-runtime --qmldir (Join-Path $projectRoot 'qml') (Join-Path $stage 'zeroday_scanner.exe')
 if ($LASTEXITCODE -ne 0) { throw 'Clean-folder Qt deployment failed.' }
-$runtimeInstaller = Join-Path $buildRoot 'vc_redist.x64.exe'
-if (-not (Test-Path -LiteralPath $runtimeInstaller)) { throw 'Build with runtime deployment first; vc_redist.x64.exe is required.' }
-Copy-Item -LiteralPath $runtimeInstaller -Destination $stage
+# App-local MSVC runtime: Microsoft's redistributable DLLs from the same Visual
+# Studio installation that compiled the app. This lets a per-user install run
+# without vc_redist or administrator rights. The UCRT is part of Windows 10/11.
+$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+$vsInstall = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+$crtFolder = Get-ChildItem -Path (Join-Path $vsInstall 'VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT') -Directory |
+    Sort-Object FullName -Descending | Select-Object -First 1
+if (-not $crtFolder) { throw 'MSVC x64 CRT redistributable folder was not found under Visual Studio.' }
+Get-ChildItem -LiteralPath $crtFolder.FullName -Filter '*.dll' | Copy-Item -Destination $stage
+Write-Output "App-local MSVC runtime: $($crtFolder.FullName)"
 Copy-Item -LiteralPath (Join-Path $projectRoot 'docs'), (Join-Path $projectRoot 'third_party') -Destination $stage -Recurse
 $notices = Join-Path $stage 'notices'
 New-Item -ItemType Directory -Path $notices | Out-Null
 Copy-Item -LiteralPath (Join-Path $projectRoot 'assets\indicators\LICENSE.md') -Destination (Join-Path $notices 'INDICATORS.md')
 Copy-Item -LiteralPath (Join-Path $projectRoot 'assets\map\NOTICE.md') -Destination (Join-Path $notices 'MAP.md')
+Copy-Item -LiteralPath (Join-Path $projectRoot 'assets\fonts\OFL.txt') -Destination (Join-Path $notices 'IBM-PLEX-OFL.txt')
+Copy-Item -LiteralPath (Join-Path $projectRoot 'assets\icons\LICENSE') -Destination (Join-Path $notices 'LUCIDE-ISC.txt')
+Copy-Item -LiteralPath (Join-Path $projectRoot 'CHANGELOG-UI.md') -Destination $stage
 Copy-Item -LiteralPath (Join-Path $QtRoot 'sbom') -Destination (Join-Path $notices 'Qt-SBOM') -Recurse
 @'
-ZeroDay Scanner — Windows x64 development preview
+ZeroDay Scanner - Windows 10 (1809+) / Windows 11 x64 development preview
 
 Open zeroday_scanner.exe. Keep this folder intact: Qt requires its DLLs,
-plugins and qml directories. If Windows reports a missing MSVC runtime,
-run the bundled official vc_redist.x64.exe installer, then open the app again.
+plugins and qml directories. The Microsoft C++ runtime DLLs are bundled
+app-locally, so no separate runtime installation is required.
+If the window stays blank on an older GPU or a virtual machine, start it with
+zeroday_scanner.exe --software-renderer.
 
 No scan starts automatically. Select a local folder or drive in Overview.
-Use Indicator checks for registry, browser, host/DNS or optional research patterns.
+Use Additional checks for registry, browser, host/DNS or optional research patterns.
 Network snapshots are passive and require Refresh. Import offline geolocation
 data to show matched observed endpoints on a map.
 

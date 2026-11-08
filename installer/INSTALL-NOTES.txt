@@ -1,0 +1,23 @@
+ZeroDay Scanner 0.1.0 - development preview for Windows 10 (1809+) and Windows 11, 64-bit.
+
+What it does
+- Read-only file inventory with SHA-256 hashing and published-indicator checks.
+- Passive view of this PC's own network connections (no port scans, no capture).
+- Optional quarantine/restore of a file you select, after confirmation.
+
+What it does not do
+- No scan starts automatically. Nothing is uploaded; all data stays on this PC.
+- It is not a certified antivirus and does not replace Microsoft Defender.
+
+Installation
+- By default it installs for the current user only and needs no administrator
+  rights. Everything it needs, including the Microsoft C++ runtime, is bundled.
+- Your workspace (history, logs, quarantine vault) is stored under
+  %LOCALAPPDATA%\ZeroDayScanner and is kept when you uninstall.
+
+This installer is not code-signed. Windows SmartScreen may show "Windows
+protected your PC"; choose "More info" > "Run anyway" only if you trust the
+person who sent you this file.
+
+If the window stays blank on an older graphics card or a virtual machine, use
+the Start menu shortcut "ZeroDay Scanner (compatibility graphics)".
