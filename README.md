@@ -100,7 +100,7 @@ python tests/test_schema.py
 On this machine, the initial schema tests used Python already present in Kali WSL:
 
 ```powershell
-wsl -d kali-linux --exec python3 /mnt/c/Users/dell/Downloads/ctf/zeroday_scanner/tests/test_schema.py
+wsl -d kali-linux --exec python3 /mnt/d/Mujtaba_data/zeroday_scanner/tests/test_schema.py
 ```
 
 ## Layout
