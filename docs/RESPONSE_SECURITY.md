@@ -47,3 +47,18 @@ Implementation references:
 - [Windows DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata)
 - [Handle-based operations](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-setfileinformationbyhandle)
 - [Windows file sharing](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew)
+
+## Explicit vault-copy deletion
+
+The redesigned Quarantine view can permanently delete a selected encrypted vault
+copy. This is separate from deleting an original finding's path. Selection is
+by vault-entry ID, with the original evidence path and SHA-256 shown for
+confirmation. Only stored/restored entries are eligible. The service locks the
+vault's parent chain, opens the exact opaque object with no reparse traversal,
+checks identity/type/links/streams/restricted permissions and decrypts to verify
+the expected content hash before recording durable intent and removing by handle.
+Original and restored paths are not opened for deletion. An interruption marks
+the exact entry for review; restart never deletes a surviving copy. This operation
+has no Undo and makes no secure-erasure guarantee. Tests cover mismatched hashes,
+cancellation, repeat requests, restored-file preservation and interruptions before
+and after vault removal.

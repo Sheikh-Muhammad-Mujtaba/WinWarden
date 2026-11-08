@@ -268,3 +268,14 @@ Unknown-zero-day detection guarantees, live malware execution, credential decryp
 automatic remediation, active remote port scans, TLS interception, full packet payload
 retention, silent privilege escalation, and Android desktop-equivalent private-data
 access. Unsupported checks are shown as unsupported, never as successful scans.
+
+## Desktop interface redesign (2026-11-07)
+
+The seven-page Qt Quick interface now uses a shared ink/teal theme, bundled IBM Plex Sans, Lucide vectors, responsive sidebar and command palette. Searchable/sortable file and finding views, cooperative inventory pause, reduced-motion/start-paused preferences, and confirmed verified vault-copy deletion are implemented. Existing collectors and evidence boundaries are preserved. See CHANGELOG-UI.md and docs/UI_VERIFICATION.md for the redesign scope and acceptance results.
+
+## Windows distribution (2026-11-08)
+
+Inno Setup installer (`installer/`, `scripts/installer.ps1`): per-user by default,
+Windows 10 1809+/11 x64, app-local MSVC runtime, shortcuts, workspace-preserving
+uninstall, opt-in `--software-renderer`. Not code-signed; clean-VM Windows 11
+acceptance is still open. See docs/INSTALLER.md.

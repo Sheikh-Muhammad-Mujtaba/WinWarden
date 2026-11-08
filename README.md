@@ -160,3 +160,15 @@ plugin and QML paths before Qt startup, independently of CTest or shell settings
 Missing SDK/plugin dependencies produce a console diagnostic before GUI startup.
 Run `build/desktop-release/zeroday_ui_tests.exe --check-startup` for a quick
 headless plugin/QML/render check. It does not scan files or collect connections.
+
+## Desktop interface redesign (2026-11-07)
+
+The seven-page Qt Quick interface now uses a shared ink/teal theme, bundled IBM Plex Sans, Lucide vectors, responsive sidebar and command palette. Searchable/sortable file and finding views, cooperative inventory pause, reduced-motion/start-paused preferences, and confirmed verified vault-copy deletion are implemented. Existing collectors and evidence boundaries are preserved. See CHANGELOG-UI.md and docs/UI_VERIFICATION.md for the redesign scope and acceptance results.
+
+## Windows installer
+
+`./scripts/installer.ps1` builds, tests, deploys and compiles
+`dist/ZeroDayScanner-Setup-0.1.0-x64.exe` (Inno Setup 6). The setup targets
+Windows 10 1809+ and Windows 11 x64, installs per-user without administrator
+rights, bundles the Qt and MSVC runtimes, and creates Start-menu and desktop
+shortcuts. It is unsigned. Details and limits: [docs/INSTALLER.md](docs/INSTALLER.md).

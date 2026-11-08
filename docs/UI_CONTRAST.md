@@ -1,0 +1,77 @@
+# Theme contrast verification
+
+Calculated from Theme.qml using WCAG sRGB relative luminance.
+All 70 text pairs meet the 4.5:1 body-text threshold; large text also passes.
+
+| Theme | Foreground | Background | Ratio |
+|---|---|---|---:|
+| Dark | textPrimary | background | 15.39:1 |
+| Dark | textPrimary | surface | 13.88:1 |
+| Dark | textPrimary | surfaceRaised | 12.63:1 |
+| Dark | textPrimary | surfaceHover | 10.75:1 |
+| Dark | textSecondary | background | 10.39:1 |
+| Dark | textSecondary | surface | 9.37:1 |
+| Dark | textSecondary | surfaceRaised | 8.53:1 |
+| Dark | textSecondary | surfaceHover | 7.26:1 |
+| Dark | textMuted | background | 8.24:1 |
+| Dark | textMuted | surface | 7.43:1 |
+| Dark | textMuted | surfaceRaised | 6.76:1 |
+| Dark | textMuted | surfaceHover | 5.76:1 |
+| Dark | accent | background | 10.41:1 |
+| Dark | accent | surface | 9.40:1 |
+| Dark | accent | surfaceRaised | 8.55:1 |
+| Dark | accent | surfaceHover | 7.28:1 |
+| Dark | success | background | 10.91:1 |
+| Dark | success | surface | 9.85:1 |
+| Dark | success | surfaceRaised | 8.96:1 |
+| Dark | success | surfaceHover | 7.63:1 |
+| Dark | warning | background | 10.98:1 |
+| Dark | warning | surface | 9.90:1 |
+| Dark | warning | surfaceRaised | 9.01:1 |
+| Dark | warning | surfaceHover | 7.67:1 |
+| Dark | danger | background | 9.91:1 |
+| Dark | danger | surface | 8.94:1 |
+| Dark | danger | surfaceRaised | 8.14:1 |
+| Dark | danger | surfaceHover | 6.93:1 |
+| Dark | info | background | 10.51:1 |
+| Dark | info | surface | 9.49:1 |
+| Dark | info | surfaceRaised | 8.63:1 |
+| Dark | info | surfaceHover | 7.35:1 |
+| Dark | onAccent | accent | 8.66:1 |
+| Dark | onAccent | accentHover | 10.25:1 |
+| Dark | onAccent | accentPressed | 6.44:1 |
+| Light | textPrimary | background | 12.99:1 |
+| Light | textPrimary | surface | 14.09:1 |
+| Light | textPrimary | surfaceRaised | 12.27:1 |
+| Light | textPrimary | surfaceHover | 11.53:1 |
+| Light | textSecondary | background | 6.79:1 |
+| Light | textSecondary | surface | 7.37:1 |
+| Light | textSecondary | surfaceRaised | 6.42:1 |
+| Light | textSecondary | surfaceHover | 6.03:1 |
+| Light | textMuted | background | 5.64:1 |
+| Light | textMuted | surface | 6.12:1 |
+| Light | textMuted | surfaceRaised | 5.33:1 |
+| Light | textMuted | surfaceHover | 5.01:1 |
+| Light | accent | background | 5.58:1 |
+| Light | accent | surface | 6.05:1 |
+| Light | accent | surfaceRaised | 5.27:1 |
+| Light | accent | surfaceHover | 4.95:1 |
+| Light | success | background | 6.07:1 |
+| Light | success | surface | 6.58:1 |
+| Light | success | surfaceRaised | 5.73:1 |
+| Light | success | surfaceHover | 5.38:1 |
+| Light | warning | background | 6.22:1 |
+| Light | warning | surface | 6.75:1 |
+| Light | warning | surfaceRaised | 5.87:1 |
+| Light | warning | surfaceHover | 5.52:1 |
+| Light | danger | background | 6.26:1 |
+| Light | danger | surface | 6.79:1 |
+| Light | danger | surfaceRaised | 5.91:1 |
+| Light | danger | surfaceHover | 5.55:1 |
+| Light | info | background | 5.86:1 |
+| Light | info | surface | 6.36:1 |
+| Light | info | surfaceRaised | 5.53:1 |
+| Light | info | surfaceHover | 5.20:1 |
+| Light | onAccent | accent | 5.95:1 |
+| Light | onAccent | accentHover | 7.33:1 |
+| Light | onAccent | accentPressed | 9.32:1 |

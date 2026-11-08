@@ -42,3 +42,17 @@ is inferred from the upload.
 - https://doc.qt.io/qt-6/qtquick-performance.html
 - https://doc.qt.io/qt-6/windows-deployment.html
 - https://www.qt.io/development/open-source-lgpl-obligations
+
+## Interface assets (2026-11-07)
+
+- IBM Plex Sans variable upright font: official Google Fonts `ofl/ibmplexsans`,
+  SIL Open Font License 1.1. Font and original OFL are in `assets/fonts`.
+  Source: https://github.com/google/fonts/tree/main/ofl/ibmplexsans
+- Lucide 0.468.0: original SVG files and ISC license in `assets/icons`.
+  Source: https://github.com/lucide-icons/lucide/tree/0.468.0
+  `scripts/vendor_ui_icons.py` embeds the original SVG markup for theme tinting;
+  geometry is unchanged. Runtime rendering uses Qt SVG and display-scale rasterization.
+- The portable package includes both asset licenses in `notices`, plus Qt module
+  SBOMs. Qt SVG is now an explicit dynamically linked GUI dependency.
+
+Bundled font SHA-256: `3b031aa4216174205bd8471f88a49b91f093169e9e87bd5262242bc5967fe2e3`.
