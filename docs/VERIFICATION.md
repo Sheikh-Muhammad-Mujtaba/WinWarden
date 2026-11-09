@@ -6,6 +6,30 @@ Verification results are recorded after execution below. An unexecuted check is
 not a pass. Qt 6.8.3 MSVC x64 is now installed locally and the desktop target
 has been built, linted, deployed, and startup-smoke tested.
 
+## M10 Fast scan engine and resource governor — 2026-11-09
+
+Branch `feat/m10-fast-engine`. Core build/tests and desktop build without
+warnings; CTest 6/6 desktop and 1/1 core; schema tests pass (version 5).
+
+- Core: resource plans for SSD, spinning disk, unknown disk, background
+  priority, battery, minimum memory budget, Settings cap and a single-core machine.
+- Backend: the existing fixtures (6 unique identities, 1 locked file, 5 hashed,
+  hard link counted once, junction excluded, cancellation, repeat hashes) pass
+  unchanged with the parallel pipeline; every one of 2,000 synthetic files is
+  hashed exactly once; hash reuse covers all unchanged files and re-reads a file
+  whose content and size changed; findings are added in batches with no reset and
+  dispositions update one row in place.
+- Benchmarks (this machine, files just written so they were in the OS cache):
+  2,000 small files: 1 reader 1,326 ms, automatic 814 ms, reuse hit 777 ms.
+  24 × 8 MiB files: 1 reader 1,434 ms, automatic 634 ms. Before this milestone the
+  2,000-file scan took 2,143 ms. Cold-cache and spinning-disk runs were not measured.
+- The UI test exposed that the offscreen test harness itself blocks the UI thread
+  for up to ~0.9 s while capturing screenshots; stalls are now logged at info
+  level and counted in Settings rather than treated as errors.
+
+Not verified: a real whole-drive scan, HDD behaviour, and the Performance panel
+by hand.
+
 ## M9 Administrator mode, database backup and installer upgrades — 2026-11-09
 
 Branch `feat/m9-admin-mode`. Desktop build without warnings; CTest 6/6 (backend

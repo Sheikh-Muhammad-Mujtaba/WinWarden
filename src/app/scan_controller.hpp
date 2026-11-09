@@ -17,6 +17,7 @@
 #include <QHash>
 #include <QPointer>
 #include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QString>
 #include <QThread>
 #include <QUrl>
@@ -155,6 +156,10 @@ public:
                    QString indicator_path = ":/indicators/adfection_iocs.txt");
     void requestCancel();
     void requestPause(bool paused);
+    // Reuse a stored hash when file ID, size and times are unchanged (off for Deep scans).
+    void setReuseHashes(bool value) { reuse_hashes_ = value; }
+    // 0 = automatic (resource governor).
+    void setMaxHashWorkers(unsigned value) { max_hash_workers_ = value; }
     void waitWhilePaused();
 
 public slots:
@@ -179,6 +184,13 @@ private:
 
     [[nodiscard]] HashResult hashFile(const QFileInfo& info, const QString& identity);
     [[nodiscard]] bool persistScanStart(QSqlDatabase& db, QString* error);
+    // Per-scan prepared statements: each SQL text is compiled once, then rebound per file.
+    [[nodiscard]] QSqlQuery* prepared(QSqlDatabase& db, const QString& sql, QString* error);
+    [[nodiscard]] bool runPrepared(QSqlDatabase& db, const QString& sql, const QVariantList& values, QString* error);
+    [[nodiscard]] bool lookupCachedHash(QSqlDatabase& db, const QFileInfo& info, const QString& identity,
+                                        QString* sha256, QString* error);
+    [[nodiscard]] bool storeCachedHash(QSqlDatabase& db, const QFileInfo& info, const QString& identity,
+                                       const QString& sha256, QString* error);
     [[nodiscard]] bool persistObservation(QSqlDatabase& db, const QFileInfo& info, const QString& identity,
                                           HashResult* hash, bool* seen_before, QString* observation_id,
                                           QString* error);
@@ -198,6 +210,9 @@ private:
     bool pause_requested_ = false;
     IndicatorStore indicators_;
     QString indicator_path_;
+    bool reuse_hashes_ = true;
+    unsigned max_hash_workers_ = 0;
+    QHash<QString, QSqlQuery> statements_;
 };
 
 class ScanController final : public QObject {
@@ -269,7 +284,7 @@ public:
     Q_INVOKABLE void setDriveRoot(const QString& path) { setRootFromUrl(QUrl::fromLocalFile(path)); }
     Q_INVOKABLE void startScan();
     // Sets the target and starts an inventory; false when it could not start.
-    bool startScanAt(const QString& root);
+    bool startScanAt(const QString& root, bool full_hash = false);
     Q_INVOKABLE void cancelScan();
     Q_INVOKABLE void ignoreFinding(const QString& finding_id, bool ignored = true);
     Q_INVOKABLE void refreshNetworkSnapshot();
@@ -319,6 +334,7 @@ private:
     ElevationState elevation_;
     QPointer<QThread> scan_thread_;
     QPointer<FileScanWorker> worker_;
+    bool next_full_hash_ = false;
 };
 
 } // namespace zeroday

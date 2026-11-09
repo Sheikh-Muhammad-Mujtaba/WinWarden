@@ -1,6 +1,7 @@
 #pragma once
 #include <QAbstractListModel>
 #include <QSortFilterProxyModel>
+#include <QElapsedTimer>
 #include <QTimer>
 #include <QVariantMap>
 namespace zeroday {
@@ -15,12 +16,19 @@ public:
     QVariant data(const QModelIndex& index, int role) const override;
     QHash<int, QByteArray> roleNames() const override { return {{EntryRole, "entry"}}; }
     static QVariantMap normalize(QVariantMap row);
+    // Rows waiting to be shown; flushed together so a fast scan never floods the UI thread.
+    int pendingRows() const { return static_cast<int>(pending_.size()); }
+    void flushPending();
 private:
     void rebuild();
+    QVariantMap liveRow(int row) const;
+    void updateLiveRows(int first, int last);
     QAbstractListModel* live_;
     InvestigationController* reports_;
-    QTimer update_;
+    QTimer rebuild_, flush_;
     QVariantList rows_;
+    QHash<QString, int> index_by_id_;
+    QList<QVariantMap> pending_;
 };
 class ReviewProxy final : public QSortFilterProxyModel {
     Q_OBJECT
@@ -51,6 +59,11 @@ class UiState final : public QObject {
     Q_PROPERTY(QObject* findings READ findings CONSTANT)
     Q_PROPERTY(bool reducedMotion READ reducedMotion WRITE setReducedMotion NOTIFY preferencesChanged)
     Q_PROPERTY(bool startPaused READ startPaused WRITE setStartPaused NOTIFY preferencesChanged)
+    Q_PROPERTY(bool reuseHashes READ reuseHashes WRITE setReuseHashes NOTIFY preferencesChanged)
+    Q_PROPERTY(int maxHashWorkers READ maxHashWorkers WRITE setMaxHashWorkers NOTIFY preferencesChanged)
+    Q_PROPERTY(QVariantMap system READ system NOTIFY systemChanged)
+    Q_PROPERTY(int uiStalls READ uiStalls NOTIFY stallsChanged)
+    Q_PROPERTY(int longestStallMs READ longestStallMs NOTIFY stallsChanged)
 public:
     UiState(bool persist, QAbstractListModel* files, QAbstractListModel* findings, InvestigationController* reports, QObject* parent);
     QObject* files() { return &files_; }
@@ -59,13 +72,29 @@ public:
     bool startPaused() const { return start_paused_; }
     void setReducedMotion(bool value);
     void setStartPaused(bool value);
+    bool reuseHashes() const { return reuse_hashes_; }
+    void setReuseHashes(bool value);
+    int maxHashWorkers() const { return max_hash_workers_; }
+    void setMaxHashWorkers(int value);
+    QVariantMap system() const { return system_; }
+    int uiStalls() const { return ui_stalls_; }
+    int longestStallMs() const { return longest_stall_ms_; }
+    // Reads CPU/RAM/disk/power/GPU facts for the target drive and the resulting plan.
+    Q_INVOKABLE void refreshSystem(const QString& target);
     Q_INVOKABLE void copyText(const QString& text);
     Q_INVOKABLE void resetPreferences();
 signals:
     void preferencesChanged();
     void copied();
+    void systemChanged();
+    void stallsChanged();
 private:
-    bool persist_, reduced_motion_ = false, start_paused_ = false;
+    bool persist_, reduced_motion_ = false, start_paused_ = false, reuse_hashes_ = true;
+    int max_hash_workers_ = 0;
+    QVariantMap system_;
+    QTimer heartbeat_;
+    QElapsedTimer heartbeat_clock_;
+    int ui_stalls_ = 0, longest_stall_ms_ = 0;
     ReviewRows review_rows_;
     ReviewProxy files_, findings_;
 };

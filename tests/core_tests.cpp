@@ -1,6 +1,7 @@
 #include "core/domain.hpp"
 #include "core/file_rules.hpp"
 #include "core/scan_profiles.hpp"
+#include "core/resource_policy.hpp"
 
 #include <iostream>
 #include <stdexcept>
@@ -117,7 +118,27 @@ int main() {
         const auto missing = plan_jobs({{CheckKind::filesystem}, {}, true});
         require(missing.size() == 1 && !missing.front().skip_reason.empty(),
                 "Missing target is recorded, not silently dropped");
-        std::cout << "PASS: counting, hash-history, response gates, file-name heuristics and scan planning\n";
+        // Resource governor (M10): workers follow cores, disk type, power and memory.
+        constexpr std::uint64_t GiB = 1024ull * 1024 * 1024;
+        SystemProfile machine{16, 8, 32 * GiB, 16 * GiB, false, false, DiskKind::solid_state};
+        auto plan = plan_resources(machine, WorkPriority::foreground);
+        require(plan.hash_workers == 7 && plan.queue_capacity == 28, "SSD uses physical cores minus one");
+        machine.physical_cores = 32;
+        require(plan_resources(machine, WorkPriority::foreground).hash_workers == 8, "SSD readers are capped");
+        machine.target_disk = DiskKind::rotational;
+        require(plan_resources(machine, WorkPriority::foreground).hash_workers == 1, "Spinning disk uses one reader");
+        machine.target_disk = DiskKind::solid_state;
+        require(plan_resources(machine, WorkPriority::background).hash_workers == 2, "Background work stays small");
+        machine.on_battery = true;
+        require(plan_resources(machine, WorkPriority::foreground).hash_workers == 2, "Battery limits readers");
+        machine.on_battery = false;
+        machine.free_ram_bytes = 0;
+        require(plan_resources(machine, WorkPriority::foreground).hash_workers == 8, "Minimum memory budget still allows readers");
+        require(plan_resources(machine, WorkPriority::foreground, {3}).hash_workers <= 3, "Settings override caps workers");
+        SystemProfile single{1, 1, GiB, GiB / 2, false, false, DiskKind::unknown};
+        require(plan_resources(single, WorkPriority::foreground).hash_workers == 1, "Single core still makes progress");
+        require(!plan_resources(single, WorkPriority::foreground).reason.empty(), "Plan explains itself");
+        std::cout << "PASS: counting, hash-history, response gates, file-name heuristics, scan planning and resource policy\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import ".."
 import "../components"
+import "../components/Format.js" as Format
 PageFrame {
     id: page
     required property var app
@@ -35,6 +36,50 @@ PageFrame {
         UiText { text: page.app.investigation.indicatorInfo; color: Theme.textSecondary; Layout.fillWidth: true }
         UiText { text: page.app.investigation.patternsAvailable ? qsTr("Optional YARA-X pattern engine is available.") : qsTr("Optional YARA-X pattern engine is unavailable in this build."); Layout.fillWidth: true }
         UiText { text: qsTr("No automatic uploads, active port scanning or request capture. Indicator matches are evidence for review, not proof of execution."); color: Theme.textMuted; Layout.fillWidth: true }
+    }
+    Panel {
+        id: performancePanel; objectName: "performanceSettings"
+        Layout.fillWidth: true
+        readonly property var ui: page.app.scanner.ui
+        readonly property var system: ui.system
+        Component.onCompleted: ui.refreshSystem(page.app.scanner.selectedRoot || "C:/")
+        UiText { text: qsTr("Performance"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }
+        UiText {
+            Layout.fillWidth: true; color: Theme.textSecondary
+            visible: performancePanel.system.physicalCores !== undefined
+            text: qsTr("%1 cores (%2 threads) · %3 free of %4 memory · %5 disk%6").arg(performancePanel.system.physicalCores).arg(performancePanel.system.logicalCores)
+                .arg(Format.bytes(performancePanel.system.freeRam)).arg(Format.bytes(performancePanel.system.totalRam)).arg(performancePanel.system.disk)
+                .arg(performancePanel.system.onBattery ? qsTr(" · on battery") : "")
+        }
+        UiText {
+            Layout.fillWidth: true
+            visible: performancePanel.system.hashWorkers !== undefined
+            text: qsTr("Automatic plan: %1 file reader(s). %2.").arg(performancePanel.system.hashWorkers).arg(performancePanel.system.reason)
+        }
+        UiText {
+            Layout.fillWidth: true; color: Theme.textMuted; font.pixelSize: Theme.caption
+            text: qsTr("Graphics: %1. The interface draws on the graphics card; scanning stays on the processor because it is limited by disk speed.")
+                .arg((performancePanel.system.gpus || []).filter(gpu => !gpu.software).map(gpu => gpu.name).join(", ") || qsTr("none detected"))
+        }
+        RowLayout {
+            Layout.fillWidth: true; spacing: Theme.spacing12
+            UiText { text: qsTr("Maximum file readers"); Layout.fillWidth: true }
+            AppComboBox {
+                objectName: "maxReaders"; label: qsTr("Maximum file readers"); Layout.preferredWidth: Theme.statMin
+                model: [qsTr("Automatic"), "1", "2", "4", "8", "16"]
+                currentIndex: Math.max(0, [0, 1, 2, 4, 8, 16].indexOf(performancePanel.ui.maxHashWorkers))
+                onActivated: { performancePanel.ui.maxHashWorkers = [0, 1, 2, 4, 8, 16][currentIndex]; performancePanel.ui.refreshSystem(page.app.scanner.selectedRoot || "C:/") }
+            }
+        }
+        ToggleSwitch { text: qsTr("Reuse hashes of unchanged files"); checked: performancePanel.ui.reuseHashes; onToggled: performancePanel.ui.reuseHashes = checked; Layout.fillWidth: true }
+        UiText {
+            Layout.fillWidth: true; color: Theme.textMuted; font.pixelSize: Theme.caption
+            text: qsTr("Repeat scans skip re-reading a file whose ID, size and modified/created times are unchanged. A program that changes a file and then restores those times would not be re-read; Deep scans always re-read every file.")
+        }
+        UiText {
+            visible: performancePanel.ui.uiStalls > 0; Layout.fillWidth: true; color: Theme.warning; font.pixelSize: Theme.caption
+            text: qsTr("The window was unresponsive %1 time(s) this session (longest %2 ms).").arg(performancePanel.ui.uiStalls).arg(performancePanel.ui.longestStallMs)
+        }
     }
     Panel {
         id: adminPanel; objectName: "administratorSettings"

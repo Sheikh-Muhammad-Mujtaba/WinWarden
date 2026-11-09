@@ -7,6 +7,7 @@ SCHEMA = Path(__file__).resolve().parents[1] / "src/storage/001_initial.sql"
 REPORTS = SCHEMA.with_name("002_reports.sql")
 TRUST = SCHEMA.with_name("003_trust.sql")
 JOBS = SCHEMA.with_name("004_jobs.sql")
+CACHE = SCHEMA.with_name("005_hash_cache.sql")
 DIGEST = "a" * 64
 NOW = "2026-11-07T00:00:00Z"
 
@@ -18,10 +19,10 @@ class SchemaTests(unittest.TestCase):
         self.db.execute("BEGIN")
         for statement in SCHEMA.read_text(encoding="utf-8").split("-- statement-break"):
             self.db.execute(statement)
-        for migration in (REPORTS, TRUST, JOBS):
+        for migration in (REPORTS, TRUST, JOBS, CACHE):
             for statement in migration.read_text(encoding="utf-8").split("-- statement-break"):
                 self.db.execute(statement)
-        self.db.execute("PRAGMA user_version=4")
+        self.db.execute("PRAGMA user_version=5")
         self.db.commit()
         self.db.execute("INSERT INTO scans(id, started_utc, platform, mode, state) VALUES(?,?,?,?,?)",
                         ("scan-1", NOW, "fixture", "custom", "running"))
@@ -46,7 +47,7 @@ class SchemaTests(unittest.TestCase):
              "needs_review", "fixture", "fixture-rule", "1", NOW, "Synthetic match"))
 
     def test_migration_version_and_integrity(self):
-        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 4)
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 5)
         self.assertEqual(self.db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
 
     def test_partial_hash_is_rejected(self):
@@ -188,6 +189,16 @@ class SchemaTests(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError):
             self.db.execute("INSERT INTO scan_profiles VALUES(?,?,?,?,?)", ("p2", "n" * 61, "[]", None, NOW))
         self.db.execute("INSERT INTO scan_profiles VALUES(?,?,?,?,?)", ("p3", "Weekly", '["registry"]', None, NOW))
+
+    def test_hash_cache_holds_identities_not_paths_or_verdicts(self):
+        columns = {row[1] for row in self.db.execute("PRAGMA table_info(hash_cache)")}
+        self.assertNotIn("path", columns)
+        self.assertNotIn("verdict", columns)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO hash_cache VALUES(?,?,?,?,?,?)", ("win:1:2:3", -1, 0, 0, DIGEST, NOW))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO hash_cache VALUES(?,?,?,?,?,?)", ("win:1:2:3", 1, 0, 0, "abc", NOW))
+        self.db.execute("INSERT INTO hash_cache VALUES(?,?,?,?,?,?)", ("win:1:2:3", 1, 0, 0, DIGEST, NOW))
 
     def test_hash_history_does_not_store_a_global_malicious_flag(self):
         columns = {row[1] for row in self.db.execute("PRAGMA table_info(file_contents)")}

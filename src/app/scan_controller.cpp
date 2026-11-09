@@ -2,6 +2,8 @@
 #include "platform/local_paths.hpp"
 #include "platform/file_signature.hpp"
 #include "core/file_rules.hpp"
+#include "core/resource_policy.hpp"
+#include "platform/system_profile.hpp"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -14,10 +16,15 @@
 #include <QProcess>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QTimeZone>
 #include <QUuid>
 #include <QVariant>
 
+#include <deque>
 #include <exception>
+#include <QSet>
+#include <thread>
+#include <vector>
 #include <utility>
 #include <filesystem>
 #ifdef Q_OS_WIN
@@ -61,6 +68,52 @@ QString findingRuleFor(const QFileInfo& info, QString* evidence, QString* explan
     *explanation = QString::fromStdString(result->explanation);
     *name_only = result->name_only;
     return QString::fromStdString(result->rule_id);
+}
+
+struct DirEntry {
+    QString path;
+    bool directory = false;
+    QString problem;  // non-empty: excluded, recorded as a coverage gap
+};
+
+// Lists one directory. On Windows the attributes come with the listing
+// (FindFirstFileExW, large fetch), so no extra system call is made per entry.
+QList<DirEntry> listDirectory(const QString& directory, QString* error) {
+    QList<DirEntry> entries;
+#ifdef Q_OS_WIN
+    const auto pattern = QDir::toNativeSeparators(directory + QStringLiteral("/*")).toStdWString();
+    WIN32_FIND_DATAW data{};
+    HANDLE find = FindFirstFileExW(pattern.c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, nullptr,
+                                   FIND_FIRST_EX_LARGE_FETCH);
+    if (find == INVALID_HANDLE_VALUE) {
+        const auto code = GetLastError();
+        if (code != ERROR_FILE_NOT_FOUND) *error = QStringLiteral("Cannot list folder (Windows error %1)").arg(code);
+        return entries;
+    }
+    constexpr DWORD kRecallFlags = FILE_ATTRIBUTE_OFFLINE | 0x40000 /* RECALL_ON_OPEN */ | 0x400000 /* RECALL_ON_DATA_ACCESS */;
+    do {
+        const auto name = QString::fromWCharArray(data.cFileName);
+        if (name == QStringLiteral(".") || name == QStringLiteral("..")) continue;
+        DirEntry entry{directory + u'/' + name, (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0, {}};
+        if (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
+            entry.problem = QStringLiteral("Reparse point, junction, cloud placeholder, or symlink excluded");
+        else if (data.dwFileAttributes & kRecallFlags)
+            entry.problem = QStringLiteral("Offline/cloud-recall path excluded");
+        entries.append(std::move(entry));
+    } while (FindNextFileW(find, &data));
+    const auto code = GetLastError();
+    FindClose(find);
+    if (code != ERROR_NO_MORE_FILES) *error = QStringLiteral("Folder listing stopped early (Windows error %1)").arg(code);
+#else
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(directory.toStdString(), ec), end; !ec && it != end; it.increment(ec)) {
+        DirEntry entry{QString::fromStdString(it->path().string()), it->is_directory(ec), {}};
+        if (it->is_symlink(ec)) entry.problem = QStringLiteral("Symbolic link excluded");
+        entries.append(std::move(entry));
+    }
+    if (ec) *error = QString::fromStdString(ec.message());
+#endif
+    return entries;
 }
 
 bool execPrepared(QSqlQuery& query, const QString& sql, const QVariantList& values, QString* error) {
@@ -397,78 +450,60 @@ void FileScanWorker::run() {
     quint64 gaps = 0, duplicatePaths = 0, batch = 0;
     const auto dbRoot = QFileInfo(database_path_).absolutePath();
     QStringList pending{root_info.absoluteFilePath()};
-    std::filesystem::directory_iterator iterator, end;
-    auto fsPath = [](const QString& value) {
-#ifdef Q_OS_WIN
-        return std::filesystem::path(value.toStdWString());
-#else
-        return std::filesystem::path(value.toStdString());
-#endif
-    };
-    auto pathString = [](const std::filesystem::path& value) {
-#ifdef Q_OS_WIN
-        return QDir::fromNativeSeparators(QString::fromStdWString(value.wstring()));
-#else
-        return QString::fromStdString(value.string());
-#endif
-    };
     auto coverage = [&](const QString& check, const QString& state, const QString& reason) {
         QSqlQuery query(db);
         if (!execPrepared(query, "INSERT OR REPLACE INTO coverage(scan_id,check_id,state,reason) VALUES(?,?,?,?)",
             {scan_id_, check, state, reason}, &error)) { failed = true; fail_message = error; }
     };
-    if (!db.transaction()) { failed = true; fail_message = db.lastError().text(); }
-    while (!failed && (iterator != end || !pending.isEmpty())) {
-        waitWhilePaused();
-        if (cancel_requested_.load(std::memory_order_relaxed)) break;
-        if (iterator == end) {
-            const auto directory = pending.takeLast();
-            auto problem = localPathProblem(directory);
-            std::error_code ec;
-            if (problem.isEmpty()) iterator = std::filesystem::directory_iterator(fsPath(directory), ec);
-            if (ec || !problem.isEmpty()) {
-                ++gaps;
-                if (gaps <= 1000) coverage(directory, "skipped", problem.isEmpty() ? QString::fromStdString(ec.message()) : problem);
+    // Parallel pipeline (PLAN.md §18/§20): this thread enumerates and owns the database;
+    // a bounded pool of readers hashes files. A full queue makes enumeration wait.
+    const auto system = detectSystemProfile(root_path_);
+    const auto plan = plan_resources(system, WorkPriority::foreground, {max_hash_workers_});
+    emit statusChanged(QStringLiteral("Discovering and hashing with %1 reader(s): %2")
+                           .arg(plan.hash_workers).arg(QString::fromStdString(plan.reason)));
+    coverage("resource-plan", "completed",
+        QStringLiteral("%1 hash reader(s), queue %2; %3 disk; %4 physical cores; %5")
+            .arg(plan.hash_workers).arg(plan.queue_capacity).arg(diskKindLabel(system.target_disk))
+            .arg(system.physical_cores).arg(QString::fromStdString(plan.reason)));
+    struct Task { QFileInfo info; QString identity; };
+    struct Done { Task task; HashResult hash; };
+    std::mutex queue_mutex;
+    std::condition_variable task_ready, result_ready;
+    std::deque<Task> tasks;
+    std::deque<Done> results;
+    bool closed = false;
+    quint64 in_flight = 0, reused = 0;
+    std::vector<std::jthread> readers;
+    readers.reserve(plan.hash_workers);
+    for (unsigned index = 0; index < plan.hash_workers; ++index) {
+        readers.emplace_back([&] {
+            for (;;) {
+                Task task;
+                {
+                    std::unique_lock lock(queue_mutex);
+                    task_ready.wait(lock, [&] { return closed || !tasks.empty(); });
+                    if (tasks.empty()) return;
+                    task = std::move(tasks.front());
+                    tasks.pop_front();
+                }
+                task_ready.notify_all();  // a slot is free for the enumerator
+                HashResult hash = cancel_requested_.load(std::memory_order_relaxed)
+                    ? HashResult{QStringLiteral("skipped"), QStringLiteral("skipped"), {}, 0,
+                                 QStringLiteral("Scan cancelled before hashing this file")}
+                    : hashFile(task.info, task.identity);
+                {
+                    std::lock_guard lock(queue_mutex);
+                    results.push_back({std::move(task), std::move(hash)});
+                }
+                result_ready.notify_one();
             }
-            continue;
-        }
-        const auto entryPath = pathString(iterator->path());
-        std::error_code incrementError;
-        iterator.increment(incrementError);
-        if (incrementError) { ++gaps; if (gaps <= 1000) coverage(entryPath, "partial", QString::fromStdString(incrementError.message())); }
-        if (QFileInfo(entryPath).absolutePath() == dbRoot || entryPath == dbRoot) {
-            ++gaps; if (gaps <= 1000) coverage("application-data", "skipped", "App database and quarantine storage excluded"); continue;
-        }
-        const auto problem = localPathProblem(entryPath);
-        if (!problem.isEmpty()) { ++gaps; if (gaps <= 1000) coverage(entryPath, "skipped", problem); continue; }
-        const QFileInfo info(entryPath);
-        if (info.isDir()) {
-            if (pending.size() < 100000) pending.append(entryPath);
-            else { ++gaps; coverage("directory-queue", "partial", "100,000 pending-directory limit reached"); }
-            continue;
-        }
-        if (!info.isFile()) continue;
-        auto identity = fileIdentity(info.absoluteFilePath());
-        if (identity.isEmpty()) identity = normalizedIdentity(info);
-        {
-            QSqlQuery duplicate(db);
-            duplicate.prepare("SELECT 1 FROM file_observations WHERE scan_id=? AND platform_identity=?");
-            duplicate.addBindValue(scan_id_); duplicate.addBindValue(identity);
-            if (!duplicate.exec()) { failed = true; fail_message = duplicate.lastError().text(); break; }
-            if (duplicate.next()) { ++duplicatePaths; continue; }
-        }
-        if (updates.elapsed() >= 100) emit currentPathChanged(info.absoluteFilePath());
+        });
+    }
+    // Persists one finished file on this (database-owning) thread.
+    auto handle = [&](Done& done) -> bool {
+        const auto& info = done.task.info;
+        auto& hash = done.hash;
         const auto path_for_counts = info.absoluteFilePath();
-        stats.discover(path_for_counts.toStdString());
-
-        HashResult hash;
-        if (cancel_requested_.load(std::memory_order_relaxed)) {
-            hash = {QStringLiteral("skipped"), QStringLiteral("skipped"), {}, 0,
-                    QStringLiteral("Scan cancelled before hashing this file")};
-        } else {
-            hash = hashFile(info, identity);
-        }
-
         try {
             stats.finish(path_for_counts.toStdString(),
                          hash.outcome == QStringLiteral("completed") ? Outcome::completed
@@ -476,25 +511,24 @@ void FileScanWorker::run() {
                                                                     : Outcome::failed,
                          hash.state == QStringLiteral("complete"), hash.bytes_read);
         } catch (const std::exception& exception) {
-            failed = true;
             fail_message = QString::fromUtf8(exception.what());
-            break;
+            return false;
         }
-
         bool seen_before = false;
         QString observation_id;
-        if (!persistObservation(db, info, identity, &hash, &seen_before, &observation_id, &error)) {
-            failed = true;
+        if (!persistObservation(db, info, done.task.identity, &hash, &seen_before, &observation_id, &error)) {
             fail_message = error;
-            break;
+            return false;
         }
-
+        if (reuse_hashes_ && hash.state == QStringLiteral("complete") && hash.bytes_read > 0 &&
+            !storeCachedHash(db, info, done.task.identity, hash.sha256, &error)) {
+            fail_message = error;
+            return false;
+        }
         HashMatch match{seen_before, false, Verdict::unclassified};
-        const auto history = hash.sha256.isEmpty()
-                                 ? QStringLiteral("Not hashed")
-                                 : QString::fromStdString(history_label(match));
+        const auto history = hash.sha256.isEmpty() ? QStringLiteral("Not hashed") : QString::fromStdString(history_label(match));
         if (stats.totals().discovered <= 500 || updates.elapsed() >= 100) emit observationReady({
-            {QStringLiteral("path"), info.absoluteFilePath()},
+            {QStringLiteral("path"), path_for_counts},
             {QStringLiteral("extension"), extensionForPath(path_for_counts)},
             {QStringLiteral("outcome"), hash.outcome},
             {QStringLiteral("hashState"), hash.state},
@@ -506,18 +540,103 @@ void FileScanWorker::run() {
         QVariantMap finding;
         if (hash.state == QStringLiteral("complete") &&
             !persistHeuristicFinding(db, info, observation_id, hash.sha256, &finding, &error)) {
-            failed = true;
             fail_message = error;
-            break;
+            return false;
         }
         if (!finding.isEmpty()) emit findingReady(finding);
-        if (updates.elapsed() >= 100) { emit totalsChanged(totalsMap(stats), extensionRows(stats)); updates.restart(); }
+        if (updates.elapsed() >= 100) {
+            emit currentPathChanged(path_for_counts);
+            emit totalsChanged(totalsMap(stats), extensionRows(stats));
+            updates.restart();
+        }
         ++batch;
         if (batch >= 128 || batchTime.elapsed() >= 500) {
-            if (!persistStatistics(db, stats, &error) || !db.commit() || !db.transaction()) { failed = true; fail_message = error.isEmpty() ? db.lastError().text() : error; break; }
+            if (!persistStatistics(db, stats, &error) || !db.commit() || !db.transaction()) {
+                fail_message = error.isEmpty() ? db.lastError().text() : error;
+                return false;
+            }
             batch = 0; batchTime.restart();
         }
+        return true;
+    };
+    // Handles every finished file; waits for at least one when `block` is set.
+    auto drain = [&](bool block) {
+        std::deque<Done> ready;
+        {
+            std::unique_lock lock(queue_mutex);
+            if (block) result_ready.wait(lock, [&] { return !results.empty(); });
+            ready.swap(results);
+        }
+        for (auto& done : ready) {
+            --in_flight;
+            if (!failed && !handle(done)) failed = true;
+        }
+    };
+    auto submit = [&](Task task) {
+        for (;;) {
+            {
+                std::lock_guard lock(queue_mutex);
+                if (tasks.size() < plan.queue_capacity) { tasks.push_back(std::move(task)); ++in_flight; break; }
+            }
+            drain(true);  // queue full: persist finished files until a reader frees a slot
+            if (failed) return;
+        }
+        task_ready.notify_one();
+    };
+    QSet<QString> seen_identities;
+    if (!db.transaction()) { failed = true; fail_message = db.lastError().text(); }
+    while (!failed && !pending.isEmpty()) {
+        waitWhilePaused();
+        if (cancel_requested_.load(std::memory_order_relaxed)) break;
+        drain(false);
+        const auto directory = pending.takeLast();
+        QString listError;
+        const auto entries = listDirectory(directory, &listError);
+        if (!listError.isEmpty()) { ++gaps; if (gaps <= 1000) coverage(directory, entries.isEmpty() ? "skipped" : "partial", listError); }
+        if (directory == dbRoot) {
+            ++gaps; if (gaps <= 1000) coverage("application-data", "skipped", "App database and quarantine storage excluded"); continue;
+        }
+        for (const auto& entry : entries) {
+            if (failed || cancel_requested_.load(std::memory_order_relaxed)) break;
+            if (entry.path == dbRoot) {
+                ++gaps; if (gaps <= 1000) coverage("application-data", "skipped", "App database and quarantine storage excluded"); continue;
+            }
+            if (!entry.problem.isEmpty()) { ++gaps; if (gaps <= 1000) coverage(entry.path, "skipped", entry.problem); continue; }
+            if (entry.directory) {
+                if (pending.size() < 100000) pending.append(entry.path);
+                else { ++gaps; coverage("directory-queue", "partial", "100,000 pending-directory limit reached"); }
+                continue;
+            }
+            const QFileInfo info(entry.path);
+            auto identity = fileIdentity(entry.path);
+            if (identity.isEmpty()) identity = normalizedIdentity(info);
+            if (seen_identities.contains(identity)) { ++duplicatePaths; continue; }
+            seen_identities.insert(identity);
+            stats.discover(entry.path.toStdString());
+            QString cached;
+            if (reuse_hashes_ && !lookupCachedHash(db, info, identity, &cached, &error)) { failed = true; fail_message = error; break; }
+            if (!cached.isEmpty()) {
+                // Unchanged file (same ID, size and times): reuse the earlier complete hash.
+                ++reused;
+                Done done{{info, identity}, {QStringLiteral("complete"), QStringLiteral("completed"), cached, 0,
+                          QStringLiteral("Hash reused: file ID, size and times unchanged since it was last hashed")}};
+                if (!handle(done)) { failed = true; break; }
+                continue;
+            }
+            submit({info, identity});
+        }
     }
+    {
+        std::lock_guard lock(queue_mutex);
+        closed = true;
+        if (failed) { in_flight -= tasks.size(); tasks.clear(); }
+    }
+    task_ready.notify_all();
+    while (in_flight > 0) drain(true);
+    readers.clear();  // joins every reader before the database closes
+    if (reused) coverage("hash-reuse", "completed",
+        QStringLiteral("%1 unchanged file(s) reused an earlier complete SHA-256 (file ID, size, modified and created "
+                       "times matched). Turn off reuse in Settings or run a Deep scan to re-read every file.").arg(reused));
 
     coverage("filesystem-enumeration", cancel_requested_ ? "cancelled" : failed ? "failed" : gaps ? "partial" : "completed",
         QString("%1 excluded/unreadable paths; %2 duplicate identities counted once. First 1000 path gaps retained; inaccessible child counts are unknown.").arg(gaps).arg(duplicatePaths));
@@ -538,6 +657,7 @@ void FileScanWorker::run() {
     }
 
     if (!db.commit()) { failed = true; fail_message = db.lastError().text(); db.rollback(); }
+    statements_.clear();
     closeAndRemove(db, connection_name);
     emit totalsChanged(totalsMap(stats), extensionRows(stats));
     emit currentPathChanged({});
@@ -614,6 +734,53 @@ FileScanWorker::HashResult FileScanWorker::hashFile(const QFileInfo& info, const
 #endif
 }
 
+QSqlQuery* FileScanWorker::prepared(QSqlDatabase& db, const QString& sql, QString* error) {
+    auto it = statements_.find(sql);
+    if (it == statements_.end()) {
+        QSqlQuery query(db);
+        if (!query.prepare(sql)) {
+            if (error) *error = query.lastError().text();
+            return nullptr;
+        }
+        it = statements_.insert(sql, query);
+    }
+    return &it.value();
+}
+
+bool FileScanWorker::runPrepared(QSqlDatabase& db, const QString& sql, const QVariantList& values, QString* error) {
+    auto* query = prepared(db, sql, error);
+    if (!query) return false;
+    for (int i = 0; i < values.size(); ++i) query->bindValue(i, values.at(i));
+    if (!query->exec()) {
+        if (error) *error = query->lastError().text();
+        return false;
+    }
+    query->finish();
+    return true;
+}
+
+bool FileScanWorker::lookupCachedHash(QSqlDatabase& db, const QFileInfo& info, const QString& identity,
+                                      QString* sha256, QString* error) {
+    auto* query = prepared(db, QStringLiteral("SELECT sha256 FROM hash_cache WHERE identity=? AND size_bytes=? AND modified_ms=? AND created_ms=?"), error);
+    if (!query) return false;
+    query->bindValue(0, identity);
+    query->bindValue(1, static_cast<qlonglong>(info.size()));
+    query->bindValue(2, info.lastModified(QTimeZone::UTC).toMSecsSinceEpoch());
+    query->bindValue(3, info.birthTime(QTimeZone::UTC).toMSecsSinceEpoch());
+    if (!query->exec()) { if (error) *error = query->lastError().text(); return false; }
+    if (query->next()) *sha256 = query->value(0).toString();
+    query->finish();
+    return true;
+}
+
+bool FileScanWorker::storeCachedHash(QSqlDatabase& db, const QFileInfo& info, const QString& identity,
+                                     const QString& sha256, QString* error) {
+    return runPrepared(db,
+        QStringLiteral("INSERT OR REPLACE INTO hash_cache(identity,size_bytes,modified_ms,created_ms,sha256,cached_utc) VALUES(?,?,?,?,?,?)"),
+        {identity, static_cast<qlonglong>(info.size()), info.lastModified(QTimeZone::UTC).toMSecsSinceEpoch(),
+         info.birthTime(QTimeZone::UTC).toMSecsSinceEpoch(), sha256, nowUtc()}, error);
+}
+
 bool FileScanWorker::persistScanStart(QSqlDatabase& db, QString* error) {
     QSqlQuery query(db);
     return execPrepared(query,
@@ -625,26 +792,23 @@ bool FileScanWorker::persistScanStart(QSqlDatabase& db, QString* error) {
 
 bool FileScanWorker::persistObservation(QSqlDatabase& db, const QFileInfo& info, const QString& identity,
                                         HashResult* hash, bool* seen_before, QString* observation_id, QString* error) {
-    QSqlQuery query(db);
     const auto observed = nowUtc();
     if (hash->state == QStringLiteral("complete")) {
-        if (!query.prepare(QStringLiteral("SELECT first_seen_utc FROM file_contents WHERE sha256=?"))) {
-            if (error) *error = query.lastError().text();
+        auto* query = prepared(db, QStringLiteral("SELECT first_seen_utc FROM file_contents WHERE sha256=?"), error);
+        if (!query) return false;
+        query->bindValue(0, hash->sha256);
+        if (!query->exec()) {
+            if (error) *error = query->lastError().text();
             return false;
         }
-        query.bindValue(0, hash->sha256);
-        if (!query.exec()) {
-            if (error) *error = query.lastError().text();
-            return false;
-        }
-        *seen_before = query.next();
-        query.finish();
+        *seen_before = query->next();
+        query->finish();
 
-        if (!execPrepared(query,
+        if (!runPrepared(db,
             QStringLiteral("INSERT OR IGNORE INTO file_contents(sha256,size_bytes,first_seen_utc,last_seen_utc) VALUES(?,?,?,?)"),
             {hash->sha256, QVariant::fromValue(static_cast<qlonglong>(info.size())), observed, observed}, error))
             return false;
-        if (!execPrepared(query,
+        if (!runPrepared(db,
             QStringLiteral("UPDATE file_contents SET last_seen_utc=? WHERE sha256=?"),
             {observed, hash->sha256}, error))
             return false;
@@ -653,7 +817,7 @@ bool FileScanWorker::persistObservation(QSqlDatabase& db, const QFileInfo& info,
     }
 
     *observation_id = stripBraces(QUuid::createUuid());
-    return execPrepared(query,
+    return runPrepared(db,
         QStringLiteral("INSERT INTO file_observations(id,scan_id,platform_identity,observed_path,extension,sha256,hash_state,outcome,observed_utc,reason) "
                        "VALUES(?,?,?,?,?,?,?,?,?,?)"),
         {*observation_id, scan_id_, identity, info.absoluteFilePath(), extensionForPath(info.absoluteFilePath()),
@@ -695,14 +859,12 @@ bool FileScanWorker::persistHeuristicFinding(QSqlDatabase& db, const QFileInfo& 
     // User trust ("Mark as safe") applies to exact content and never hides a published indicator.
     QString trusted_utc, trust_note;
     {
-        QSqlQuery trust(db);
-        if (!trust.prepare(QStringLiteral("SELECT created_utc, note FROM trusted_content WHERE sha256=? AND revoked_utc IS NULL"))) {
-            if (error) *error = trust.lastError().text();
-            return false;
-        }
-        trust.addBindValue(sha256);
-        if (!trust.exec()) { if (error) *error = trust.lastError().text(); return false; }
-        if (trust.next()) { trusted_utc = trust.value(0).toString(); trust_note = trust.value(1).toString(); }
+        auto* trust = prepared(db, QStringLiteral("SELECT created_utc, note FROM trusted_content WHERE sha256=? AND revoked_utc IS NULL"), error);
+        if (!trust) return false;
+        trust->bindValue(0, sha256);
+        if (!trust->exec()) { if (error) *error = trust->lastError().text(); return false; }
+        if (trust->next()) { trusted_utc = trust->value(0).toString(); trust_note = trust->value(1).toString(); }
+        trust->finish();
     }
     const bool trust_conflict = published_match && !trusted_utc.isEmpty();
     if (trust_conflict)
@@ -710,8 +872,7 @@ bool FileScanWorker::persistHeuristicFinding(QSqlDatabase& db, const QFileInfo& 
 
     const auto id = stripBraces(QUuid::createUuid());
     const auto digest = sha256Text(sha256 + u'|' + rule + u'|' + info.absoluteFilePath());
-    QSqlQuery query(db);
-    if (!execPrepared(query,
+    if (!runPrepared(db,
         QStringLiteral("INSERT INTO findings(id,scan_id,file_observation_id,artifact_kind,evidence_digest,evidence_grade,"
                        "verdict,indicator,indicator_tier,source,rule_id,rule_version,observed_utc,explanation) "
                        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)"),
@@ -860,6 +1021,8 @@ void ScanController::startScan() {
     emit scanIdChanged();
     auto* thread = new QThread(this);
     auto* worker = new FileScanWorker(database_path_, scan_id_, root.absoluteFilePath());
+    worker->setReuseHashes(ui_.reuseHashes() && !next_full_hash_);
+    worker->setMaxHashWorkers(static_cast<unsigned>(std::max(0, ui_.maxHashWorkers())));
     scan_thread_ = thread;
     worker_ = worker;
     worker->moveToThread(thread);
@@ -907,10 +1070,12 @@ void ScanController::startScan() {
     thread->start();
 }
 
-bool ScanController::startScanAt(const QString& root) {
+bool ScanController::startScanAt(const QString& root, bool full_hash) {
     if (running_ || scan_thread_) return false;
     setRootFromUrl(QUrl::fromLocalFile(root));
+    next_full_hash_ = full_hash;
     startScan();
+    next_full_hash_ = false;
     return running_;
 }
 

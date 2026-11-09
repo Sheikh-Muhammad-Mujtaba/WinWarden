@@ -137,7 +137,7 @@ QVariantMap JobRunner::startProfile(const QString& id, const QString& target) {
         else if (needsTarget && !target.isEmpty()) targets = {target};
         if (profile.all_fixed_drives && targets.isEmpty())
             return {{"ok", false}, {"message", tr("No ready fixed drive was found. Refresh drives and try again.")}};
-        return enqueue(QString::fromStdString(profile.name), checks, targets);
+        return enqueue(QString::fromStdString(profile.name), checks, targets, profile.all_fixed_drives);
     }
     for (const auto& value : profiles_) {
         const auto profile = value.toMap();
@@ -159,7 +159,7 @@ QVariantMap JobRunner::startChecks(const QStringList& checks, const QString& tar
                    needsTarget && !target.isEmpty() ? QStringList{target} : QStringList{});
 }
 
-QVariantMap JobRunner::enqueue(const QString& label, const QStringList& checkNames, const QStringList& rawTargets) {
+QVariantMap JobRunner::enqueue(const QString& label, const QStringList& checkNames, const QStringList& rawTargets, bool full_hash) {
     if (!ready_) return {{"ok", false}, {"message", tr("Local storage is unavailable; scanning is disabled")}};
     PlanInputs inputs;
     for (const auto& name : checkNames)
@@ -180,7 +180,7 @@ QVariantMap JobRunner::enqueue(const QString& label, const QStringList& checkNam
     int added = 0;
     for (const auto& item : planned) {
         Job job{uid(), batch, label, QString::fromStdString(std::string(check_name(item.kind))),
-                QString::fromStdString(item.target), QStringLiteral("queued"), {}, created, {}, {}};
+                QString::fromStdString(item.target), QStringLiteral("queued"), {}, created, {}, {}, full_hash};
         if (!item.skip_reason.empty()) {
             job.state = QStringLiteral("skipped");
             job.message = QString::fromStdString(item.skip_reason);
@@ -215,7 +215,7 @@ void JobRunner::dispatch() {
     current_ = job;
     persist(job, false);
     emit changed();
-    const bool started = job.kind == "filesystem" ? scanner_->startScanAt(job.target)
+    const bool started = job.kind == "filesystem" ? scanner_->startScanAt(job.target, job.full_hash)
                                                   : investigation_->startModule(job.kind, job.target);
     if (!started) {
         const auto reason = job.kind == "filesystem" ? scanner_->status() : investigation_->status();
@@ -310,7 +310,7 @@ void JobRunner::loadRecent() {
         recent_.append(Job{query.value(0).toString(), query.value(1).toString(), query.value(2).toString(),
                            query.value(3).toString(), query.value(4).toString(), query.value(5).toString(),
                            query.value(6).toString(), query.value(7).toString(), query.value(8).toString(),
-                           query.value(9).toString()});
+                           query.value(9).toString(), false});
     }
 }
 

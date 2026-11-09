@@ -46,6 +46,8 @@ See [PLAN.md](PLAN.md), [docs/UPSTREAM_PARITY.md](docs/UPSTREAM_PARITY.md),
   built from saved results (M8).
 - Implemented: administrator mode with a limited-mode fallback, database backup
   before upgrades, and a per-machine installer that detects upgrades (M9).
+- Implemented: parallel hashing sized to the machine, faster folder listing,
+  hash reuse for unchanged files and a lag-free findings list (M10, partial).
 
 ## Build the portable core now (Windows)
 

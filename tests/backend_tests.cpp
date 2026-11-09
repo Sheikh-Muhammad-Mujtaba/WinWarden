@@ -85,7 +85,7 @@ int main(int argc, char** argv) {
     check(!zeroday::GeoStore::landPolygons().isEmpty(), "Bundled map outlines parse");
     const auto dbPath = root + "/database/test.sqlite";
     auto status = zeroday::initialize_database(dbPath); check(status.ready, "Schema: " + status.message);
-    { Db db(dbPath); check(db.scalar("PRAGMA user_version").toInt() == 4, "Version 4");
+    { Db db(dbPath); check(db.scalar("PRAGMA user_version").toInt() == 5, "Version 5");
       db.exec("INSERT INTO scans(id,started_utc,platform,mode,state,configuration_json) VALUES('old','2026-01-01','windows','custom','running','{}')"); }
     check(zeroday::initialize_database(dbPath).ready, "Migration idempotent");
     { Db db(dbPath); check(db.scalar("SELECT state FROM scans WHERE id='old'") == "interrupted", "Interrupted scan recovered"); }
@@ -95,7 +95,7 @@ int main(int argc, char** argv) {
       db.exec("PRAGMA user_version=1");
       db.exec("INSERT INTO file_contents VALUES('" + hash("legacy bytes") + "',12,'2026-01-01','2026-01-01')"); }
     const auto upgraded = zeroday::initialize_database(v1Path);
-    check(upgraded.ready, "Version 1 upgrades to 4");
+    check(upgraded.ready, "Version 1 upgrades to 5");
     check(!upgraded.backup.isEmpty() && QFileInfo::exists(upgraded.backup), "Database backed up before migration");
     { Db backup(upgraded.backup); check(backup.scalar("PRAGMA user_version").toInt() == 1, "Backup keeps the old schema version"); }
     check(zeroday::initialize_database(v1Path).backup.isEmpty(), "No backup when no migration runs");
@@ -642,6 +642,78 @@ int main(int argc, char** argv) {
         { Db db(dbPath); db.exec("INSERT INTO jobs(id,batch_id,profile_name,kind,state,created_utc) VALUES('stale','b','Quick scan','registry','running','2026-01-01')"); }
         check(zeroday::initialize_database(dbPath).ready, "Reopen database");
         { Db db(dbPath); check(db.scalar("SELECT state FROM jobs WHERE id='stale'") == "interrupted", "Unfinished job marked interrupted on restart"); }
+    }
+    {
+        // Findings list (M10): new rows arrive in batches without resetting the whole list.
+        zeroday::FindingModel live;
+        zeroday::InvestigationController reports(false, {});
+        zeroday::ReviewRows rows(&live, &reports);
+        int resets = 0, inserted = 0;
+        QObject::connect(&rows, &QAbstractItemModel::modelReset, [&] { ++resets; });
+        QObject::connect(&rows, &QAbstractItemModel::rowsInserted, [&](const QModelIndex&, int first, int last) { inserted += last - first + 1; });
+        for (int n = 0; n < 3; ++n)
+            live.appendFinding({{"id", QString("live-%1").arg(n)}, {"path", "C:/fixture"}, {"verdict", "needs_review"}, {"ignored", false}});
+        check(rows.rowCount() == 0 && rows.pendingRows() == 3, "New findings wait for the next batch");
+        rows.flushPending();
+        check(rows.rowCount() == 3 && inserted == 3 && resets == 0, "Batch inserts rows without a reset");
+        live.appendFinding({{"id", "live-0"}, {"path", "C:/fixture"}, {"verdict", "needs_review"}});
+        rows.flushPending();
+        check(rows.rowCount() == 3, "Duplicate finding id is not shown twice");
+        check(live.markIgnored("live-1", true), "Live disposition change");
+        check(rows.data(rows.index(1), zeroday::ReviewRows::EntryRole).toMap().value("ignored").toBool() && resets == 0,
+              "Disposition change updates one row in place");
+    }
+    {
+        // Parallel hashing and hash reuse (M10) on a synthetic folder.
+        const auto perfFiles = root + "/perf-files";
+        constexpr int kFiles = 2000;
+        for (int n = 0; n < kFiles; ++n) write(perfFiles + QString("/d%1/f%2.bin").arg(n % 20).arg(n), QByteArray::number(n).repeated(64));
+        auto timedScan = [&](bool reuse, unsigned workers, QString* reuseNote) {
+            const auto id = uuid();
+            zeroday::FileScanWorker scan(dbPath, id, perfFiles, root + "/fixture.tsv");
+            scan.setReuseHashes(reuse);
+            scan.setMaxHashWorkers(workers);
+            QVariantMap totals;
+            QObject::connect(&scan, &zeroday::FileScanWorker::totalsChanged, [&](const QVariantMap& map, const QVariantList&) { totals = map; });
+            QElapsedTimer clock; clock.start();
+            scan.run();
+            const auto elapsed = clock.elapsed();
+            Db db(dbPath);
+            *reuseNote = db.scalar("SELECT COALESCE((SELECT reason FROM coverage WHERE scan_id='" + id + "' AND check_id='hash-reuse'),'')").toString();
+            check(totals.value("hashed").toInt() == kFiles && totals.value("discovered").toInt() == kFiles, "Every synthetic file hashed exactly once");
+            return elapsed;
+        };
+        QString note;
+        const auto single = timedScan(false, 1, &note);
+        check(note.isEmpty(), "No reuse when reuse is off");
+        const auto parallel = timedScan(false, 0, &note);
+        const auto reusedTime = timedScan(true, 0, &note);
+        check(note.isEmpty(), "First reuse-enabled scan fills the cache only");
+        const auto reusedAgain = timedScan(true, 0, &note);
+        check(note.contains(QString::number(kFiles)), "Unchanged files reuse their hash: " + note);
+        write(perfFiles + "/d0/f0.bin", "changed content and size");
+        timedScan(true, 0, &note);
+        check(note.contains(QString::number(kFiles - 1)), "Changed file is hashed again: " + note);
+        std::cout << "BENCH " << kFiles << " small files: 1 reader " << single << " ms; automatic readers " << parallel
+                  << " ms; reuse fill " << reusedTime << " ms; reuse hit " << reusedAgain << " ms\n";
+        // Large files: hashing dominates, so parallel readers should help on solid-state storage.
+        const auto bigFiles = root + "/perf-big";
+        constexpr int kBig = 24;
+        const QByteArray block(8 * 1024 * 1024, 'z');
+        for (int n = 0; n < kBig; ++n) write(bigFiles + QString("/big%1.bin").arg(n), block + QByteArray::number(n));
+        auto bigScan = [&](unsigned workers) {
+            zeroday::FileScanWorker scan(dbPath, uuid(), bigFiles, root + "/fixture.tsv");
+            scan.setReuseHashes(false);
+            scan.setMaxHashWorkers(workers);
+            QElapsedTimer clock; clock.start();
+            scan.run();
+            return clock.elapsed();
+        };
+        const auto bigSingle = bigScan(1);
+        const auto bigParallel = bigScan(0);
+        std::cout << "BENCH " << kBig << " x 8 MiB files: 1 reader " << bigSingle << " ms; automatic readers "
+                  << bigParallel << " ms\n";
+        QDir(bigFiles).removeRecursively();
     }
     std::cout << checks << " backend fixture assertions; " << failures << " failures.\n";
     return failures ? 1 : 0;

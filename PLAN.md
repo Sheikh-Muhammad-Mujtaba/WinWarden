@@ -1240,6 +1240,25 @@ EcoQoS background work, UI heartbeat watchdog, Settings → Performance). Accept
 and hashes as the current scanner on synthetic trees, cancellation within a
 bounded time, bounded memory, recorded benchmarks.
 
+**Status 2026-11-09: partly implemented on `feat/m10-fast-engine`.**
+
+Done: portable `resource_policy` (readers follow physical cores minus one, disk
+type, battery, background priority, memory budget, Settings cap);
+`system_profile` (cores, RAM, power, SSD/HDD via seek-penalty query, DXGI
+adapters for display); bounded parallel hashing pipeline with backpressure and a
+single database-owning thread; `FindFirstFileExW` large-fetch enumeration that
+checks each folder's ancestry once instead of per file; per-scan prepared
+statements; hash cache (schema 5, file ID + size + modified/created time; Deep
+scans and a Settings switch bypass it); incremental, batched findings list (no
+whole-list reset per finding); UI-stall watchdog; Settings → Performance.
+Measured on this machine: 2,000 small files 2.1 s → 0.94 s; 24 × 8 MiB files
+1.58 s → 0.60 s with automatic readers (files in OS cache).
+
+Not done yet (moved to a follow-up): MFT/USN-journal enumeration, Windows CNG
+hashing (Qt's SHA-256 is still used), adaptive add/remove of readers while a
+scan runs, EcoQoS/low I/O priority for background jobs (no background jobs exist
+until schedules, M20), and HDD/cold-cache benchmarks.
+
 ### M11 — Notifications and background mode
 
 `notifications` table, bell and notification center, tray icon and menu,

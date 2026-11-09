@@ -7,7 +7,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 option(ZERODAY_BUILD_GUI "Build the Qt Quick desktop shell" ON)
 include(CTest)
 
-add_library(zeroday_core STATIC src/core/domain.cpp src/core/file_rules.cpp src/core/scan_profiles.cpp)
+add_library(zeroday_core STATIC src/core/domain.cpp src/core/file_rules.cpp src/core/scan_profiles.cpp
+    src/core/resource_policy.cpp)
 target_include_directories(zeroday_core PUBLIC src)
 if(MSVC)
     target_compile_options(zeroday_core PRIVATE /W4 /permissive- /utf-8)
@@ -44,6 +45,7 @@ if(ZERODAY_BUILD_GUI)
         src/platform/local_paths.cpp
         src/platform/file_probe.cpp
         src/platform/file_signature.cpp
+        src/platform/system_profile.cpp
         src/platform/patterns.cpp
         src/platform/registry.cpp
         src/platform/browser.cpp
@@ -69,7 +71,7 @@ if(ZERODAY_BUILD_GUI)
         message(STATUS "Optional YARA-X engine unavailable; pattern checks disabled")
     endif()
     if(WIN32)
-        target_link_libraries(zeroday_backend PUBLIC advapi32 iphlpapi ws2_32 crypt32 shell32 ole32 uuid wevtapi wintrust)
+        target_link_libraries(zeroday_backend PUBLIC advapi32 iphlpapi ws2_32 crypt32 shell32 ole32 uuid wevtapi wintrust dxgi)
     endif()
     if(MSVC)
         target_compile_options(zeroday_backend PRIVATE /W4 /permissive- /utf-8)
@@ -92,7 +94,7 @@ if(ZERODAY_BUILD_GUI)
     qt_add_resources(zeroday_backend storage_resources
         PREFIX "/storage"
         BASE src/storage
-        FILES src/storage/001_initial.sql src/storage/002_reports.sql src/storage/003_trust.sql src/storage/004_jobs.sql
+        FILES src/storage/001_initial.sql src/storage/002_reports.sql src/storage/003_trust.sql src/storage/004_jobs.sql src/storage/005_hash_cache.sql
     )
     qt_add_resources(zeroday_backend indicator_resources PREFIX "/indicators"
         BASE assets/indicators FILES assets/indicators/adfection_iocs.txt)

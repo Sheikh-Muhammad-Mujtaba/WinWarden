@@ -49,8 +49,9 @@ signals:
 private:
     struct Job {
         QString id, batch, profile, kind, target, state, message, created, started, finished;
+        bool full_hash = false;  // Deep scan: re-read every file instead of reusing stored hashes
     };
-    QVariantMap enqueue(const QString& label, const QStringList& checks, const QStringList& targets);
+    QVariantMap enqueue(const QString& label, const QStringList& checks, const QStringList& targets, bool full_hash = false);
     QVariantMap toMap(const Job& job) const;
     void scheduleDispatch();
     void dispatch();

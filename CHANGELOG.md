@@ -9,6 +9,20 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ### Added
 
+- **Faster scanning** (M10): files are hashed by several readers in parallel,
+  sized automatically from CPU cores, free memory, battery state and whether the
+  target is an SSD or a spinning disk. Folder listings use `FindFirstFileExW`,
+  database statements are prepared once per scan, and unchanged files can reuse
+  an earlier hash (schema version 5). Deep scans always re-read every file.
+- Settings → Performance: detected hardware, the automatic plan, a maximum
+  reader count, the hash-reuse switch, and a count of moments the window was
+  unresponsive.
+
+### Changed
+
+- The findings list adds new results in batches instead of rebuilding the whole
+  list for each finding, which removes the lag during large scans.
+
 - **Administrator mode** (M9): the app asks for administrator rights through
   UAC when it opens. Declining keeps it in a labelled *Limited mode* with a
   "Restart as administrator" button; Settings can turn the question off and

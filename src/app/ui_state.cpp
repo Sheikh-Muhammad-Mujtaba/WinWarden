@@ -2,9 +2,20 @@
 #include "app/investigation_controller.hpp"
 #include <QClipboard>
 #include <QGuiApplication>
+#include <QDebug>
 #include <QSettings>
 #include <QSet>
+#include <QThread>
+#include <algorithm>
+#include "core/resource_policy.hpp"
+#include "platform/system_profile.hpp"
 namespace zeroday {
+namespace {
+constexpr int kHeartbeatMs = 250;
+// A delay this long is noticeable to a person using the app.
+constexpr int kStallMs = 500;
+constexpr int kMaxWorkerSetting = 64;
+}
 QVariantMap ReviewRows::normalize(QVariantMap row) {
     if (row.value("path").toString().isEmpty()) row["path"] = row.value("filePath", row.value("location"));
     if (row.value("sha256").toString().isEmpty()) row["sha256"] = row.value("fileSha256");
@@ -23,15 +34,64 @@ QVariantMap ReviewRows::normalize(QVariantMap row) {
         (!row.value("sha256").toString().isEmpty() && row.contains("path") && !row.contains("location"));
     return row;
 }
+namespace {
+// New findings are shown in batches at most this often (milliseconds).
+constexpr int kFlushIntervalMs = 150;
+// Live rows kept for review; older live rows stay in the database and saved reports.
+constexpr int kMaxLiveRows = 5000;
+}
 ReviewRows::ReviewRows(QAbstractListModel* live, InvestigationController* reports, QObject* parent)
     : QAbstractListModel(parent), live_(live), reports_(reports) {
-    update_.setSingleShot(true); update_.setInterval(50);
-    auto schedule = [this] { if (!update_.isActive()) update_.start(); };
-    connect(live_, &QAbstractItemModel::rowsInserted, this, schedule);
-    connect(live_, &QAbstractItemModel::modelReset, this, schedule);
-    connect(live_, &QAbstractItemModel::dataChanged, this, schedule);
-    connect(reports_, &InvestigationController::reportChanged, this, schedule);
-    connect(&update_, &QTimer::timeout, this, &ReviewRows::rebuild);
+    rebuild_.setSingleShot(true); rebuild_.setInterval(50);
+    flush_.setSingleShot(true); flush_.setInterval(kFlushIntervalMs);
+    auto scheduleRebuild = [this] { if (!rebuild_.isActive()) rebuild_.start(); };
+    connect(live_, &QAbstractItemModel::rowsInserted, this, [this](const QModelIndex&, int first, int last) {
+        for (int row = first; row <= last; ++row) pending_.append(liveRow(row));
+        if (!flush_.isActive()) flush_.start();
+    });
+    connect(live_, &QAbstractItemModel::modelReset, this, scheduleRebuild);
+    connect(live_, &QAbstractItemModel::dataChanged, this, [this](const QModelIndex& top, const QModelIndex& bottom) {
+        updateLiveRows(top.row(), bottom.row());
+    });
+    connect(reports_, &InvestigationController::reportChanged, this, scheduleRebuild);
+    connect(&rebuild_, &QTimer::timeout, this, &ReviewRows::rebuild);
+    connect(&flush_, &QTimer::timeout, this, &ReviewRows::flushPending);
+}
+QVariantMap ReviewRows::liveRow(int row) const {
+    QVariantMap map;
+    const auto roles = live_->roleNames();
+    const auto index = live_->index(row);
+    for (auto it = roles.begin(); it != roles.end(); ++it) map[QString::fromUtf8(it.value())] = live_->data(index, it.key());
+    return normalize(map);
+}
+void ReviewRows::flushPending() {
+    QVariantList fresh;
+    for (const auto& row : std::as_const(pending_)) {
+        const auto id = row.value("id").toString();
+        if (index_by_id_.contains(id)) continue;
+        index_by_id_.insert(id, int(rows_.size() + fresh.size()));
+        fresh.append(row);
+    }
+    pending_.clear();
+    if (fresh.isEmpty()) return;
+    beginInsertRows({}, int(rows_.size()), int(rows_.size() + fresh.size() - 1));
+    rows_.append(fresh);
+    endInsertRows();
+    if (rows_.size() > kMaxLiveRows) rebuild();  // rare: trim to the newest rows in one reset
+}
+void ReviewRows::updateLiveRows(int first, int last) {
+    for (int row = first; row <= last && row < live_->rowCount(); ++row) {
+        const auto map = liveRow(row);
+        const auto at = index_by_id_.value(map.value("id").toString(), -1);
+        if (at < 0 || at >= rows_.size()) continue;
+        auto merged = rows_[at].toMap();
+        // Keep report-only fields; take the live disposition and trust state.
+        for (const auto* key : {"ignored", "trusted", "trustedUtc", "trustNote", "trustConflict", "severity", "priority"})
+            merged[QString::fromLatin1(key)] = map.value(QString::fromLatin1(key));
+        rows_[at] = merged;
+        const auto changed = index(at);
+        emit dataChanged(changed, changed, {EntryRole});
+    }
 }
 QVariant ReviewRows::data(const QModelIndex& index, int role) const {
     return index.isValid() && index.row() < rows_.size() && role == EntryRole ? rows_[index.row()] : QVariant{};
@@ -42,13 +102,17 @@ void ReviewRows::rebuild() {
     for (const auto& item : reports_->report().value("findings").toList()) {
         auto row = normalize(item.toMap()); ids.insert(row.value("id").toString()); rows.append(row);
     }
-    const auto roles = live_->roleNames();
-    for (int i = 0; i < live_->rowCount(); ++i) {
-        QVariantMap row;
-        for (auto it = roles.begin(); it != roles.end(); ++it) row[QString::fromUtf8(it.value())] = live_->data(live_->index(i), it.key());
-        if (!ids.contains(row.value("id").toString())) rows.append(normalize(row));
+    pending_.clear();
+    const int first = std::max(0, live_->rowCount() - kMaxLiveRows);
+    for (int i = first; i < live_->rowCount(); ++i) {
+        const auto row = liveRow(i);
+        if (!ids.contains(row.value("id").toString())) rows.append(row);
     }
-    beginResetModel(); rows_ = std::move(rows); endResetModel();
+    beginResetModel();
+    rows_ = std::move(rows);
+    index_by_id_.clear();
+    for (int i = 0; i < rows_.size(); ++i) index_by_id_.insert(rows_[i].toMap().value("id").toString(), i);
+    endResetModel();
 }
 ReviewProxy::ReviewProxy(QAbstractItemModel* source, QObject* parent) : QSortFilterProxyModel(parent) {
     setSourceModel(source); setDynamicSortFilter(true);
@@ -91,8 +155,47 @@ UiState::UiState(bool persist, QAbstractListModel* files, QAbstractListModel* fi
     if (persist_) {
         reduced_motion_ = QSettings().value("appearance/reducedMotion", false).toBool();
         start_paused_ = QSettings().value("scan/startPaused", false).toBool();
+        reuse_hashes_ = QSettings().value("performance/reuseHashes", true).toBool();
+        max_hash_workers_ = std::clamp(QSettings().value("performance/maxHashWorkers", 0).toInt(), 0, kMaxWorkerSetting);
     }
     findings_.orderBy("priority");
+    // Watchdog: if this timer fires much later than scheduled, the UI thread was blocked.
+    heartbeat_.setInterval(kHeartbeatMs);
+    connect(&heartbeat_, &QTimer::timeout, this, [this] {
+        const auto late = int(heartbeat_clock_.restart()) - kHeartbeatMs;
+        if (late < kStallMs) return;
+        ++ui_stalls_;
+        longest_stall_ms_ = std::max(longest_stall_ms_, late);
+        qInfo().noquote() << "UI thread stalled for" << late << "ms";
+        emit stallsChanged();
+    });
+    heartbeat_clock_.start();
+    heartbeat_.start();
+}
+void UiState::setReuseHashes(bool value) {
+    if (reuse_hashes_ == value) return;
+    reuse_hashes_ = value;
+    if (persist_) QSettings().setValue("performance/reuseHashes", value);
+    emit preferencesChanged();
+}
+void UiState::setMaxHashWorkers(int value) {
+    value = std::clamp(value, 0, kMaxWorkerSetting);
+    if (max_hash_workers_ == value) return;
+    max_hash_workers_ = value;
+    if (persist_) QSettings().setValue("performance/maxHashWorkers", value);
+    emit preferencesChanged();
+}
+void UiState::refreshSystem(const QString& target) {
+    const auto profile = detectSystemProfile(target);
+    const auto plan = plan_resources(profile, WorkPriority::foreground, {static_cast<unsigned>(max_hash_workers_)});
+    system_ = {{"logicalCores", profile.logical_cores}, {"physicalCores", profile.physical_cores},
+               {"totalRam", QVariant::fromValue<qulonglong>(profile.total_ram_bytes)},
+               {"freeRam", QVariant::fromValue<qulonglong>(profile.free_ram_bytes)},
+               {"onBattery", profile.on_battery}, {"batterySaver", profile.battery_saver},
+               {"disk", diskKindLabel(profile.target_disk)}, {"target", target},
+               {"hashWorkers", plan.hash_workers}, {"queue", plan.queue_capacity},
+               {"reason", QString::fromStdString(plan.reason)}, {"gpus", detectGraphicsAdapters()}};
+    emit systemChanged();
 }
 void UiState::setReducedMotion(bool value) {
     if (reduced_motion_ == value) return;
@@ -110,6 +213,6 @@ void UiState::copyText(const QString& text) {
     if (text.isEmpty()) return;
     if (auto* clipboard = QGuiApplication::clipboard()) { clipboard->setText(text); emit copied(); }
 }
-void UiState::resetPreferences() { setReducedMotion(false); setStartPaused(false); }
+void UiState::resetPreferences() { setReducedMotion(false); setStartPaused(false); setReuseHashes(true); setMaxHashWorkers(0); }
 }
 
