@@ -46,11 +46,51 @@ compiler warnings. Do not implement cryptographic primitives from scratch.
 
 Scanning and network collection are read-only. App-owned database/log writes are
 separate. Only the explicit response service may change user-selected files.
-Do not implement automatic deletion, bulk permanent deletion, or silent elevation.
+Do not implement automatic/scheduled deletion or silent elevation.
 Every quarantine/delete request must originate from the user, name the exact
 file, and revalidate identity, content hash, and eligibility immediately before
 acting. Use handle-based OS APIs; reject changed files, reparse points/symlinks,
 remote paths, unexpected hard links, and protected system/application locations.
+
+Batch removal (owner-approved 2026-11-09) is allowed only for duplicate copies,
+cleanup-catalog items, AI history items, old log files (never the log currently
+being written), files the user picked in the storage usage view, uninstalled-app
+leftovers and regenerable dependency folders such as `node_modules`, and only
+after a confirmation popup that lists every item,
+the count and total bytes. The popup defaults to Recycle Bin; permanent delete
+is an opt-in checkbox with its own "cannot be undone" acknowledgement. Each item
+is still revalidated individually, skipped and logged if it changed, and never
+selected by the app without the user seeing it. Directory removal is limited to
+catalog-defined regenerable folders: remove links (junctions/symlinks, e.g. pnpm)
+without following them, and never leave the confirmed root.
+
+## Automation and system maintenance
+
+Scans start only from a user action or a schedule the user created. Schedules,
+tray/background runs and watched folders may run read-only scans only; they never
+quarantine, delete or repair. Startup entries and scheduled tasks are off by
+default, created only from Settings after confirmation, listed there and removed
+by the uninstaller. Toasts show counts, not paths. Do not call watched folders
+"real-time protection".
+
+Administrator mode (owner-approved 2026-11-09): the app may relaunch itself
+elevated through the normal UAC prompt at launch; if declined it runs in a clearly
+labelled limited mode. Never elevate silently or bypass UAC. An elevated build must
+be installed per-machine in a non-user-writable folder, with hardened DLL loading.
+Admin rights never relax file-action rules, protected locations or revalidation.
+
+Windows repair tools (DISM, sfc, chkdsk) run only from an explicit click, directly
+from the elevated app with live streamed output. Commands come only from a fixed
+allow-list (command id + validated local drive letter), run by absolute System32
+path without a shell or free-text arguments, and are logged to an app-owned file.
+Keep read-only checks and repairs visibly separate, disclose Windows Update contact
+and restart-time chkdsk, and report results only as the tool stated them. Test
+allow-list validation in CI; run real repairs only on a disposable VM.
+
+Registry changes are limited to the uninstalled-app leftovers feature: export and
+verify a backup of each key before deleting it, offer restore, never touch
+Windows/Microsoft/driver/shared-runtime keys or anything an installed app,
+service, task or running process references.
 
 Quarantine requires restricted storage, non-executable opaque entries, durable
 metadata, verified copied content, a crash-recoverable action journal, and tested
@@ -94,5 +134,18 @@ network activity, or map positions. Clearly label planned and unsupported featur
   deliberately; document distribution obligations before packaging.
 - Do not install large SDKs, publish artifacts, or claim signing without doing
   and recording the corresponding work. Initialization does not include SDK setup.
+
+## Git workflow
+
+- Work on one branch per milestone or feature from `main` (`feat/m7-scan-center`,
+  `fix/findings-list-lag`); do not commit feature work directly to `main`.
+- Use small Conventional Commits, one logical change each; every commit builds
+  and passes the core, desktop CTest and schema checks above.
+- Update PLAN.md status, README.md, docs/VERIFICATION.md and CHANGELOG.md in the
+  same branch as the behaviour change.
+- Merge through a pull request only after the Windows CI workflow passes. Tag
+  releases `vX.Y.Z`, bumping the CMake and installer versions together.
+- Never commit build outputs, `dist/`, local databases, reports, logs or secrets.
+  Do not push or merge without the owner's go-ahead.
 
 Use a single agent unless the user explicitly requests delegation.

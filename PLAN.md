@@ -183,6 +183,845 @@ the attacker's location. Unknown/private addresses remain in a separate category
 No online map tiles, IP lookups, DNS, or geolocation requests by default. Endpoint
 counts are not request counts. No invented points or animated fictional traffic.
 
+### 8. Duplicate file finder (planned 2026-11-09, not implemented)
+
+Find byte-identical files inside one chosen folder, one drive, or all local fixed
+drives, let the user choose which copies to keep, and offer a "Smart select"
+that pre-selects removal candidates by an explicit, visible rule.
+
+**Detection pipeline (read-only, bounded background worker):**
+
+1. Reuse the existing traversal: same reparse/junction, cloud-placeholder,
+   remote-path and protected-location exclusions; never hydrate OneDrive files.
+2. Group by exact size; drop singleton sizes. Skip 0-byte files and files below a
+   user-set minimum (default 64 KiB) so results stay useful.
+   Default exclusions (shown in the UI, each toggleable):
+   - Secrets/config: `.env`, `.env.*`, `*.pem`, `*.key`, `*.pfx`, `id_rsa*`,
+     `.npmrc`, `.pypirc`, `credentials*`.
+   - Dependency/build trees: `node_modules`, `bower_components`, `vendor`,
+     `.venv`/`venv`, `__pycache__`, `.next`, `.nuxt`, `.turbo`, `.gradle`,
+     `target`, `bin`/`obj` beside a `*.csproj`, `dist`/`build` inside a project.
+   - Whole code projects: any folder holding `.git`, `package.json`,
+     `pyproject.toml`, `requirements.txt`, `Cargo.toml`, `go.mod`, `pom.xml`,
+     `build.gradle*`, `*.sln`, `*.csproj` or `CMakeLists.txt` is skipped as a
+     unit, because identical files across projects are normal and needed.
+   - Tool/app data: `.git`, `.svn`, `.idea`, `.vscode`, `AppData`, Program Files,
+     Windows. Excluded counts appear in coverage as "excluded by rule".
+3. Collapse entries with the same volume serial + NTFS file ID: they are hard
+   links to one file, not duplicates, and removing one frees no space. Show them
+   in a separate "hard-linked" note, never as reclaimable.
+4. Partial fingerprint (first and last 64 KiB) to discard most non-matches cheaply.
+5. Full streaming SHA-256 with the existing hasher. Reuse a prior complete hash
+   only when volume, file ID, size and last-write time all still match.
+6. Before any action, compare the candidate byte-for-byte with the kept copy;
+   SHA-256 equality is the grouping key, the byte comparison is the action gate.
+
+Unreadable, locked, changed-during-scan and cancelled entries are coverage gaps,
+not "unique". Counts: groups, files, wasted bytes = sum(size) - size of one kept
+copy per group. Label reclaimable space as an estimate (compression, dedup
+volumes, Recycle Bin quotas and shadow copies change real savings).
+
+**Review UI (`qml/pages/DuplicatesPage.qml`, presentation only):** paged/virtual
+group list sorted by wasted bytes; each group shows full path, drive, size,
+created and modified times, and a keep/remove toggle per copy. Filters by drive,
+folder, extension and minimum size. Keyboard-operable, text labels, no colour-only
+state. The keep/remove state lives in a C++ model, never in QML arrays.
+
+**Smart select (pre-selection only, never executes anything):**
+
+- Strategies: keep newest modified (default the user asked for), keep oldest,
+  keep shortest/simplest path, keep copy inside user-ranked "preferred folders",
+  prefer to remove copies in Downloads/Temp/Desktop.
+- Tie-breakers are deterministic and shown (modified time, then created time,
+  then preferred folder, then shortest path, then lexical path).
+- Explain the timestamp caveat in the UI: copying often preserves modified time
+  and resets created time, so "newest" may not be the original.
+- Core invariant enforced in `src/core`: every group keeps at least one copy;
+  the model rejects a selection that would remove all copies.
+- Never pre-select files in protected system/application locations, inside
+  `.git`, package/vendor trees, or app data, or files with an open finding;
+  such copies can only be chosen manually with a visible warning.
+
+**Removal action (shared confirmation popup, used by §8, §9 and §11):**
+
+- The popup lists every selected item (scrollable, full paths), the count and
+  total bytes, and has a **"Delete permanently (skip Recycle Bin)"** checkbox,
+  unchecked by default. Checking it reveals a second required acknowledgement
+  ("I understand this cannot be undone") before the button enables.
+- Unchecked: move to Recycle Bin via `IFileOperation` with recycle flags.
+  Checked: handle-based delete through the response service. Quarantine stays
+  available for single files.
+- Items run one at a time with progress and cancel. Each is revalidated right
+  before acting: same identity, same hash, not a reparse point/hard link, not
+  protected, and (for duplicates) the kept copy still exists with identical
+  bytes. Changed items are skipped and listed in the result summary.
+- Volumes without a Recycle Bin (some removable drives) are flagged in the popup;
+  those items need the permanent checkbox or are skipped. Nothing silently
+  falls back to permanent deletion.
+
+### 9. Storage cleanup: trash, caches and AI/dev tool data (planned 2026-11-09)
+
+Scan for space that can be reclaimed: Windows temp, Recycle Bin size, browser
+and app caches, and caches of developer/AI tools such as Claude (Code and
+desktop), Codex CLI, VS Code, Cursor, Windsurf and package managers. The user
+reviews each category and chooses what to clean.
+
+**Rule catalog, not hard-coded paths:** `assets/cleanup/rules.json` (versioned,
+schema-validated) lists each target with: id, app, path template
+(`%LOCALAPPDATA%`, `%APPDATA%`, `%USERPROFILE%`, `%TEMP%`), glob, minimum age,
+owning process names, provenance note and a safety tier:
+
+| Tier | Meaning | Default selection |
+|---|---|---|
+| `cache` | Regenerated automatically (GPU/code cache, HTTP cache, temp) | selected |
+| `regenerable` | Re-downloaded on demand (package caches, old extension versions, VSIX downloads) | selected, warns about bandwidth |
+| `history` | User data that looks like clutter (AI chat/session transcripts, logs, workspace state) | **not** selected; user picks items via filters |
+| `report_only` | Large but unsafe to remove here (Ollama/Hugging Face models, WinSxS, Windows Update store) | never actionable; shown with guidance |
+
+Initial candidates (each path must be verified on this machine and covered by a
+synthetic fixture before it ships): Windows `%TEMP%`; Recycle Bin size via
+`SHQueryRecycleBin` (emptying uses the shell API with confirmation); Chromium
+browser `Cache`/`Code Cache`/`GPUCache`; VS Code and Cursor `%APPDATA%\<app>\`
+`Cache`, `CachedData`, `Code Cache`, `GPUCache`, `CachedExtensionVSIXs`, `logs`
+and superseded extension versions; Claude desktop `%APPDATA%\Claude` caches;
+Claude Code `~/.claude` debug logs/shell snapshots (cache) and session
+transcripts (history); Codex `~/.codex` logs (cache) and sessions (history);
+npm, Yarn, pnpm, pip, uv, NuGet, Gradle and Cargo download caches. Users can add
+custom folders as `history` tier rules for tools not in the catalog.
+
+**AI chat/session history view:** lists each session file (Claude Code project
+transcripts, Codex sessions, and other catalog `history` entries) as its own row:
+tool, project/workspace folder it belongs to, first/last activity, size, and
+message count when the format is known. Filters: tool, project, older than N
+days / date range, larger than N MB, and text search over file names and project
+paths only (transcript contents are not indexed or displayed). The user ticks
+which sessions to keep or remove; "select all matching filter" is a convenience
+that still opens the full confirmation popup. Nothing in this view is
+pre-selected.
+
+**Old logs view (added 2026-11-09):** a Logs tab lists log and diagnostic files
+in three groups, each row showing path, owner, size, last modified and age:
+
+- **Windows:** `%WINDIR%\Logs` (CBS, DISM and others), `%WINDIR%\Panther`,
+  `%WINDIR%\Temp`, Windows Error Reporting archives and queues
+  (`%ProgramData%\Microsoft\Windows\WER`), crash dumps (`%LOCALAPPDATA%\CrashDumps`,
+  `%WINDIR%\Minidump`, `%WINDIR%\MEMORY.DMP`). Event logs (`.evtx`) are shown as
+  report-only with their size; clearing them is not offered in this phase.
+- **Apps:** catalog `logs` entries (VS Code, Cursor, Claude, Codex, browsers and
+  others) plus a generic search for `*.log`, `*.log.N`, `*.etl` and `*.dmp`
+  under `%APPDATA%`, `%LOCALAPPDATA%` and `%ProgramData%`.
+- **ZeroDay Scanner:** this app's own logs, with the retention setting shown
+  next to them. The log file currently being written is never removable.
+
+A file counts as **old** when its last-modified time is older than a chosen
+age (default 30 days; options 7/30/90/180 days or custom). Filters: group, app,
+age, minimum size. Nothing is pre-selected; "select all old logs in this group"
+still opens the shared confirmation popup. Files in use (for example the
+current `CBS.log`) are skipped and reported. Windows log folders need
+administrator mode; in limited mode they are listed as "needs administrator".
+
+**Safety rules:** scanning only measures sizes (no content reads beyond
+metadata). Skip a category while its owning process runs (for example
+`Code.exe`, `Cursor.exe`, `claude.exe`) and say so. Never follow junctions or
+leave the resolved root; never touch credentials, settings, `settings.json`,
+keybindings, MCP config, auth tokens or extension state. Removal uses the
+shared confirmation popup from §8 (Recycle Bin by default, permanent delete via
+checkbox). Files in use are skipped and reported, not forced. No
+scheduled/automatic cleaning.
+
+**UI (`qml/pages/CleanupPage.qml`):** categories grouped by app with size, item
+count, tier badge (text + colour), last-modified range, "why this is safe"
+text from the catalog, and an expandable path list. The total shown is "selected
+for cleanup", separate from "report only".
+
+### 10. Malicious / obfuscated package scanner (planned 2026-11-09)
+
+Statically inspect installed packages for supply-chain malware: npm packages in
+`node_modules` (and global npm/pnpm/yarn stores), Python packages in
+`site-packages`/virtualenvs, and VS Code/Cursor extensions. **Read-only, static
+only: never execute, `require`, `import`, install or run package scripts, and
+never contact a registry.**
+
+Signals, each with a rule id, version, matched file/offset and excerpt:
+
+| Signal | Example | Weight |
+|---|---|---|
+| Known-malicious IOC | name+version in an offline, pinned malicious-package list (e.g. OpenSSF malicious-packages / OSV export, license and provenance recorded) | `known_malicious` |
+| Install-time execution | `preinstall`/`install`/`postinstall` running `node -e`, `curl`/`wget`/`iwr`, `powershell -enc`, `bash -c`; Python `setup.py`/`.pth` executing code | strong |
+| Decode-then-execute | `eval`/`Function`/`exec`/`vm.runIn*` fed by `Buffer.from(..., 'base64')`, `atob`, hex, `String.fromCharCode` chains, `zlib`/`marshal` | strong |
+| Obfuscation | `_0x` identifier tables, very long encoded string literals, high-entropy blobs, string-array rotation | weak alone |
+| Sensitive access + egress | reads `.npmrc`, `.ssh`, browser profiles, wallet files, env tokens **and** contains network/exfil APIs or webhook/paste/IP URLs | strong combined |
+| Typosquat | name within a small edit distance of a popular package list and not that package | weak alone |
+| Native/binary drop | unexpected `.exe`/`.dll`/`.node` downloaded or written by install scripts | medium |
+
+Classification rules (AGENTS.md "show rule and evidence"):
+
+- Minified or obfuscated code alone is **not** malicious; many legitimate
+  packages ship minified bundles. Weak signals alone produce at most
+  `needs_review` with low severity; combinations of strong signals produce
+  `needs_review` high; only an IOC match produces `known_malicious`.
+- Encoded payloads may be decoded **in memory, bounded (size/depth limits),
+  for display only**; decoded text is never written to disk or executed.
+- Patterns run through the existing YARA-X engine as a separately licensed,
+  versioned rule pack, plus C++ checks for `package.json`/`setup.py` scripts.
+- Bounded reads: skip files larger than a limit, cap per-package work, record
+  skipped/oversized/unreadable files as coverage gaps.
+- Results show package name, version, path, owning project, which signals fired
+  and why. Response: per-file quarantine, or removal of the whole package folder
+  through the §8 popup, plus guidance to run `npm uninstall`/`pip uninstall`
+  and rotate any credentials the package could read. The app does not run
+  package managers.
+
+Tests: synthetic, inert fixtures only (fake packages whose "payload" decodes to
+a harmless marker string), benign minified bundles that must stay below
+`needs_review` high, and an IOC list fixture. Never ship or download real malware.
+
+### 11. `node_modules` and dependency-folder cleaner (planned 2026-11-09)
+
+Find `node_modules` folders on a chosen drive or folder and let the user delete
+them; they are recreated by `npm install` / `npm ci` / `yarn` / `pnpm install`.
+
+- Report only **top-level** `node_modules` (not ones nested inside another
+  `node_modules`). Each row: project folder, size, file count, lockfile present
+  (`package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `bun.lockb`), last
+  modified time of the project, and package manager guess.
+- Warn when there is no lockfile (a reinstall may resolve different versions)
+  and when `package.json` is missing (may not be regenerable). Skip folders
+  outside a recognizable project unless the user ticks them explicitly.
+- Filters: drive/folder, "not touched in N days", minimum size. Sort by size.
+- Optional extra regenerable folders, off by default: `.next`, `.nuxt`,
+  `.turbo`, `.parcel-cache`, `__pycache__`, `.pytest_cache`, `.mypy_cache`.
+- Size measurement does not follow junctions/symlinks (pnpm/yarn workspaces use
+  them), so shared stores are not double counted or deleted.
+- Deletion uses the §8 popup. Recycle Bin is the default, but the popup warns
+  that very large trees can be slow or exceed the Recycle Bin quota and suggests
+  permanent delete for `node_modules`. Deletion removes links without following
+  them, uses `\\?\` long paths, clears read-only attributes inside the confirmed
+  root only, skips locked files (for example a running dev server) and reports
+  partial results truthfully.
+
+### 12. Scan center, scan types and profiles (planned 2026-11-09)
+
+**Nothing scans until the user presses Start.** This is already true today: launch
+only enumerates drive letters every 15 s (metadata, no file reads). Keep that, move
+it to device-change notifications, and add a test that launch performs no scan,
+hash, collector or network snapshot.
+
+New **Scan center** page: one card per scan type with a plain description, what
+it reads, typical duration, whether it needs admin, and a Start button. Cards can
+be ticked and run together with "Start selected".
+
+| Scan type | What it runs |
+|---|---|
+| Quick scan | Existing browser, registry, hosts, DNS-cache and known-path checks |
+| File system scan | Inventory + SHA-256 + indicator matching on chosen folders/drives |
+| Deep scan | Quick + file system on all fixed drives + YARA-X patterns + package scan + registry target hashes (not the upstream `--deep` sweep) |
+| Network scan | Socket/listener snapshot, process correlation, IOC matching |
+| Package scan | §10 |
+| Duplicate scan | §8 |
+| Storage cleanup scan | §9, including AI history |
+| `node_modules` scan | §11 |
+| Custom | User picks checks, targets and limits; saved as a named profile |
+
+- Profiles (`scan_profiles`, validated JSON) can be saved, renamed, duplicated
+  and used by schedules. Built-in presets cannot be edited, only copied.
+- A **job runner** (`src/app/job_runner.*`) queues every run, whether manual,
+  scheduled or background: one disk-heavy job at a time, light jobs alongside,
+  pause/cancel per job, state persisted so a restart shows what was interrupted.
+- A **Running jobs** panel (header chip + drawer) shows progress for all jobs.
+- Results use plain, truthful language: "3 items need your review", or "No
+  known indicators found in the areas checked; 12 areas could not be checked".
+  Never "your PC is safe".
+
+### 13. Schedules, background mode and notifications (planned 2026-11-09)
+
+**Schedules** (Schedules page): attach a profile to once / daily / weekly (pick
+days) / monthly / at login after a delay. Options: only when idle, only on AC
+power, skip during full-screen apps, maximum run time, and a missed-run rule
+(run at next start, or skip). Next run time is shown on the Dashboard.
+
+- Schedules run **read-only scans only**. They never quarantine or delete; a
+  scheduled cleanup scan ends with "12.4 GB can be freed: review".
+- Phase 1: an in-app scheduler while the app runs (window or tray).
+- Phase 2 (optional): a per-user Windows Task Scheduler task that starts
+  `zeroday_scanner.exe --run-profile <id> --background`, so schedules run when
+  the app is closed. No admin. Created and removed only from Settings, listed
+  there, and removed by the uninstaller.
+
+**Background mode:** a "close to tray" option (asked on first close, off by
+default) and a "start with Windows, minimized" option (HKCU Run entry, off by
+default). Tray icon shows idle / scanning % / needs review, with a menu: Open,
+Start quick scan, Pause all jobs, Quit. Background jobs use low I/O and CPU
+priority and pause on battery saver.
+
+**Notifications:**
+
+- Events: scan finished (one summary), new finding needing review (grouped by
+  severity), known-malicious indicator match (high), schedule missed or failed,
+  coverage problems, space available to free, batch action finished or failed,
+  repair tool finished.
+- In-app **notification center** (bell in header) backed by a `notifications`
+  table: read/unread, time, and a link to the finding, job or page.
+- Windows toasts through the tray icon. One toast per scan, not one per file,
+  with rate limiting. Toasts show counts, not paths, because they can appear on
+  the lock screen. Clickable toasts with actions need the installer's Start-menu
+  shortcut and AppUserModelID; check the Qt 6.8 API with Context7 before building.
+- Settings: on/off per event type, minimum severity, quiet hours, do not
+  disturb during full-screen apps.
+
+**What "live threat updates" means here:** findings appear as soon as a running
+scan produces them, and scheduled/background scans notify when done. This is not
+antivirus real-time (on-access) protection, which needs a kernel filter driver
+and is out of scope. An optional later step watches user-chosen folders such as
+Downloads (`ReadDirectoryChangesW`, bounded queue) and scans new files; it is
+labelled "watched folders", not "real-time protection".
+
+### 14. Windows system health and repair tools (planned 2026-11-09)
+
+A **System health** page runs Windows' own repair tools. Checks and repairs are
+on separate tabs so read-only checks are the obvious first step.
+
+| Tab | Tool | Command (allow-listed) | Changes the system? |
+|---|---|---|---|
+| Check | Component store quick check | `DISM /Online /Cleanup-Image /CheckHealth` | No |
+| Check | Component store full scan | `DISM /Online /Cleanup-Image /ScanHealth` | No |
+| Check | System file check | `sfc /verifyonly` | No |
+| Check | Disk check (read-only) | `chkdsk X:` with no repair switches | No |
+| Repair | Repair component store | `DISM /Online /Cleanup-Image /RestoreHealth` | Yes |
+| Repair | Repair system files | `sfc /scannow` | Yes |
+| Repair | Fix disk errors | `chkdsk X: /f` | Yes |
+| Repair | Fix errors + scan bad sectors | `chkdsk X: /r` | Yes (can take hours) |
+
+- **Guided "Repair Windows" wizard:** CheckHealth, then ScanHealth, then
+  RestoreHealth only if corruption was reported, then `sfc /scannow`, then a
+  summary and a restart suggestion. Each repair step asks for confirmation.
+- **Elevation (owner decision 2026-11-09, see §17):** the app itself runs as
+  administrator after the user accepts the UAC prompt at launch. Clicking a
+  check or repair runs the tool directly from the app with `QProcess` (no extra
+  prompt) and streams stdout/stderr live into the log view. Commands still come
+  only from a fixed allow-list (command id + validated local drive letter), with
+  no free-text arguments and no shell, run by absolute System32 path, and every
+  run's output is also saved to an app-owned log file. If the app was started
+  without admin (UAC declined), the page offers "Restart as administrator".
+- **Live output:** progress percentages are parsed where the tool prints them
+  (DISM, sfc); otherwise the progress bar is indeterminate. The raw log is
+  always available. The result comes from exit codes and known messages; the
+  app never claims "fixed" unless the tool said so. Paths to `CBS.log` and
+  `DISM.log` are shown.
+- **Disclosures and warnings:** RestoreHealth may download files from Windows
+  Update (Microsoft's servers, not ours); an advanced option uses a
+  user-selected install image with `/Source` and `/LimitAccess`. `chkdsk /f` or
+  `/r` on the system drive or an in-use volume is scheduled for the next
+  restart: the app says so, asks to confirm, and shows how to cancel
+  (`chkntfs /x X:`). Keep laptops on AC power and do not power off during repair.
+- Read-only checks can be cancelled. Repairs show "cannot be safely
+  cancelled" instead of a cancel button. Only one maintenance tool runs at a
+  time; an existing DISM/sfc run is detected and reported.
+- Each run is stored in `maintenance_runs` (tool, drive, start/end, exit code,
+  result, log path) and appears in history and notifications.
+- Tests: allow-list and argument validation (rejects unknown ids, `..`,
+  UNC paths, extra arguments), exit-code and output parsing on recorded sample
+  output, no command runs without a click. Real repair runs are a manual acceptance
+  step on a disposable VM, not CI.
+
+### 15. Navigation, dashboard and UX (planned 2026-11-09)
+
+Sidebar groups (collapsible; compact dropdown below 1050 px as today):
+
+- **Dashboard**
+- **Scan:** Scan center, Schedules
+- **Results:** Findings, Files, Network, Packages
+- **Clean up:** Storage usage, Duplicates, Storage & caches, AI history, Logs,
+  `node_modules`, App leftovers
+- **System health:** Check, Repair
+- **Records:** Quarantine, Scan history, Action log
+- **Settings:** General, Scans, Notifications, Background & startup,
+  Privacy & retention, Appearance
+
+Header: running-jobs chip, notification bell, command palette (existing).
+
+**Dashboard:**
+
+- A status card with a truthful summary: last scan time, what it covered,
+  items needing review, and areas it could not check.
+- A large **Start scan** button with a menu of scan types and saved profiles.
+- Tiles: findings to review, space you can free (with "as of" time),
+  duplicate waste, system health last result, network snapshot age, next
+  scheduled scan. Every tile has an empty state until real data exists and
+  links to its page.
+- A recent activity feed (scans, actions, repairs), linking to details.
+
+**UX rules:** plain language with a short explanation for terms (indicator,
+SHA-256, quarantine); one primary action per page; advanced options collapsed
+by default; the same confirmation popup everywhere; Recycle Bin as the default
+undo; in-app toasts for finished actions; an optional, skippable three-step
+first-run tour; keyboard shortcuts; and the existing accessibility, contrast,
+reduced-motion and resize tests extended to every new page.
+
+
+### 16. Leftovers of uninstalled apps (planned 2026-11-09)
+
+Find folders, registry keys and entries that uninstalled apps left behind, show
+why each one looks orphaned, and let the user keep or remove each item.
+
+**Inventory of what is installed (read-only):** Uninstall keys in HKLM 64-bit,
+HKLM 32-bit (`WOW6432Node`) and HKCU; MSI products; Store/AppX packages; running
+processes; services; scheduled tasks; Run/RunOnce entries.
+
+**Leftover candidates:**
+
+| Kind | Where | Example |
+|---|---|---|
+| App folders | Program Files, Program Files (x86), ProgramData, `%APPDATA%`, `%LOCALAPPDATA%`, `LocalLow` | `C:\Program Files\OldApp` with no installed app owning it |
+| Orphan uninstall entries | Uninstall keys | Entry whose `InstallLocation` and `UninstallString` target are missing |
+| Vendor/app registry keys | `HKCU\Software\<Vendor>`, `HKLM\SOFTWARE\<Vendor>` (both views) | Key for an app no longer installed |
+| Broken startup entries | Run/RunOnce | Points to a missing executable |
+| Broken shortcuts | Start menu, Desktop | `.lnk` target missing |
+| Services, scheduled tasks, shell extensions, file associations pointing to missing files | — | Report only in the first version |
+
+**Confidence, shown with the reason for each item:**
+
+- **High:** the thing it points to is missing (orphan uninstall entry, broken
+  Run entry or shortcut), or the folder/key name matches an app the user
+  uninstalled earlier while this app was recording the installed list.
+- **Medium:** folder or key name matches an uninstall entry's publisher/name
+  that is no longer installed, and nothing installed, running or scheduled
+  references it.
+- **Low:** no installed app matches the name, but there is no positive sign it
+  was left behind. Never pre-selected.
+
+**Never offered for removal:** Windows, Microsoft/system components, drivers,
+`Common Files`, shared runtimes (VC++, .NET, Java), anything referenced by an
+installed app, service, task or running process, and anything under protected
+locations. A folder holding an executable that is currently running is skipped.
+
+**Removal:**
+
+- Folders, files and shortcuts use the shared popup (Recycle Bin by default,
+  permanent delete via checkbox).
+- Registry items have no Recycle Bin, so each key is **exported to a backup
+  first** (in the app vault, journaled), then removed with `RegDeleteTreeW` in
+  the exact registry view. The Action log offers **Restore** for every removed
+  key. Removal is refused if the backup could not be written and verified.
+- Items are revalidated just before acting (still orphaned, same path/key,
+  nothing started referencing it).
+
+Tests: synthetic registry keys under a disposable test hive or a dedicated
+`HKCU\Software\ZeroDayScannerTests` root, synthetic folders, backup/restore
+round-trip, refusal when the backup fails, protected-list refusal, 32/64-bit view
+handling. Never touch real installed apps in tests.
+
+### 17. Administrator mode (owner decision 2026-11-09)
+
+The app asks for administrator rights at launch so repairs, whole-drive fast
+scans and HKLM leftovers work without extra prompts.
+
+- The executable stays `asInvoker`; on launch it relaunches itself with
+  `ShellExecuteEx` `runas`, which shows the normal UAC prompt. Accepted: the
+  elevated instance runs with full features. Declined: the app keeps running in
+  **limited mode** with admin-only features disabled and clearly labelled, plus
+  a "Restart as administrator" button. A Settings option turns the launch
+  prompt off. Never elevate silently.
+- An always-elevated app must not live in a user-writable folder, or other
+  programs could replace its files and gain admin rights. So the installer
+  moves to a **per-machine Program Files install** (installer itself needs
+  admin), and portable ZIP builds warn when run elevated from a writable folder.
+- Harden DLL loading (`SetDefaultDllDirectories`, no current-directory search),
+  load Qt plugins only from the install folder, and keep user data under the
+  user's profile, not next to the executable.
+- Windows blocks drag-and-drop from normal Explorer into an elevated window, so
+  folder selection uses the file picker and drive list (already the case).
+- Admin rights do not change file-action rules: protected locations,
+  revalidation and the confirmation popup still apply. Scans stay read-only.
+- "Start with Windows" for an elevated app needs a Task Scheduler task with
+  highest privileges instead of a Run entry. It is off by default, created only
+  from Settings after a confirmation, and removed by the uninstaller.
+
+### 18. Fast parallel scan engine (planned 2026-11-09)
+
+One shared engine for file system scans, deep scan, duplicates, storage cleanup,
+`node_modules` and package scans.
+
+**Pipeline with bounded queues (backpressure between every stage):**
+enumerate → filter/exclude → group (size or rule) → read/hash → evaluate → batched
+SQLite writer → batched UI model update.
+
+**Fast enumeration:**
+
+- With admin on NTFS: read the Master File Table through the USN change journal
+  (`FSCTL_ENUM_USN_DATA`) to list every file on a volume in seconds, then read
+  sizes/times by file ID only for the files that need them.
+- Otherwise: `FindFirstFileExW` with `FindExInfoBasic` and
+  `FIND_FIRST_EX_LARGE_FETCH`, or `GetFileInformationByHandleEx` directory
+  queries that return file IDs, sizes and times without opening each file.
+- Parallel directory walking with a work-stealing queue; one task per directory.
+- Repeat scans: the USN journal tells which files changed since the last scan,
+  so unchanged files are skipped (fall back to a full walk if the journal was
+  reset).
+
+**Fast reading and hashing:**
+
+- Detect SSD vs HDD per physical disk (`IOCTL_STORAGE_QUERY_PROPERTY`, seek
+  penalty). SSD/NVMe: several concurrent readers; HDD: one or two sequential
+  readers to avoid seek thrash. Different physical disks run in parallel.
+- Large aligned reads (around 1 MiB, tuned by benchmark) with
+  `FILE_FLAG_SEQUENTIAL_SCAN`, double-buffered so reading and hashing overlap.
+- SHA-256 through Windows CNG (BCrypt), which uses CPU SHA extensions where
+  available. No hand-written crypto.
+- Hash cache keyed by volume serial + file ID + size + last-write time (+ USN
+  where available): unchanged files are never re-hashed.
+- Duplicates: size grouping and partial reads remove most files before any
+  full hash.
+
+**Threads, async and UI:**
+
+- Separate pools for enumeration (I/O-bound), hashing/rules (CPU-bound, sized to
+  cores) and one SQLite writer thread per database (WAL mode, prepared
+  statements, large transactions).
+- Workers use `std::jthread`/`std::stop_token` or `QThreadPool` with
+  cancellation checked between chunks; results reach QML through queued
+  signals batched about every 100 ms. No per-file signals, no work on the UI
+  thread.
+- Memory stays bounded for millions of files: paths are stored as parent-folder
+  id + name, large result sets are paged from SQLite, not kept in QML.
+- Background and scheduled jobs run at low CPU and I/O priority; foreground
+  scans run at normal priority with a "max speed" option.
+
+**Robustness:** every stage reports failures as coverage gaps instead of
+crashing; worker exceptions are caught, logged and reported per job; a crashed
+job leaves a resumable state; risky parsing (package scanner decoding) has strict
+size/time limits.
+
+**Benchmarks:** synthetic trees (1 M empty files, 100 k small files, 1 k large
+files, deep nesting, long paths) on SSD and HDD where available. Record baseline
+numbers in docs/VERIFICATION.md first, then set regression thresholds from
+measured results, not invented targets.
+
+
+### 19. Storage usage analyzer (separate tab, planned 2026-11-09)
+
+A **Storage usage** page shows what is taking space on a chosen drive or folder,
+so the user can find large files quickly. It uses the §18 engine (MFT
+enumeration in administrator mode, so a whole drive lists in seconds) and only
+reads metadata, never file contents.
+
+Views (tabs inside the page):
+
+- **Largest files:** top N files (default 500) by size with path, type, size,
+  modified time, and a share-of-drive bar. Filters: drive/folder, type, size
+  range, older than N days.
+- **Largest folders:** folder tree sorted by total size, expandable, with file
+  count, so big folders are easy to drill into. A treemap view is optional and
+  uses the same data.
+- **By type:** totals and counts per category: Videos, Images, Audio,
+  Archives, Installers (`.exe`/`.msi` in Downloads), Disk images (`.iso`,
+  `.vhd(x)`, `.vmdk`), Documents, Code projects, Executables/libraries, System,
+  Other. Clicking a category lists its files. Categories come from extensions and
+  are labelled as such.
+- **By size range:** buckets Tiny (< 1 KiB), Small (1 KiB–1 MiB), Medium
+  (1–100 MiB), Large (100 MiB–1 GiB), Huge (> 1 GiB), with count and total size,
+  plus a "folders with the most small files" list.
+
+Accuracy rules: show both logical size and size on disk (compressed and sparse
+files differ); count hard-linked files once; show cloud placeholders (OneDrive)
+with their on-disk size and do not download them; list unreadable folders as
+"not counted" with the total marked incomplete; show the scan time ("as of").
+
+Actions per row: open in Explorer, copy path, and select for removal through the
+shared confirmation popup (Recycle Bin by default, permanent delete via
+checkbox). Nothing is pre-selected; protected system locations are not
+selectable. Results are paged from SQLite and the views are virtualized, so
+millions of files stay responsive.
+
+Tests: synthetic trees with known sizes per type and bucket, hard links,
+sparse/compressed files, unreadable folders, and counts that must match the
+file system scan for the same tree.
+
+
+### 20. Adaptive resource governor and performance rules (planned 2026-11-09)
+
+The app detects the machine it runs on and sizes its work to it, so parallel
+scans stay fast without freezing the app or the PC.
+
+**What it measures** (at launch, then every few seconds while jobs run):
+
+- CPU: physical/logical cores and hybrid P-core/E-core layout
+  (`GetLogicalProcessorInformationEx`), overall CPU load (`GetSystemTimes`).
+- Memory: total and free RAM (`GlobalMemoryStatusEx`) and Windows low-memory
+  notifications (`CreateMemoryResourceNotification`).
+- Disks: SSD/NVMe vs HDD per physical disk, and which volumes share a disk.
+- Power: AC vs battery and battery saver (`GetSystemPowerStatus`).
+- GPU: adapters, dedicated vs integrated, and video memory (DXGI).
+- User activity: foreground full-screen app, and the app's own UI
+  responsiveness (an event-loop heartbeat).
+
+**What it controls:**
+
+- Thread counts: CPU-bound work (hashing, rules, pattern matching) uses up to
+  physical cores minus one, always leaving room for the UI thread. I/O readers
+  follow disk type (§18). Background jobs get fewer threads.
+- Memory budget: queue lengths, read buffers and batch sizes scale with free
+  RAM, inside a fixed minimum and maximum. Under memory pressure the engine
+  shrinks queues and pauses enumeration instead of growing.
+- Self-tuning: readers are added while throughput rises and removed when
+  throughput stops improving or latency rises, so the app finds the best level
+  for each disk instead of using fixed numbers.
+- Priority: foreground scans run at normal priority; background and scheduled
+  work uses low CPU and I/O priority and Windows EcoQoS (efficiency cores on
+  hybrid CPUs). Work slows down on battery, during full-screen apps and when
+  other programs are using the CPU heavily.
+- Limits are named constants with a documented reason, shown in Settings →
+  Performance with an "Automatic" default and manual overrides
+  (max threads, memory budget, "max speed" for foreground scans).
+
+**GPU use, stated honestly:**
+
+- The interface already draws on the GPU (Qt Quick renders through
+  Direct3D). The governor keeps that, and falls back to the software renderer
+  when the GPU driver fails (the existing `--software-renderer` option becomes
+  automatic).
+- Scanning work stays on the CPU: hashing, file listing, registry reads and
+  pattern rules are limited by disk speed and branching, and SHA-256 already
+  uses the CPU's hardware SHA instructions. Copying data to the GPU would cost
+  more than it saves. GPU compute is only considered if a benchmark shows a clear
+  win for a specific task; none is planned.
+
+**Keeping the app from hanging (frontend and backend):**
+
+- The UI thread never reads files, hashes, queries big tables, or waits on a
+  lock held by a worker. Workers talk to the UI only through queued signals.
+- Model updates are batched (about every 100–250 ms) and incremental: insert or
+  change only the affected rows; never reset a whole list during a scan.
+- Sorting, filtering and search for large lists run in SQLite or a worker and
+  return one page at a time.
+- The heartbeat watchdog logs any UI stall and automatically lowers the update
+  rate if the UI falls behind.
+- QML: compile QML ahead of time (`qmlcachegen`/`qmlsc`), load pages with
+  asynchronous `Loader`s, use `ListView`/`TableView` with delegate reuse, load
+  images asynchronously, keep JavaScript in bindings small, avoid expensive
+  layer/shader effects in lists, and respect reduced motion.
+- Backend: bounded work-stealing queues, minimal lock contention, one SQLite
+  writer per database in WAL mode, prepared statements and large transactions,
+  cancellation checked between chunks.
+- Measure before tuning: QML Profiler and Windows Performance Recorder traces
+  for the UI; per-stage throughput counters for the engine; record results in
+  docs/VERIFICATION.md.
+
+### 21. UI polish (last milestone, planned 2026-11-09)
+
+Done after the feature milestones, on the current Qt Quick framework. Issues
+below come from the 2026-11-09 screenshot of the Overview page at 1920×1080.
+
+- **Window title bar:** replace the white Windows title bar with a custom,
+  theme-coloured title bar in a Linux (GNOME/Adwaita-style) look: round
+  minimize, maximize/restore and close buttons on the right, app name and
+  breadcrumb in the same row, and the search trigger and theme toggle merged
+  into it. This removes a whole row of wasted height. It must keep native
+  behaviour: drag to move, double-click to maximize, resize edges, window
+  shadow, Aero Snap and the Windows 11 Snap Layouts flyout on the maximize
+  button, keyboard access and screen-reader names for the buttons. Implement
+  with native hit-testing (`WM_NCCALCSIZE`/`WM_NCHITTEST`) or a vetted library
+  such as QWindowKit; check current Qt 6.8 docs with Context7 first. Fallback
+  when that fails: keep the native frame but colour it with DWM dark mode.
+- **Command palette:** Ctrl+K already opens it. Make the header trigger look
+  like a search box with a "Ctrl K" key hint. The palette gets fuzzy search
+  grouped into Pages, Actions, Scans, Settings and Recent, arrow-key navigation,
+  Enter to run, Esc to close, and Ctrl+K working even when a text field has focus.
+- **Spacing and sizes:** the screenshot shows too much empty space: tall
+  sidebar rows, a tall empty band above the cards, oversized stat cards and
+  wide gaps. Audit every page against the Theme tokens: sidebar rows about
+  36–40 px, header about 48–56 px, card padding 16–20 px, section gaps 16–24 px.
+  Add a Comfortable/Compact density setting, and check at 100%, 125% and 150%
+  display scaling.
+- **Typography:** consistent type scale, tabular figures for numbers, app name
+  on one line in the sidebar, and no text that wraps oddly at common widths.
+- **Header clean-up:** remove the person icon, since there are no accounts
+  (move its "local workspace" info to Settings → About).
+- **Paths:** show Windows paths with backslashes (`C:\`, not `C:/`).
+- **Scan setup:** the drive dropdown, Refresh, "Scan entire drive", "Choose
+  folder", the clear (×) button and "Start inventory" become one target picker
+  plus one Start button (replaced by the Scan center from M7).
+- **Progress:** an indeterminate bar that is clearly animated and labelled
+  ("Counting files…"), live counts alongside, and percentages only once the
+  total is known.
+- **Components:** one set of buttons, inputs, menus, dialogs, toasts, empty
+  states and skeletons with consistent sizes, hover/pressed/focus states and
+  icon alignment.
+- **Findings list lag:** `ReviewRows::rebuild` (`src/app/ui_state.cpp`) copies
+  and resets the whole findings list up to 20 times a second during a scan,
+  on the UI thread. Replace it with incremental inserts and paged sorting and
+  filtering. This is a small, isolated fix and can be pulled forward at any time.
+- **Acceptance:** before/after screenshots at all eight sizes and three
+  scaling levels, the existing layout, contrast and keyboard tests extended,
+  title bar behaviour checked by hand on Windows 10 and 11, and no UI stall
+  over the heartbeat threshold during a whole-drive scan.
+
+### 22. HTML scan reports (planned 2026-11-09)
+
+Every scan (and every combined Scan center run) can be saved as a
+**single, self-contained, pre-formatted HTML report** that opens in any browser
+and prints cleanly. The existing JSON export stays for machine use.
+
+**Report contents, in order:**
+
+1. **Header:** app version, report time, scan id, profile/scan types, start,
+   end and duration, administrator or limited mode, indicator feed version and
+   date, rule pack versions.
+2. **This system:** Windows edition, version and build, architecture, computer
+   name and user name (both can be hidden with a "redact" option), CPU model and
+   cores, total RAM, each local drive (letter, file system, size, free space,
+   SSD/HDD), and graphics adapter. Read locally; nothing is sent anywhere.
+3. **Summary:** plain-language result, counts (discovered, completed, hashed,
+   skipped, failed, findings by severity), and what could not be checked.
+4. **Findings:** each with the **complete path**, SHA-256, size, evidence grade,
+   verdict, rule id and version, matched indicator and its provenance, first/last
+   seen history, and the user's decision (ignored, quarantined, removed).
+5. **Coverage:** every check with completed/partial/skipped/unsupported/failed
+   and the reason.
+6. **Details by scan type** when they ran: per-extension totals, network
+   observations, duplicates, cleanup and storage-usage summaries, package
+   signals, leftovers, system health results.
+7. **Actions taken** in this run (journal entries with outcome).
+
+**Format and safety rules:**
+
+- One `.html` file with inline CSS, the logo embedded as a data URI, no
+  external fonts, scripts, images or links, and a strict Content Security Policy
+  (`default-src 'none'; style-src 'unsafe-inline'; img-src data:`). Collapsible
+  sections use `<details>`, so no JavaScript is needed.
+- Every value is HTML-escaped: file names and registry values can contain
+  `<script>` or other markup and must display as text.
+- Light and dark styles (`prefers-color-scheme`), print stylesheet with page
+  breaks, severity shown as text and colour, monospace full paths that wrap.
+- The full file inventory can be huge; the report includes all findings and
+  summaries, and the complete inventory only when the user ticks it (with a size
+  warning); CSV export is offered for very large inventories.
+- Generated in a C++ worker from fixed templates, never in QML. The save dialog
+  warns that the report contains full paths and system details.
+- Tests: golden-file snapshot of a synthetic report, hostile file names
+  (`<script>`, quotes, Unicode, very long paths) rendered as text, no `http`
+  or external references in output, redact option removes computer and user
+  names everywhere, and generation of a large synthetic report within bounded
+  memory.
+
+### 23. Installer upgrades (planned 2026-11-09)
+
+The Inno Setup installer already uses a fixed `AppId` and closes the running app
+(`CloseApplications=yes`), so installing over the same install type replaces
+files in place. To make upgrades reliable and visible:
+
+- **Detect an existing install** in both per-user (HKCU) and per-machine (HKLM)
+  uninstall keys for this `AppId`, read its version and folder, and show
+  "Upgrade 0.1.0 → 0.2.0", "Repair 0.2.0" (same version) or "Newer version
+  installed" (downgrade: warn and require explicit confirmation).
+- **Move from per-user to per-machine** (needed for administrator mode, §17):
+  when an older per-user install exists, uninstall it silently after the user
+  confirms, keep the workspace, then install per-machine.
+- **Close the app cleanly:** the app handles Restart Manager/end-session
+  messages, pauses or cancels running jobs, finishes journal writes, closes the
+  tray icon and exits; the installer waits and reports if it cannot.
+- **Remove stale files** from the previous version (old Qt plugins, renamed
+  DLLs) with `[InstallDelete]`, so old and new files never mix.
+- **Keep user data:** the workspace (database, logs, quarantine vault, reports,
+  settings) is never touched by upgrade or uninstall. On first launch after an
+  upgrade, the app backs up the database before running schema migrations and
+  reports the result.
+- Re-register or update what the app created (Start-menu shortcut and
+  AppUserModelID, scheduled task, start-with-Windows entry) to point at the new
+  version.
+- Support silent upgrades (`/SILENT`, `/VERYSILENT`) for future use. An in-app
+  "check for updates" would contact a server, so it is not planned by default;
+  if added later it is opt-in and off by default.
+- Tests on a clean VM: fresh install, upgrade with the app running and a scan
+  in progress, same-version repair, downgrade prompt, per-user → per-machine
+  move, uninstall keeps the workspace, database migrated with a backup.
+
+### Development workflow and Git (applies to every milestone)
+
+- One branch per milestone or feature from `main`, named like
+  `feat/m7-scan-center` or `fix/findings-list-lag`.
+- Small Conventional Commits (`feat:`, `fix:`, `refactor:`, `test:`, `docs:`,
+  `security:`, `build:`), one logical change each, every commit building.
+- Before each commit: `./scripts/build.ps1 -Preset core-debug`, the Qt
+  desktop build with CTest, and `python tests/test_schema.py` pass.
+- In the same branch, update PLAN.md status, README.md, docs/VERIFICATION.md and
+  a root `CHANGELOG.md` (Keep a Changelog format; CHANGELOG-UI.md is merged into
+  it).
+- Open a pull request; the Windows CI workflow must pass before merging to
+  `main`. Releases are tagged `vX.Y.Z` with the version bumped in CMake and the
+  installer together.
+- Never commit build outputs, `dist/`, local databases, reports, logs or secrets.
+
+### Robustness requirements (all new features)
+
+- All scans run on bounded worker threads with cancellation, pause, backpressure
+  and batched model updates; the UI thread never touches the filesystem.
+- Background I/O priority option so scans do not freeze the machine; cap open
+  handles and memory; handle millions of files using streaming/paged models.
+- Long paths (`\\?\`), Unicode, access-denied folders, files changing or
+  disappearing mid-scan, removable drives being unplugged, and full disks are
+  handled and recorded as coverage gaps, never crashes or "clean" results.
+- Every action is journaled before and after each item; after a crash or power
+  loss, restart shows what completed, what was skipped and what needs review.
+- Structured local logging (DEBUG/INFO/WARNING/ERROR) with retention controls.
+- Fault-injection tests at each journal boundary, as already done for
+  quarantine, plus large synthetic trees for performance regression checks.
+
+### Architecture for features 8 to 23
+
+- `src/core/duplicates.*`: size/hash grouping, wasted-byte arithmetic, Smart
+  select strategies and the keep-one invariant (no Qt, fully unit-tested).
+- `src/core/cleanup_policy.*`: rule/tier types, catalog validation, path-template
+  expansion contract, age filters.
+- `src/core/package_signals.*`: signal types, scoring/combination rules and
+  verdict mapping (pure, unit-tested).
+- `src/platform/duplicate_scan.*`, `src/platform/cleanup_scan.*`,
+  `src/platform/package_scan.*`, `src/platform/dependency_dirs.*`: bounded,
+  cancellable workers with batched model updates and their own SQLite writer.
+- `assets/packages/`: pinned offline malicious-package list and YARA-X rule
+  pack, each with license and provenance.
+- `src/response/recycle_service.*`: handle-revalidated Recycle Bin move through
+  `IFileOperation`; reuses the quarantine vault for the alternative path.
+- `src/app/duplicate_controller.*`, `src/app/cleanup_controller.*`: QML-facing
+  paged models and commands.
+- `src/storage/003_cleanup.sql`: `duplicate_runs`, `duplicate_groups`,
+  `duplicate_members` (identity, size, times, hash state, selection, reason),
+  `cleanup_runs`, `cleanup_items`, and a `cleanup_actions` journal. The current
+  `action_journal` requires a finding id, so cleanup gets its own journal with
+  actions `recycle`, `permanent_delete`, `quarantine`, `empty_recycle_bin`,
+  `delete_directory`; plus `package_findings` linked to the existing findings
+  table and `dependency_dirs` for the `node_modules` cleaner.
+- `src/app/job_runner.*` (queue, resource classes, persisted job state),
+  `src/app/scan_profiles.*`, `src/app/scheduler.*`, `src/app/notifications.*`
+  and `src/app/tray.*`: shared by manual, scheduled and background runs.
+- `src/app/elevation.*`: UAC relaunch, limited-mode capability flag, DLL-loading
+  hardening. `src/core/maintenance_commands.*`: the allow-list and argument
+  validation (pure, unit-tested). `src/app/maintenance_controller.*` runs the
+  allowed tool with `QProcess` and streams output to the log view and a file.
+- `src/platform/fs_engine/`: §18 enumeration (MFT/USN and directory APIs),
+  disk-type detection, reader pool, CNG hashing, hash cache, pipeline queues.
+- `src/platform/installed_apps.*`, `src/platform/leftovers.*`: §16 inventory and
+  candidate detection; `src/response/registry_backup.*`: export, delete and
+  restore of registry keys with journal entries.
+- `src/storage/004_automation.sql`: `scan_profiles`, `schedules`, `jobs`,
+  `notifications`, `maintenance_runs`, `hash_cache`, `leftover_items`,
+  `registry_backups`.
+- Pages from §15 (Dashboard, Scan center, Schedules, Storage usage, Duplicates,
+  Storage & caches, AI history, Logs, `node_modules`, App leftovers, Packages, System health,
+  Action log) with layout tests at all eight sizes and both scales.
+- One shared `BatchConfirmDialog.qml` for every batch removal.
+
+### Tests required before enabling any action
+
+Synthetic fixtures only: equal size/different bytes, same first/last 64 KiB with
+a differing middle, hard links, junction/symlink, Unicode/long paths, locked
+file, file changed between scan and action, kept copy deleted or changed before
+action, all-copies selection rejected, tie-break determinism for every strategy,
+cross-drive grouping (two temporary VHD/subst roots where possible), cancellation
+and resumable counts, catalog schema validation, path templates resolving outside
+the profile rejected, running-process skip, in-use file skip, Recycle Bin
+unavailable fallback, and journal recovery after interruption.
+
 ## Delivery phases and acceptance gates
 
 ### M0 — Initialization (completed)
@@ -247,6 +1086,168 @@ Android APK/AAB with imports and permitted capabilities. GUI packaging is not a
 single dependency-free executable. Mac/iOS require a separate Apple build environment.
 Validate each supported OS with disposable profiles; publish only tested capabilities.
 
+## Roadmap for planned features (order of work, updated 2026-11-09)
+
+Milestones are ordered so shared foundations come first, read-only features come
+before any feature that changes files, and automation comes after the things it
+automates. Each milestone ships with tests and doc updates before the next starts.
+M2, M5 and M6 above remain open and are not replaced by this list.
+
+| # | Milestone | Depends on | Changes files? |
+|---|---|---|---|
+| M7 | Navigation regroup, Dashboard, Scan center, job runner, profiles | — | No |
+| M8 | Administrator mode (§17), per-machine installer with upgrade detection (§23) | M7 | No |
+| M9 | Fast parallel scan engine (§18) and adaptive resource governor (§20) | M7, M8 | No |
+| M10 | Notification center, tray icon, background mode, toasts | M7 | No |
+| M11 | HTML reports with system details and full paths (§22) | M7 | No |
+| M12 | Storage usage analyzer: largest files/folders, by type, by size (§19) | M9 | No |
+| M13 | Duplicate finder (scan + review + Smart select preview) | M9 | No |
+| M14 | Storage & cache scan, AI history, old logs | M9 | No |
+| M15 | `node_modules` and dependency-folder finder | M9 | No |
+| M16 | Uninstalled-app leftovers (read-only) | M8, M9 | No |
+| M17 | Malicious / obfuscated package scanner | M9 | No |
+| M18 | Batch removal popup, Recycle Bin/permanent delete, registry backup/restore, journal | M12–M17 | Yes |
+| M19 | Schedules (in-app first, then optional Task Scheduler) | M7, M10 | No |
+| M20 | Watched folders (optional) | M10, M19 | No |
+| M21 | System health checks (read-only) with live logs | M8, M10 | No |
+| M22 | System repair actions and guided wizard | M21 | Yes (Windows tools) |
+| M23 | UI polish: title bar, command palette, spacing, components, list lag (§21) | all | No |
+| M6 | Packaging rerun with new features, installer, signing | all | — |
+
+### M7 — Navigation, Dashboard, Scan center, job runner
+
+Grouped sidebar, Dashboard tiles with empty states, Scan center cards, built-in
+and custom profiles, job runner with queue/pause/cancel/persisted state, running
+jobs panel. Existing collectors move behind the job runner unchanged.
+Acceptance: launch runs no scan; each scan type starts only from its button;
+profiles validate; layout tests for every new page at all sizes and scales.
+
+### M8 — Administrator mode
+
+UAC relaunch at launch, limited mode when declined, "Restart as administrator",
+DLL-loading hardening, per-machine Program Files installer with §23 upgrade
+detection (upgrade/repair/downgrade, per-user → per-machine move, clean app
+shutdown, stale-file removal, database backup before migration), admin-only features
+gated by a single capability flag. Acceptance: both modes start; limited mode
+disables and labels admin features; no silent elevation.
+
+### M9 — Fast scan engine
+
+Pipeline, MFT/USN and directory-API enumeration, SSD/HDD-aware readers, CNG
+hashing, hash cache, writer thread, batched UI updates, and the §20 governor
+(CPU/RAM/disk/power/GPU detection, self-tuning concurrency, memory budget,
+EcoQoS background work, UI heartbeat watchdog, Settings → Performance). Acceptance: same counts
+and hashes as the current scanner on synthetic trees, cancellation within a
+bounded time, bounded memory, recorded benchmarks.
+
+### M10 — Notifications and background mode
+
+`notifications` table, bell and notification center, tray icon and menu,
+close-to-tray and start-with-Windows settings (off by default), coalesced toasts
+without paths, per-type settings and quiet hours.
+
+### M11 — HTML reports
+
+§22: self-contained HTML report with header, system details (with redact
+option), summary, findings with complete paths, coverage, per-scan-type details
+and actions; escaping, CSP and snapshot tests. New scan types add their sections
+as they are built.
+
+### M12 — Storage usage analyzer (read-only)
+
+§19 views on the M9 engine: largest files and folders, by type, by size range,
+logical vs on-disk size, paged virtualized lists. Remove buttons disabled until
+the batch removal milestone.
+
+### M13 — Duplicate finder (read-only)
+
+§8 pipeline on the M9 engine, default exclusions, hard-link handling, review
+page, Smart select preview with the keep-one invariant. Remove buttons disabled.
+
+### M14 — Storage & cache scan, AI history, old logs (read-only)
+
+§9 rule catalog with verified paths, size-only scan, running-process skip, AI
+history list with filters, old logs tab (Windows, apps, this app).
+Remove buttons disabled.
+
+### M15 — `node_modules` finder (read-only)
+
+§11 top-level discovery, lockfile checks, link-safe sizing. Remove buttons disabled.
+
+### M16 — Uninstalled-app leftovers (read-only)
+
+§16 installed-app inventory, candidate detection with confidence and reasons,
+protected list. Remove buttons disabled.
+
+### M17 — Package scanner
+
+§10 signals, offline IOC list, YARA-X rule pack, Packages page, inert fixtures.
+Per-file quarantine uses the existing response service.
+
+### M18 — Batch removal
+
+Shared confirmation popup with the permanent-delete checkbox, Recycle Bin and
+permanent delete services, link-safe directory removal, registry export-before-
+delete with restore, cleanup journal and recovery. Enable the buttons from
+M12–M17 only after their action tests pass.
+
+### M19 — Schedules
+
+Schedules page, in-app scheduler, idle/AC/full-screen/missed-run rules, then the
+optional Task Scheduler task. Schedules start only read-only profiles.
+
+### M20 — Watched folders (optional)
+
+User-chosen folders, bounded change queue, scan of new files, notifications.
+Labelled as watched folders, not real-time protection.
+
+### M21 — System health checks
+
+Allow-listed runner, CheckHealth, ScanHealth, `sfc /verifyonly`, read-only
+`chkdsk`, live streamed log and parsed progress, `maintenance_runs`.
+Acceptance: the runner rejects anything off the allow-list.
+
+### M22 — System repairs
+
+RestoreHealth (with Windows Update disclosure and optional local source),
+`sfc /scannow`, `chkdsk /f` and `/r` with restart scheduling and cancel
+instructions, guided wizard. Manual acceptance on a disposable VM.
+
+### M23 — UI polish
+
+§21: themed Linux-style title bar with native snap/resize behaviour, search-box
+trigger and fuzzy command palette (Ctrl+K), spacing/density/typography audit,
+header and scan-setup clean-up, Windows-style paths, consistent components and
+the incremental findings list. Kept last by owner decision; the findings-list
+fix may be pulled forward because it is small and isolated.
+
+### Decisions recorded 2026-11-09
+
+1. Batch removal is allowed with a confirmation popup; Recycle Bin by default,
+   permanent delete via an opt-in checkbox. AGENTS.md "File actions" amended.
+2. "Grok bot" is out of scope; other tools use custom folder rules.
+3. AI chat history is offered with filters; the user picks what to keep/remove.
+4. Duplicate finder excludes secrets (`.env` etc.), dependency/build folders and
+   whole code projects by default.
+5. Added: malicious package scanner (§10) and `node_modules` cleaner (§11).
+6. Scans start only on the user's click; schedules and background runs are
+   read-only. Added scan center (§12), schedules/notifications (§13), system
+   health tools (§14) and navigation/dashboard (§15).
+7. The app runs as administrator after a UAC prompt at launch, with a limited
+   mode when declined; repair commands run directly with live logs (§17). The
+   installer becomes per-machine. AGENTS.md amended.
+8. Added: uninstalled-app leftovers with registry backup/restore (§16) and a
+   shared fast parallel scan engine (§18).
+9. Added: old Windows/app/ZeroDay logs in cleanup (§9) and a separate Storage
+   usage tab for largest files/folders, file types and size ranges (§19).
+10. Frontend stays on Qt Quick (owner decision); Electron/Tauri are not planned.
+    UI fixes are collected in §21 and done last (M23).
+11. Added: adaptive resource governor (§20). GPU is used for drawing the UI;
+    scanning stays on the CPU unless a benchmark proves a GPU win.
+12. Added: HTML reports with system details and full paths (§22), installer
+    upgrade detection (§23), and a Git workflow: one branch per milestone,
+    Conventional Commits, PR with green CI before merging.
+
 ## Dependencies and storage policy
 
 Already found: MSVC 14.51, Windows SDK 10.0.26100, CMake/Ninja, WSL Kali, JDK 17.
@@ -268,6 +1269,8 @@ Unknown-zero-day detection guarantees, live malware execution, credential decryp
 automatic remediation, active remote port scans, TLS interception, full packet payload
 retention, silent privilege escalation, and Android desktop-equivalent private-data
 access. Unsupported checks are shown as unsupported, never as successful scans.
+Also out of scope: real-time on-access antivirus protection (kernel filter driver),
+scheduled or automatic deletion, and running repair tools without a user click.
 
 ## Desktop interface redesign (2026-11-07)
 

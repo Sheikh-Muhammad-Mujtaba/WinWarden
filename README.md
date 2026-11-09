@@ -29,6 +29,16 @@ See [PLAN.md](PLAN.md), [docs/UPSTREAM_PARITY.md](docs/UPSTREAM_PARITY.md),
 - Passive connection/listener inventories, process correlation, communication graph,
   optional request metadata, and optional offline endpoint geolocation.
 - Responsive GUI, scan history, coverage gaps, local reports, platform capabilities.
+- Planned, not implemented: duplicate-file finder with Smart select, storage
+  cleanup for temp, caches and AI chat history, an obfuscated/malicious package
+  scanner, a `node_modules` cleaner, a scan center with saved profiles,
+  schedules, tray/background mode and notifications, Windows repair tools
+  (DISM, sfc, chkdsk) with live logs, old-log cleanup, a storage usage tab
+  (largest files/folders, by type and size), uninstalled-app leftovers cleanup,
+  administrator mode, a fast parallel scan engine with automatic resource
+  tuning, a regrouped dashboard, a final UI polish pass,
+  HTML reports with system details,
+  and installer upgrade detection (PLAN.md §8–23, roadmap M7–M23).
 
 ## Build the portable core now (Windows)
 
