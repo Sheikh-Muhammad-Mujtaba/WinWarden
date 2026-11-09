@@ -12,7 +12,8 @@ Item {
     property var trustEntries: []
     property string virusTotalHash: ""
     function chooseFolder() { folder.open() }
-    function exportReport() { report.open() }
+    property url lastHtmlReport: ""
+    function exportReport() { reportFormat.currentIndex = 0; redactNames.checked = false; reportOptions.open() }
     function importGeo() { geo.open() }
     function forgetScan(id) { forgetId = id; forget.open() }
     function confirmResponse() { restoreDestination = ""; acknowledge.checked = false; response.open() }
@@ -22,7 +23,31 @@ Item {
     function exportTrust() { trustExport.open() }
     function importTrust() { trustImport.open() }
     FolderDialog { id: folder; title: qsTr("Choose an inventory folder"); onAccepted: root.app.scanner.setRootFromUrl(selectedFolder) }
-    FileDialog { id: report; title: qsTr("Export the loaded report"); fileMode: FileDialog.SaveFile; defaultSuffix: "json"; nameFilters: [qsTr("JSON report (*.json)")]; onAccepted: root.app.investigation.exportReport(selectedFile) }
+    FileDialog { id: report; title: qsTr("Export the loaded report"); fileMode: FileDialog.SaveFile; defaultSuffix: "json"; nameFilters: [qsTr("JSON report (*.json)")]; onAccepted: { root.app.investigation.exportReport(selectedFile); root.app.notify(root.app.investigation.status) } }
+    FileDialog { id: htmlReport; title: qsTr("Save the HTML report"); fileMode: FileDialog.SaveFile; defaultSuffix: "html"; nameFilters: [qsTr("HTML report (*.html)")]; onAccepted: { root.lastHtmlReport = selectedFile; root.app.investigation.exportHtmlReport(selectedFile, redactNames.checked) } }
+    Connections {
+        target: root.app.investigation
+        function onExportFinished(ok, path) {
+            if (ok) root.app.notify(root.app.investigation.status, qsTr("Open"), () => Qt.openUrlExternally(root.lastHtmlReport))
+            else root.app.notify(root.app.investigation.status)
+        }
+    }
+    ConfirmDialog {
+        id: reportOptions; objectName: "reportOptionsDialog"
+        title: qsTr("Save scan report")
+        message: qsTr("The report lists complete file paths and details about this computer. It is saved only where you choose and is never uploaded.")
+        confirmText: qsTr("Choose where to save…"); variant: "primary"
+        canConfirm: !!root.app.investigation.report.id && !root.app.investigation.exporting
+        SegmentedControl { id: reportFormat; objectName: "reportFormat"; options: [qsTr("HTML (readable)"), qsTr("JSON (for tools)")] }
+        UiText {
+            text: reportFormat.currentIndex === 0
+                ? qsTr("Opens in any browser and prints cleanly. Contains no scripts, links or online content.")
+                : qsTr("Machine-readable copy of the saved scan.")
+            color: Theme.textSecondary; Layout.fillWidth: true; wrapMode: Text.WordWrap
+        }
+        ToggleSwitch { id: redactNames; objectName: "redactNames"; visible: reportFormat.currentIndex === 0; text: qsTr("Hide the computer and user names (also inside paths)"); Layout.fillWidth: true }
+        onConfirmed: reportFormat.currentIndex === 0 ? htmlReport.open() : report.open()
+    }
     FileDialog { id: geo; title: qsTr("Import licensed offline location data"); nameFilters: [qsTr("JSON location data (*.json)")]; onAccepted: root.app.investigation.importGeo(selectedFile) }
     FileDialog { id: trustExport; title: qsTr("Export trusted files list"); fileMode: FileDialog.SaveFile; defaultSuffix: "json"; nameFilters: [qsTr("Trusted list (*.json)")]; onAccepted: { root.app.investigation.exportTrust(selectedFile); root.app.notify(root.app.investigation.status) } }
     FileDialog { id: trustImport; title: qsTr("Import trusted files list"); nameFilters: [qsTr("Trusted list (*.json)")]; onAccepted: { root.app.investigation.importTrust(selectedFile); root.app.notify(root.app.investigation.status) } }

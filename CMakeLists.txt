@@ -8,7 +8,7 @@ option(ZERODAY_BUILD_GUI "Build the Qt Quick desktop shell" ON)
 include(CTest)
 
 add_library(zeroday_core STATIC src/core/domain.cpp src/core/file_rules.cpp src/core/scan_profiles.cpp
-    src/core/resource_policy.cpp src/core/notification_policy.cpp)
+    src/core/resource_policy.cpp src/core/notification_policy.cpp src/core/html_report.cpp)
 target_include_directories(zeroday_core PUBLIC src)
 if(MSVC)
     target_compile_options(zeroday_core PRIVATE /W4 /permissive- /utf-8)
@@ -20,6 +20,13 @@ if(BUILD_TESTING)
     add_executable(zeroday_core_tests tests/core_tests.cpp)
     target_link_libraries(zeroday_core_tests PRIVATE zeroday_core)
     add_test(NAME core_policy_and_counts COMMAND zeroday_core_tests)
+    add_executable(zeroday_report_tests tests/report_tests.cpp)
+    target_link_libraries(zeroday_report_tests PRIVATE zeroday_core)
+    target_compile_definitions(zeroday_report_tests PRIVATE ZERODAY_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/golden")
+    if(MSVC)
+        target_compile_options(zeroday_report_tests PRIVATE /W4 /permissive- /utf-8)
+    endif()
+    add_test(NAME html_report_rendering COMMAND zeroday_report_tests)
 endif()
 
 if(ZERODAY_BUILD_GUI)
@@ -42,6 +49,8 @@ if(ZERODAY_BUILD_GUI)
         src/app/elevation.hpp
         src/app/notifications.cpp
         src/app/notifications.hpp
+        src/app/html_export.cpp
+        src/app/html_export.hpp
         src/app/indicator_store.cpp
         src/app/geo_store.cpp
         src/platform/local_paths.cpp

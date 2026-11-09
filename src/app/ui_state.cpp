@@ -7,6 +7,7 @@
 #include <QSet>
 #include <QThread>
 #include <algorithm>
+#include "core/html_report.hpp"
 #include "core/resource_policy.hpp"
 #include "platform/system_profile.hpp"
 namespace zeroday {
@@ -24,10 +25,10 @@ QVariantMap ReviewRows::normalize(QVariantMap row) {
     const auto verdict = row.value("verdict").toString();
     const auto evidence = row.value("evidence").toString();
     // "Trusted" is the user's disposition; it never outranks a published indicator match.
-    const bool trusted = row.value("trusted").toBool() && !row.value("trustConflict").toBool();
-    const QString severity = verdict == "known_malicious" || evidence == "known_malicious_hash" ? "High"
-                           : trusted ? "Trusted"
-                           : verdict == "benign" || row.value("tier") == "heuristic-info" ? "Info" : "Medium";
+    const auto level = report::classify_severity(verdict.toStdString(), evidence.toStdString(),
+        row.value("tier").toString().toStdString(), row.value("trusted").toBool(), row.value("trustConflict").toBool());
+    const auto label = report::severity_label(level);
+    const QString severity = QString::fromLatin1(label.data(), static_cast<qsizetype>(label.size()));
     row["severity"] = severity;
     row["priority"] = severity == "High" ? 1 : severity == "Medium" ? 2 : severity == "Info" ? 4 : 5;
     row["localFile"] = row.value("artifactKind") == "local_file" ||

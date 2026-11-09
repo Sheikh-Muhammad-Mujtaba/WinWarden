@@ -50,6 +50,8 @@ See [PLAN.md](PLAN.md), [docs/UPSTREAM_PARITY.md](docs/UPSTREAM_PARITY.md),
   hash reuse for unchanged files and a lag-free findings list (M10, partial).
 - Implemented: notification bell, Windows pop-ups from a notification-area icon
   and optional keep-running-when-closed (M11).
+- Implemented: self-contained HTML scan reports with system details, complete
+  paths, coverage and actions, and an option to hide computer and user names (M12).
 
 ## Build the portable core now (Windows)
 

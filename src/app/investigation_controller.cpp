@@ -1,5 +1,8 @@
 #include "app/investigation_controller.hpp"
 #include "app/geo_store.hpp"
+#include "app/elevation.hpp"
+#include "app/html_export.hpp"
+#include <QCoreApplication>
 #include "app/report_store.hpp"
 #include <QFile>
 #include "platform/collectors.hpp"
@@ -146,6 +149,7 @@ InvestigationController::InvestigationController(bool ready, QString database, Q
 InvestigationController::~InvestigationController() {
     cancelled_ = true;
     if (thread_) thread_->wait();
+    if (export_thread_) export_thread_->wait();
     if (drive_thread_) drive_thread_->wait();
 }
 void InvestigationController::refreshDrives() {
@@ -261,18 +265,48 @@ void InvestigationController::loadScan(const QString& id) {
     report_.insert("findings", rows); annotateTrust(&report_);
     status_ = "Loaded saved scan " + id; emit reportChanged(); emit changed();
 }
+QString InvestigationController::exportDestinationProblem(const QUrl& destination) const {
+    const auto path = destination.toLocalFile();
+    if (!destination.isLocalFile() || path.isEmpty() || QFileInfo(path).fileName().contains(':') ||
+        !localPathProblem(QFileInfo(path).absolutePath()).isEmpty() || (QFileInfo::exists(path) && !localPathProblem(path).isEmpty()))
+        return QStringLiteral("Export requires a local non-reparse destination");
+    return {};
+}
 void InvestigationController::exportReport(const QUrl& destination) {
     if (report_.isEmpty()) { status_ = "Select a saved scan first"; emit changed(); return; }
     const auto path = destination.toLocalFile();
-    const auto problem = localPathProblem(QFileInfo(path).absolutePath());
-    if (!destination.isLocalFile() || path.isEmpty() || QFileInfo(path).fileName().contains(':') || !problem.isEmpty() || (!localPathProblem(path).isEmpty() && QFileInfo::exists(path))) {
-        status_ = "Export requires a local non-reparse destination"; emit changed(); return;
-    }
+    if (const auto problem = exportDestinationProblem(destination); !problem.isEmpty()) { status_ = problem; emit changed(); return; }
     QSaveFile file(path);
     const auto bytes = QJsonDocument::fromVariant(report_).toJson(QJsonDocument::Indented);
     if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) status_ = "Export failed: " + file.errorString();
     else status_ = "Report exported to " + path;
     emit changed();
+}
+void InvestigationController::exportHtmlReport(const QUrl& destination, bool redact) {
+    if (report_.isEmpty()) { status_ = "Select a saved scan first"; emit changed(); return; }
+    if (export_thread_) { status_ = "A report is already being saved"; emit changed(); return; }
+    if (const auto problem = exportDestinationProblem(destination); !problem.isEmpty()) {
+        status_ = problem; emit changed(); emit exportFinished(false, {}); return;
+    }
+    const auto path = destination.toLocalFile();
+    HtmlExportContext context{database_, QCoreApplication::applicationVersion(), indicator_info_, isProcessElevated(), redact};
+    const auto snapshot = report_;
+    auto* worker = QThread::create([this, path, context, snapshot] {
+        const auto data = buildHtmlReportData(snapshot, context);
+        report::Options options;
+        options.redact = context.redact;
+        if (options.redact) options.also_redact = extraRedactions();
+        const auto error = writeHtmlReport(path, data, options);
+        QMetaObject::invokeMethod(this, [this, path, error] {
+            status_ = error.isEmpty() ? "HTML report saved to " + QDir::toNativeSeparators(path) : "Could not save the HTML report: " + error;
+            emit changed();
+            emit exportFinished(error.isEmpty(), path);
+        }, Qt::QueuedConnection);
+    });
+    export_thread_ = worker;
+    connect(worker, &QThread::finished, this, [this, worker] { export_thread_ = nullptr; worker->deleteLater(); emit changed(); });
+    status_ = "Saving the HTML report"; emit changed();
+    worker->start();
 }
 bool InvestigationController::setIgnored(const QString& finding, bool ignored) {
     if (!ready_ || busy_) return false;

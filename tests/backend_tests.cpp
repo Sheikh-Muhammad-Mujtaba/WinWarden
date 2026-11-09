@@ -26,6 +26,7 @@
 #include <QElapsedTimer>
 #include <QThread>
 #include <QSet>
+#include <QSysInfo>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QTemporaryDir>
@@ -167,6 +168,34 @@ int main(int argc, char** argv) {
         history.setIgnored(id, false); check(!history.report().value("findings").toList().first().toMap().value("ignored").toBool(), "Ignore reversible");
     }
     history.exportReport(QUrl::fromLocalFile(root + "/report.json")); check(QFileInfo::exists(root + "/report.json"), "Report export");
+    {
+        // HTML report (PLAN.md §22): built from the loaded scan on a worker thread.
+        bool done = false, saved = false;
+        QObject::connect(&history, &zeroday::InvestigationController::exportFinished, [&](bool ok, const QString&) { done = true; saved = ok; });
+        auto exportHtml = [&](const QString& path, bool redact) {
+            done = saved = false;
+            history.exportHtmlReport(QUrl::fromLocalFile(path), redact);
+            QElapsedTimer elapsed; elapsed.start();
+            while (!done && elapsed.elapsed() < 30000) { QCoreApplication::processEvents(); QThread::msleep(1); }
+            QFile file(path);
+            return done && saved && file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+        };
+        const auto html = exportHtml(root + "/report.html", false);
+        check(html.startsWith("<!DOCTYPE html>") && html.contains("default-src 'none'"), "HTML report saved with a strict CSP");
+        check(!html.contains("<script", Qt::CaseInsensitive) && !html.contains("http:", Qt::CaseInsensitive) && !html.contains("https:", Qt::CaseInsensitive), "HTML report has no scripts or web references");
+        check(html.contains(QDir::toNativeSeparators(files + "/invoice.pdf.exe").toHtmlEscaped()), "HTML report shows the complete path");
+        check(html.contains("First seen (UTC)") && html.contains("Hashed (SHA-256)") && html.contains("File types"), "HTML report includes history and totals");
+        check(html.contains("Local drives") && html.contains("Processor"), "HTML report includes system details");
+        const auto redacted = exportHtml(root + "/report-redacted.html", true);
+        const auto user = qEnvironmentVariable("USERNAME", qEnvironmentVariable("USER"));
+        const auto host = QSysInfo::machineHostName();
+        const QRegularExpression word(QStringLiteral("(?<![A-Za-z0-9])(%1|%2)(?![A-Za-z0-9])")
+            .arg(QRegularExpression::escape(user.isEmpty() ? QStringLiteral("\x01") : user), QRegularExpression::escape(host)),
+            QRegularExpression::CaseInsensitiveOption);
+        check(!redacted.isEmpty() && !word.match(redacted).hasMatch(), "Redacted HTML report hides user and computer names");
+        history.exportHtmlReport(QUrl(QStringLiteral("https://example.invalid/report.html")), false);
+        check(!history.status().contains("saved"), "HTML report refuses non-local destinations");
+    }
     history.lookupHash(hash("synthetic sample"));
     check(history.contentHistory().value("observations").toInt() == 2, "Hash detail shows recurrence count");
     {

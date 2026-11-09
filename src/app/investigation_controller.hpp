@@ -21,6 +21,7 @@ class InvestigationController final : public QObject {
     Q_PROPERTY(QString geoStatus READ geoStatus NOTIFY changed)
     Q_PROPERTY(bool patternsAvailable READ patternsAvailable CONSTANT)
     Q_PROPERTY(QVariantList trustedContent READ trustedContent NOTIFY trustChanged)
+    Q_PROPERTY(bool exporting READ exporting NOTIFY changed)
 public:
     InvestigationController(bool ready, QString database, QObject* parent = nullptr);
     ~InvestigationController() override;
@@ -36,6 +37,7 @@ public:
     QString geoStatus() const { return geo_status_; }
     QVariantList trustedContent() const { return trusted_; }
     bool patternsAvailable() const;
+    bool exporting() const { return export_thread_; }
     Q_INVOKABLE void refreshDrives();
     Q_INVOKABLE void scanRegistry();
     Q_INVOKABLE void scanBrowsers();
@@ -48,6 +50,9 @@ public:
     Q_INVOKABLE void reloadHistory();
     Q_INVOKABLE void loadScan(const QString& id);
     Q_INVOKABLE void exportReport(const QUrl& destination);
+    // Saves the loaded report as one self-contained HTML file on a worker thread
+    // (PLAN.md §22). `redact` hides the computer and user names everywhere.
+    Q_INVOKABLE void exportHtmlReport(const QUrl& destination, bool redact);
     Q_INVOKABLE bool setIgnored(const QString& finding, bool ignored);
     Q_INVOKABLE void lookupHash(const QString& sha256);
     Q_INVOKABLE void forgetScan(const QString& id);
@@ -74,7 +79,8 @@ private:
     void annotateTrust(QVariantMap* report);
     QString geo_status_;
     std::atomic_bool cancelled_{false};
-    QPointer<QThread> thread_, drive_thread_;
+    QPointer<QThread> thread_, drive_thread_, export_thread_;
+    QString exportDestinationProblem(const QUrl& destination) const;
 signals:
     void dispositionChanged(const QString& finding, bool ignored);
     void trustStateChanged(const QString& sha256, bool trusted, const QString& trustedUtc, const QString& note);
@@ -84,5 +90,6 @@ signals:
     void reportChanged();
     void drivesChanged();
     void historyChanged();
+    void exportFinished(bool ok, const QString& path);
 };
 }

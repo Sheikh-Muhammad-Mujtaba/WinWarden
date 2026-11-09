@@ -9,6 +9,16 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ### Added
 
+- **HTML reports** (M12): Review → Export report now offers a single-file HTML
+  report (JSON is still available). It lists the scan, this computer (Windows
+  edition and build, CPU, memory, drives, graphics), a plain-language summary,
+  every loaded finding with its complete path, SHA-256, size, evidence, rule,
+  indicator source, first/last seen and your decision, coverage, file-type
+  totals or network observations, and quarantine/restore/delete actions. It has
+  no scripts, links or online content, a strict Content Security Policy, light,
+  dark and print styles, and an option to hide the computer and user names
+  everywhere, including inside paths.
+
 - **Notifications** (M11): a bell in the header lists finished scans, items to
   review, published-indicator matches, failed checks and file-action results
   (schema version 6). Windows pop-ups come from a notification-area icon and can

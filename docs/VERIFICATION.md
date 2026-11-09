@@ -6,6 +6,34 @@ Verification results are recorded after execution below. An unexecuted check is
 not a pass. Qt 6.8.3 MSVC x64 is now installed locally and the desktop target
 has been built, linted, deployed, and startup-smoke tested.
 
+## M12 HTML reports — 2026-11-10
+
+Branch `feat/m12-html-reports`. Core build (`/W4`) and tests 2/2; desktop
+build and CTest 7/7 (new `html_report_rendering`); schema tests 21/21;
+`--smoke-test` exits 0.
+
+`tests/report_tests.cpp` (portable core): exact HTML escaping, visible markers
+for U+202E and control characters, U+FFFD for invalid and overlong UTF-8, valid
+Unicode kept; whole-word case-insensitive redaction; severity policy (trust never
+outranks a published match); byte and duration formatting; summary wording for
+matches, review items, coverage gaps and cancelled scans. Golden snapshot
+`tests/golden/report_synthetic.html` (update with `zeroday_report_tests
+--update-golden`) plus checks for the CSP, no `http:`/`https:`/`//`, no
+`<script>`, `<link>`, `<a>`, `@import` or `url(`, grouping order and dark/print
+styles. Hostile names (`<script>`, quotes, `<img onerror>`, a 5,000-character
+path, a right-to-left override, a `javascript:` logo) render as text. Redaction
+removes the computer, user and profile-folder names everywhere. A 60,000-finding
+report streams more than 40 MiB while peak working set grows by less than 16 MiB.
+
+Backend: the saved synthetic file scan exports to HTML on a worker thread with
+the complete native path, first/last seen, extension totals, drives and CPU; the
+redacted export contains neither the Windows user name nor the computer name;
+a non-local destination is refused. The golden report was also viewed in a
+browser pane (layout check only).
+
+Not verified: real reports opened and printed by hand in Edge/Chrome/Firefox, and
+the new export dialog clicked in the running app.
+
 ## M11 Notifications, tray and background mode — 2026-11-09
 
 Branch `feat/m11-notifications`. Desktop build without warnings, CTest 6/6; core

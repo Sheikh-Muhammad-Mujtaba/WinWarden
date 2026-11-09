@@ -22,6 +22,7 @@ and graph services below are planned.
 | Response | Confirmed file quarantine/restore/delete with handle validation | Trust a stale path, auto-delete |
 | Network | Passive observations, process identity, evidence-backed rules | Active port scanning or TLS interception |
 | QML/models | Responsive interaction and honest capability/progress display | Heavy file reads or large SQL queries |
+| Reports | Core HTML writer from fixed templates; app worker gathers scan, system and journal data | Scripts, external links or fonts, unescaped values, uploads |
 
 ## Identity and evidence
 

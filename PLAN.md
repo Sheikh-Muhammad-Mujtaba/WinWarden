@@ -1285,6 +1285,22 @@ option), summary, findings with complete paths, coverage, per-scan-type details
 and actions; escaping, CSP and snapshot tests. New scan types add their sections
 as they are built.
 
+**Status 2026-11-10: implemented on `feat/m12-html-reports`, except the optional
+full file inventory and CSV export.** Review → Export report opens a choice of
+HTML (default) or JSON; HTML has a redact switch. The report is written by a
+portable core writer (`src/core/html_report`) that streams to the file, escapes
+every value, shows bidirectional overrides and control characters as visible
+`[U+XXXX]` markers, sets `default-src 'none'` CSP and embeds only the logo as a
+data URI. System details come from local reads (registry edition/build, CPU,
+memory, drives with file system and SSD/HDD, graphics). Sizes, first/last seen
+and the action journal come from the database; per-type details cover file
+types and network observations. Tests: golden snapshot, hostile names, redact
+everywhere (including inside paths), no web references, and a 60,000-finding
+report with bounded writer memory. Not verified: opening and printing real
+reports in browsers by hand. The full inventory (all observed files) and CSV
+export are deferred; reports include all loaded findings (file scans load up to
+1,000) and per-extension totals.
+
 ### M13 — Storage usage analyzer (read-only)
 
 §19 views on the M10 engine: largest files and folders, by type, by size range,

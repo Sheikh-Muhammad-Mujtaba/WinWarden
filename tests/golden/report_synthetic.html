@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="generator" content="ZeroDay Scanner 0.1.0-test">
+<title>ZeroDay Scanner report - File system - 2026-11-10T09:00:00Z</title>
+<style>
+:root{--bg:#f6f7f9;--panel:#fff;--text:#16181d;--muted:#555c68;--line:#d9dde3;--accent:#2457c5;
+--high:#b42318;--high-bg:#fdecea;--medium:#8a5300;--medium-bg:#fff4e0;--info:#1f5fa8;--info-bg:#e8f1fb;
+--trusted:#2b6b3a;--trusted-bg:#e7f4ea;--mono:Consolas,"Cascadia Mono","Courier New",monospace}
+@media (prefers-color-scheme:dark){:root{--bg:#121417;--panel:#1b1e23;--text:#e8eaed;--muted:#a3a9b3;
+--line:#2f343c;--accent:#7aa7ff;--high:#ff8a80;--high-bg:#3a1714;--medium:#ffc266;--medium-bg:#352610;
+--info:#8cc4ff;--info-bg:#132a42;--trusted:#86d29a;--trusted-bg:#14301c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+header.top{display:flex;gap:16px;align-items:center;padding:20px 24px;background:var(--panel);border-bottom:1px solid var(--line)}
+header.top img{width:44px;height:44px}
+h1{font-size:22px;margin:0}h2{font-size:18px;margin:0;display:inline}h3{font-size:15px;margin:18px 0 8px}
+.sub{margin:2px 0 0;color:var(--muted)}
+.badge{margin-left:auto;padding:4px 10px;border:1px solid var(--line);border-radius:999px;font-size:13px;color:var(--muted)}
+main{max-width:1180px;margin:0 auto;padding:20px 24px 40px}
+section,details{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px 18px;margin:0 0 16px}
+summary{cursor:pointer}summary::marker{color:var(--muted)}
+details[open]>summary{margin-bottom:12px}
+.lead{font-size:16px;margin:8px 0 14px}
+.tiles{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 14px}
+.tile{min-width:120px;padding:8px 12px;border-radius:6px;border:1px solid var(--line)}
+.tile b{display:block;font-size:20px}
+dl.kv{display:grid;grid-template-columns:minmax(140px,max-content) 1fr;gap:4px 16px;margin:0}
+dl.kv dt{color:var(--muted)}dl.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
+th{color:var(--muted);font-weight:600}td.num,th.num{text-align:right;white-space:nowrap}
+.mono,.path{font-family:var(--mono);font-size:13px}
+.path{margin:6px 0;font-size:14px;font-weight:600;overflow-wrap:anywhere;word-break:break-all}
+.note{color:var(--muted);margin:0 0 10px}
+.finding{border:1px solid var(--line);border-left:4px solid var(--medium);border-radius:6px;padding:10px 14px;margin:0 0 10px}
+.finding.high{border-left-color:var(--high)}.finding.info{border-left-color:var(--info)}.finding.trusted{border-left-color:var(--trusted)}
+.sev{display:inline-block;padding:1px 8px;border-radius:4px;font-size:12px;font-weight:700;letter-spacing:.02em}
+.sev.high{color:var(--high);background:var(--high-bg)}.sev.medium{color:var(--medium);background:var(--medium-bg)}
+.sev.info{color:var(--info);background:var(--info-bg)}.sev.trusted{color:var(--trusted);background:var(--trusted-bg)}
+.rule{color:var(--muted);margin-left:8px}
+.state-completed{color:var(--trusted)}.state-failed,.state-cancelled,.state-interrupted{color:var(--high)}
+.state-partial,.state-skipped,.state-unsupported{color:var(--medium)}
+footer{max-width:1180px;margin:0 auto;padding:0 24px 32px;color:var(--muted);font-size:13px}
+@media print{body{background:#fff;color:#000;font-size:11pt}header.top{border:0}
+section,details{border:0;padding:0;margin:0 0 14pt}#findings,#coverage{break-before:page}
+.finding,tr{break-inside:avoid}summary::marker{content:""}}
+</style>
+</head>
+<body>
+<header class="top">
+<img alt="" src="data:image/svg+xml;base64,PHN2Zy8+">
+<div><h1>ZeroDay Scanner report</h1><p class="sub">File system &middot; generated 2026-11-10T09:00:00Z UTC</p></div>
+</header>
+<main>
+<section id="summary">
+<h2>Summary</h2>
+<p class="lead">1 finding matches published indicators. Review each one below; its evidence and source are listed with it. 1 check did not complete, so those areas were not checked (see Coverage).</p>
+<div class="tiles">
+<div class="tile"><span class="sev high">High</span><b>1</b></div>
+<div class="tile"><span class="sev medium">Medium</span><b>1</b></div>
+<div class="tile"><span class="sev info">Info</span><b>0</b></div>
+<div class="tile"><span class="sev trusted">Trusted</span><b>1</b></div>
+</div>
+<dl class="kv">
+<dt>Files discovered</dt><dd>1,234</dd>
+<dt>Completed</dt><dd>1,200</dd>
+<dt>Hashed (SHA-256)</dt><dd>1,190</dd>
+<dt>Skipped</dt><dd>30</dd>
+<dt>Failed</dt><dd>4</dd>
+<dt>Bytes read</dt><dd>941.9 MiB</dd>
+<dt>Checks not completed</dt><dd>1</dd>
+</dl>
+<p class="note">Summary report includes extension totals and up to 1000 findings.</p>
+</section>
+<details open id="scan"><summary><h2>Scan</h2></summary>
+<dl class="kv">
+<dt>App version</dt><dd>0.1.0-test</dd>
+<dt>Report generated (UTC)</dt><dd>2026-11-10T09:00:00Z</dd>
+<dt>Scan ID</dt><dd class="mono">11111111-2222-3333-4444-555555555555</dd>
+<dt>Scan type</dt><dd>File system</dd>
+<dt>Result</dt><dd>Partial</dd>
+<dt>Started (UTC)</dt><dd>2026-11-10T08:58:00.000Z</dd>
+<dt>Finished (UTC)</dt><dd>2026-11-10T08:59:05.000Z</dd>
+<dt>Duration</dt><dd>1 min 5 s</dd>
+<dt>Rights</dt><dd>Administrator</dd>
+<dt>Indicator feed</dt><dd>Synthetic indicator feed, curated 2026-01-01</dd>
+<dt>Rule versions</dt><dd>Built-in rules shipped with ZeroDay Scanner 0.1.0-test</dd>
+</dl>
+</details>
+<details open id="system"><summary><h2>This system</h2></summary>
+<p class="note">Read locally when the report was saved. Nothing was sent anywhere.</p>
+<dl class="kv">
+<dt>Operating system</dt><dd>Windows 10 Pro</dd>
+<dt>Version</dt><dd>22H2 (build 19045.6456)</dd>
+<dt>Architecture</dt><dd>x86_64</dd>
+<dt>Computer name</dt><dd>DESKTOP-SYNTH01</dd>
+<dt>User name</dt><dd>alice</dd>
+<dt>Processor</dt><dd>Synthetic CPU @ 3.00GHz, 4 cores / 8 logical processors</dd>
+<dt>Memory</dt><dd>16.0 GiB</dd>
+<dt>Graphics</dt><dd>Synthetic Graphics 600</dd>
+</dl>
+<h3>Local drives</h3>
+<table><thead><tr><th>Drive</th><th>Label</th><th>File system</th><th>Type</th><th>Disk</th><th class="num">Size</th><th class="num">Free</th></tr></thead><tbody>
+<tr><td class="mono">C:\</td><td>System</td><td>NTFS</td><td>Fixed</td><td>Solid-state</td><td class="num">476.9 GiB</td><td class="num">115.0 GiB</td></tr>
+<tr><td class="mono">E:\</td><td></td><td></td><td>Optical</td><td></td><td class="num" colspan="2">Not ready</td></tr>
+</tbody></table>
+</details>
+<details open id="findings"><summary><h2>Findings (3)</h2></summary>
+<h3>High (1)</h3>
+<article class="finding high">
+<div><span class="sev high">High</span><span class="rule">ioc-sha256 v1</span></div>
+<p class="path">C:\Users\alice\Downloads\invoice.pdf.exe</p>
+<p>Exact content matches a published indicator.</p>
+<dl class="kv">
+<dt>SHA-256</dt><dd class="mono">aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</dd>
+<dt>Size</dt><dd>47.0 KiB (48,128 bytes)</dd>
+<dt>Artifact</dt><dd>local_file</dd>
+<dt>Evidence</dt><dd>known_malicious_hash</dd>
+<dt>Verdict</dt><dd>known_malicious</dd>
+<dt>Indicator</dt><dd class="mono">aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</dd>
+<dt>Indicator tier</dt><dd>published</dd>
+<dt>Source</dt><dd>Synthetic feed (CC0)</dd>
+<dt>First seen (UTC)</dt><dd>2026-11-01T10:00:00Z</dd>
+<dt>Last seen (UTC)</dt><dd>2026-11-10T08:59:00Z</dd>
+<dt>Your decision</dt><dd>Quarantined</dd>
+</dl>
+</article>
+<h3>Medium (1)</h3>
+<article class="finding medium">
+<div><span class="sev medium">Medium</span><span class="rule">temp-executable v1</span></div>
+<p class="path">C:\Users\alice\AppData\Local\Temp\setup.exe</p>
+<p>Executable in a temporary folder.</p>
+<dl class="kv">
+<dt>SHA-256</dt><dd class="mono">bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb</dd>
+<dt>Size</dt><dd>47.0 KiB (48,128 bytes)</dd>
+<dt>Artifact</dt><dd>local_file</dd>
+<dt>Evidence</dt><dd>on-disk</dd>
+<dt>Verdict</dt><dd>needs_review</dd>
+<dt>Indicator tier</dt><dd>heuristic</dd>
+<dt>Source</dt><dd>ZeroDay file rules</dd>
+<dt>First seen (UTC)</dt><dd>2026-11-01T10:00:00Z</dd>
+<dt>Last seen (UTC)</dt><dd>2026-11-10T08:59:00Z</dd>
+<dt>Your decision</dt><dd>None recorded</dd>
+</dl>
+</article>
+<h3>Trusted (1)</h3>
+<article class="finding trusted">
+<div><span class="sev trusted">Trusted</span><span class="rule">temp-executable v1</span></div>
+<p class="path">C:\Windows\WinSxS\amd64_x\Windows.Data.Pdf.dll</p>
+<p>Executable in a temporary folder.</p>
+<dl class="kv">
+<dt>SHA-256</dt><dd class="mono">cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc</dd>
+<dt>Size</dt><dd>47.0 KiB (48,128 bytes)</dd>
+<dt>Artifact</dt><dd>local_file</dd>
+<dt>Evidence</dt><dd>on-disk</dd>
+<dt>Verdict</dt><dd>needs_review</dd>
+<dt>Indicator tier</dt><dd>heuristic</dd>
+<dt>Source</dt><dd>ZeroDay file rules</dd>
+<dt>First seen (UTC)</dt><dd>2026-11-01T10:00:00Z</dd>
+<dt>Last seen (UTC)</dt><dd>2026-11-10T08:59:00Z</dd>
+<dt>Your decision</dt><dd>Marked as safe on 2026-11-09T12:00:00Z</dd>
+</dl>
+</article>
+<p class="note">A SHA-256 identifies file content, not maliciousness. "Trusted" means you marked that exact content as safe; it is your decision, not a verdict, and never hides a published indicator match.</p>
+</details>
+<details open id="coverage"><summary><h2>Coverage</h2></summary>
+<p class="note">Skipped, unsupported, failed and cancelled checks were not checked; they are not clean results.</p>
+<table><thead><tr><th>Check</th><th>State</th><th>Reason</th></tr></thead><tbody>
+<tr><td>filesystem-hash</td><td class="state-completed">Completed</td><td>All readable files hashed</td></tr>
+<tr><td>locked-files</td><td class="state-skipped">Skipped</td><td>4 files were locked by another program</td></tr>
+</tbody></table>
+</details>
+<details open><summary><h2>File types</h2></summary>
+<p class="note">Totals per extension.</p>
+<table><thead><tr><th>Extension</th><th class="num">Discovered</th><th class="num">Bytes read</th></tr></thead><tbody>
+<tr><td class="mono">.exe</td><td class="num">12</td><td class="num">1.0 MiB</td></tr>
+<tr><td class="mono">.dll</td><td class="num">40</td><td class="num">8.0 MiB</td></tr>
+</tbody></table>
+</details>
+<details open id="actions"><summary><h2>Actions taken</h2></summary>
+<table><thead><tr><th>Time (UTC)</th><th>Action</th><th>Item</th><th>Outcome</th><th>Detail</th></tr></thead><tbody>
+<tr><td>2026-11-10T09:00:00Z</td><td>Quarantine</td><td class="mono">C:\Users\alice\Downloads\invoice.pdf.exe</td><td>completed</td><td></td></tr>
+</tbody></table>
+</details>
+</main>
+<footer><p>Generated locally by ZeroDay Scanner. This file was not uploaded anywhere. It contains full paths and system details; share it only with people you trust. Findings are reasons to review, not proof of infection, and a clean result covers only the checks that completed.</p></footer>
+</body>
+</html>
