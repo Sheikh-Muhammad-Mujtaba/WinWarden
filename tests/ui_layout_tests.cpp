@@ -173,6 +173,16 @@ int main(int argc, char** argv) {
                     {"local", "[2001:db8::1]:50000"}, {"remote", "[2001:db8::2]:443"}, {"visibility", "Synthetic documentation addresses only"}}}},
                 {"mapPoints", QVariantList{QVariantMap{{"ip", "2001:db8::2"}, {"label", "Synthetic map point"}, {"latitude", 30}, {"longitude", 40}}}}
             });
+            // Storage usage: a prepared result; no disk is walked in UI tests.
+            auto analyzer = std::make_shared<zeroday::storage::Analyzer>("C:\Synthetic");
+            auto parent = analyzer->root();
+            for (int depth = 0; depth < 4; ++depth) parent = analyzer->add_folder(parent, std::string(60, char('a' + depth)));
+            for (int n = 0; n < 40; ++n)
+                analyzer->add_file(parent, std::string(70, 'v') + std::to_string(n) + ".mp4", 1000000ULL * (n + 1), 1000000ULL * (n + 1),
+                                   1700000000, zeroday::storage::Category::videos);
+            analyzer->add_unreadable(parent, "Access denied: not counted");
+            analyzer->finish();
+            qobject_cast<zeroday::StorageController*>(scanner.storage())->adoptResult(analyzer, "C:/Synthetic", 1234);
         }
         for (bool dark : {false,true}) {
             window->setProperty("darkMode", dark);
@@ -181,7 +191,7 @@ int main(int argc, char** argv) {
                 const auto pagesValue = window->property("pages");
                 int pageCount = static_cast<int>(pagesValue.toList().size());
                 if (!pageCount) pageCount = pagesValue.value<QJSValue>().property("length").toInt();
-                check(pageCount == 8, "Eight navigation pages");
+                check(pageCount == 9, "Nine navigation pages");
                 for (int page = 0; page < pageCount; ++page) {
                     window->setProperty("currentPage", page); settle(); ++scenarios;
                     if (populated && page == 2) {
@@ -210,6 +220,15 @@ int main(int argc, char** argv) {
                     check(scrollbar && qAbs(scrollbar->height()-viewport->property("availableHeight").toReal()) <= 1,scenario + " scrollbar fills viewport");
                     check(scrollbar && scrollbar->x() >= viewport->width()-scrollbar->width()-1,scenario + " scrollbar stays at trailing edge");
                     inspect(window->contentItem(), window, scenario);
+                    if (populated && page == 5) {
+                        if (auto* results = visualItem(window->contentItem(), "storageResults")) {
+                            for (int view = 1; view <= 3; ++view) {
+                                results->setProperty("view", view); settle();
+                                inspect(window->contentItem(), window, scenario + QStringLiteral(" storage view %1").arg(view));
+                            }
+                            results->setProperty("view", 0); settle();
+                        } else check(false, "Storage results exist in visual tree");
+                    }
                     if (!populated && page == 1) {
                         auto* start = visualItem(window->contentItem(), "startInventory");
                         check(start && !start->property("enabled").toBool(), "File system Start must be disabled without a target");
@@ -236,13 +255,13 @@ int main(int argc, char** argv) {
         QKeyEvent press(QEvent::KeyPress, code, modifiers, text), release(QEvent::KeyRelease, code, modifiers, text);
         QCoreApplication::sendEvent(window,&press); QCoreApplication::sendEvent(window,&release); settle();
     };
-    auto* nav = window->contentItem()->findChild<QQuickItem*>("nav7");
+    auto* nav = window->contentItem()->findChild<QQuickItem*>("nav8");
     if (!nav) {
-        std::function<QQuickItem*(QQuickItem*)> findVisual = [&](QQuickItem* item) -> QQuickItem* { if (item->objectName()=="nav7") return item; for (auto* child:item->childItems()) if (auto* found=findVisual(child)) return found; return nullptr; };
+        std::function<QQuickItem*(QQuickItem*)> findVisual = [&](QQuickItem* item) -> QQuickItem* { if (item->objectName()=="nav8") return item; for (auto* child:item->childItems()) if (auto* found=findVisual(child)) return found; return nullptr; };
         nav = findVisual(window->contentItem());
     }
     check(nav, "Settings sidebar control exists");
-    if (nav) { nav->forceActiveFocus(Qt::TabFocusReason); key(Qt::Key_Space); check(window->property("currentPage").toInt()==7,"Keyboard sidebar activation"); }
+    if (nav) { nav->forceActiveFocus(Qt::TabFocusReason); key(Qt::Key_Space); check(window->property("currentPage").toInt()==8,"Keyboard sidebar activation"); }
     key(Qt::Key_K, Qt::ControlModifier);
     auto* palette = window->findChild<QObject*>("commandPalette");
     check(palette && palette->property("opened").toBool(), "Ctrl+K opens commands");

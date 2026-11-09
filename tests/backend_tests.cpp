@@ -1,5 +1,6 @@
 #include "app/database.hpp"
 #include "app/scan_controller.hpp"
+#include "platform/storage_walk.hpp"
 #include "platform/collectors.hpp"
 #include "platform/local_paths.hpp"
 #include "response/response_service.hpp"
@@ -789,6 +790,113 @@ int main(int argc, char** argv) {
         std::cout << "BENCH " << kBig << " x 8 MiB files: 1 reader " << bigSingle << " ms; automatic readers "
                   << bigParallel << " ms\n";
         QDir(bigFiles).removeRecursively();
+    }
+    {
+        // Storage usage (M13): metadata-only walk of a synthetic tree with known sizes.
+        const auto tree = root + "/storage-tree";
+        write(tree + "/Videos/clip.mp4", QByteArray(3 * 1024 * 1024, 'v'));
+        write(tree + "/Videos/sub/trailer.mkv", QByteArray(1024 * 1024, 'w'));
+        write(tree + "/Downloads/setup.exe", QByteArray(200 * 1024, 'e'));
+        write(tree + "/Docs/a.txt", QByteArray(10, 't'));
+        write(tree + "/Docs/b.txt", QByteArray(20, 't'));
+        write(tree + "/Docs/notes.md", QByteArray(5000, 'n'));
+        write(tree + "/Locked/hidden.bin", QByteArray(4096, 'h'));
+        std::uint64_t expectedFiles = 7, expectedBytes = 3 * 1024 * 1024 + 1024 * 1024 + 200 * 1024 + 10 + 20 + 5000 + 4096;
+#ifdef Q_OS_WIN
+        const auto nativeTree = [&](const QString& relative) { return QDir::toNativeSeparators(tree + relative).toStdWString(); };
+        check(CreateHardLinkW(nativeTree("/Videos/clip-link.mp4").c_str(), nativeTree("/Videos/clip.mp4").c_str(), nullptr),
+              "Storage hard-link fixture");
+        // Sparse file: 64 MiB logical, almost nothing allocated.
+        {
+            HANDLE sparse = CreateFileW(nativeTree("/Docs/sparse.img").c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, CREATE_NEW, 0, nullptr);
+            DWORD returned = 0;
+            LARGE_INTEGER size{}; size.QuadPart = 64LL * 1024 * 1024;
+            check(sparse != INVALID_HANDLE_VALUE && DeviceIoControl(sparse, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &returned, nullptr) &&
+                  SetFilePointerEx(sparse, size, nullptr, FILE_BEGIN) && SetEndOfFile(sparse), "Sparse fixture");
+            if (sparse != INVALID_HANDLE_VALUE) CloseHandle(sparse);
+            ++expectedFiles; expectedBytes += 64ULL * 1024 * 1024;
+        }
+        // A folder nobody may list; its file is not counted and the total is marked incomplete.
+        const auto locked = nativeTree("/Locked");
+        {
+            ACL acl{};
+            InitializeAcl(&acl, sizeof(acl), ACL_REVISION);
+            SECURITY_DESCRIPTOR descriptor{};
+            InitializeSecurityDescriptor(&descriptor, SECURITY_DESCRIPTOR_REVISION);
+            SetSecurityDescriptorDacl(&descriptor, TRUE, &acl, FALSE);  // empty DACL: no access for anyone
+            check(SetFileSecurityW(locked.c_str(), DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, &descriptor),
+                  "Locked folder fixture");
+        }
+        --expectedFiles; expectedBytes -= 4096;
+#endif
+        zeroday::StorageController storage;
+        bool finished = false;
+        QObject::connect(&storage, &zeroday::StorageController::finished, [&](bool, const QString&) { finished = true; });
+        check(!storage.start(root + "/does-not-exist"), "Storage refuses a missing folder");
+        check(storage.start(tree), "Storage walk starts");
+        check(!storage.start(tree), "Only one storage walk at a time");
+        QElapsedTimer clock; clock.start();
+        while (!finished && clock.elapsed() < 30000) { QCoreApplication::processEvents(); QThread::msleep(1); }
+        storage.waitForIdle();
+        QCoreApplication::processEvents();
+        const auto summary = storage.summary();
+        check(finished && storage.hasResult(), "Storage walk finishes");
+        check(summary.value("files").toULongLong() == expectedFiles, "Storage counts each file once: " + summary.value("files").toString());
+        check(summary.value("logical").toULongLong() == expectedBytes, "Storage logical bytes match the tree: " + summary.value("logical").toString());
+#ifdef Q_OS_WIN
+        check(summary.value("hardLinkDuplicates").toULongLong() == 1, "Hard link counted once");
+        check(summary.value("onDisk").toULongLong() < summary.value("logical").toULongLong(), "Sparse file uses less space on disk");
+        check(summary.value("unreadable").toULongLong() == 1 && !summary.value("complete").toBool(), "Unreadable folder marks totals incomplete");
+        check(!storage.problems().isEmpty() && storage.problems().first().toMap().value("path").toString().endsWith("Locked"),
+              "Unreadable folder is listed as not counted");
+#endif
+        QVariantMap categories;
+        for (const auto& row : storage.categories()) categories.insert(row.toMap().value("key").toString(), row);
+        check(categories.value("videos").toMap().value("files").toULongLong() == 2, "Videos counted by extension");
+        check(categories.value("installers").toMap().value("files").toULongLong() == 1, "Executable in Downloads is an installer");
+        check(storage.files().first().toMap().value("path").toString().endsWith(QDir::toNativeSeparators("/clip.mp4")) ||
+              storage.files().first().toMap().value("path").toString().endsWith("sparse.img"), "Largest file listed first");
+        storage.setFileGroup("category:videos");
+        check(storage.files().size() == 2, "Category filter lists its files");
+        storage.setFileGroup("bucket:0");
+        check(storage.files().size() == 2, "Size-range filter lists tiny files");
+        storage.setFileGroup({});
+        storage.setOlderThanDays(1);
+        check(storage.files().isEmpty(), "Freshly written files are not older than a day");
+        storage.setOlderThanDays(0);
+        storage.setQuery("notes");
+        check(storage.files().size() == 1, "Path filter");
+        storage.setQuery({});
+        check(storage.breadcrumb().size() == 1 && !storage.folders().isEmpty(), "Folder view starts at the root");
+        const auto first = storage.folders().first().toMap();
+        storage.openFolder(first.value("index").toInt());
+        check(storage.breadcrumb().size() == 2, "Opening a folder adds a breadcrumb");
+        storage.openParent();
+        check(storage.breadcrumb().size() == 1, "Up returns to the root");
+        check(!storage.reveal(root + "/storage-tree/missing.bin"), "Reveal refuses missing items");
+        {
+            // Timing on a synthetic tree: 200 folders x 50 small files.
+            const auto wide = root + "/storage-bench";
+            for (int folder = 0; folder < 200; ++folder)
+                for (int file = 0; file < 50; ++file) write(wide + QString("/d%1/f%2.txt").arg(folder).arg(file), "x");
+            zeroday::storage::Analyzer bench(QDir::toNativeSeparators(wide).toStdString());
+            std::atomic_bool stop{false};
+            QElapsedTimer timer; timer.start();
+            zeroday::walkStorage(wide, bench, stop);
+            const auto ms = timer.elapsed();
+            check(bench.summary().total.files == 10000 && bench.summary().folders == 200, "Benchmark tree fully counted");
+            std::cout << "BENCH storage walk of 10,000 files in 200 folders: " << ms << " ms\n";
+            QDir(wide).removeRecursively();
+        }
+#ifdef Q_OS_WIN
+        {
+            // Restore access so the fixture can be removed.
+            SECURITY_DESCRIPTOR descriptor{};
+            InitializeSecurityDescriptor(&descriptor, SECURITY_DESCRIPTOR_REVISION);
+            SetSecurityDescriptorDacl(&descriptor, TRUE, nullptr, FALSE);  // NULL DACL: inherit-style full access
+            SetFileSecurityW(locked.c_str(), DACL_SECURITY_INFORMATION | UNPROTECTED_DACL_SECURITY_INFORMATION, &descriptor);
+        }
+#endif
     }
     std::cout << checks << " backend fixture assertions; " << failures << " failures.\n";
     return failures ? 1 : 0;

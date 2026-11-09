@@ -6,6 +6,37 @@ Verification results are recorded after execution below. An unexecuted check is
 not a pass. Qt 6.8.3 MSVC x64 is now installed locally and the desktop target
 has been built, linted, deployed, and startup-smoke tested.
 
+## M13 Storage usage — 2026-11-10
+
+Branch `feat/m13-storage-usage`. Desktop build without warnings, CTest 7/7
+(UI runs now cover 9 pages and the three extra storage views: 288 scenarios per
+scale); core 2/2; schema 21/21; `--smoke-test` exits 0.
+
+Core (`core_tests`): extension categories (case, `.ts` as code, Downloads
+installers, Windows folder and page file as System, no extension), bucket
+boundaries at 1 KiB, 1 MiB, 100 MiB and 1 GiB, hard links counted once,
+logical vs on-disk totals, cloud placeholder accounting, unreadable folder
+marking totals incomplete, folder totals rolled up to ancestors, rebuilt paths,
+bounded largest lists, unbounded category and bucket totals, children and
+small-file folder ordering, and the file-ID set (5,000 IDs, duplicates, zero).
+
+Backend: a synthetic tree with known sizes, an NTFS hard link, a 64 MiB sparse
+file and a folder with an empty DACL. Totals match the tree exactly, the hard
+link is counted once, size on disk is below file size, the locked folder is
+listed as not counted and the result is marked incomplete; category, size
+range, age and path filters, folder drill-down and Up, refusal of a missing
+root, one walk at a time, and Reveal refusing a missing item. Benchmark: 10,000
+files in 200 folders measured in 89 ms (warm cache, SSD).
+
+Fixed during testing: `Format.date` used `Locale.ShortFormat`, which is not
+defined inside a `.pragma library` script, so real dates in History, Dashboard
+and notifications produced a script error. Found when the storage fixture posted
+a notification in the UI test.
+
+Not verified: whole-drive runs on this PC (tests walk synthetic folders only),
+OneDrive placeholders and compressed files, Show in File Explorer, and the page
+by hand.
+
 ## M12 HTML reports — 2026-11-10
 
 Branch `feat/m12-html-reports`. Core build (`/W4`) and tests 2/2; desktop

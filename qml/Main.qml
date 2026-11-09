@@ -21,6 +21,7 @@ ApplicationWindow {
         {title: qsTr("Findings"), icon: "shield", file: "FindingsPage", group: qsTr("Results")},
         {title: qsTr("Files"), icon: "files", file: "FilesPage", group: qsTr("Results")},
         {title: qsTr("Network"), icon: "globe", file: "NetworkPage", group: qsTr("Results")},
+        {title: qsTr("Storage usage"), icon: "hard-drive", file: "StoragePage", group: qsTr("Clean up")},
         {title: qsTr("Quarantine"), icon: "archive", file: "QuarantinePage", group: qsTr("Records")},
         {title: qsTr("History"), icon: "clock", file: "HistoryPage", group: qsTr("Records")},
         {title: qsTr("Settings"), icon: "settings", file: "SettingsPage", group: qsTr("Settings")}

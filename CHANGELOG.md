@@ -9,6 +9,15 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ### Added
 
+- **Storage usage** (M13): a new page measures a drive or folder and shows the
+  largest files (filter by type, size range, age or path), a folder drill-down,
+  totals for 11 file types and 5 size ranges, and the folders with the most small
+  files. It reads only names, sizes and dates; files are never opened or changed.
+  Size on disk is shown next to file size, hard-linked files are counted once,
+  cloud-only files are not downloaded, and folders that could not be read are
+  listed with the total marked incomplete. Rows open in File Explorer or copy
+  their path. Results are kept until the app closes.
+
 - **HTML reports** (M12): Review → Export report now offers a single-file HTML
   report (JSON is still available). It lists the scan, this computer (Windows
   edition and build, CPU, memory, drives, graphics), a plain-language summary,
@@ -35,6 +44,12 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 - Settings → Performance: detected hardware, the automatic plan, a maximum
   reader count, the hash-reuse switch, and a count of moments the window was
   unresponsive.
+
+### Fixed
+
+- Dates in History, the Dashboard and the notification list raised a script
+  error (`Locale is not defined`) instead of showing; the shared date formatter
+  now works inside its library script.
 
 ### Changed
 

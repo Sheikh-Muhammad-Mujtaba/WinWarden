@@ -3,6 +3,7 @@
 #include "core/scan_profiles.hpp"
 #include "core/resource_policy.hpp"
 #include "core/notification_policy.hpp"
+#include "core/storage_usage.hpp"
 
 #include <iostream>
 #include <stdexcept>
@@ -156,7 +157,58 @@ int main() {
         require(in_quiet_hours(60, 0, 120) && !in_quiet_hours(120, 0, 120) && !in_quiet_hours(5, 10, 10), "Quiet-hour ranges");
         require(parse_notice_kind("known_malicious") == NoticeKind::known_malicious && !parse_notice_kind("other"), "Notice kinds parse");
         require(notice_kind_name(NoticeKind::check_failed) == "check_failed", "Notice kind names round-trip");
-        std::cout << "PASS: counting, hash-history, response gates, file-name heuristics, scan planning, resource and notification policy\n";
+        // Storage usage aggregation (M13).
+        {
+            using namespace zeroday::storage;
+            require(categorize("Movie.MKV", false, false) == Category::videos, "Video by extension, any case");
+            require(categorize("setup.exe", true, false) == Category::installers, "Executable in Downloads is an installer");
+            require(categorize("setup.exe", false, false) == Category::executables, "Executable elsewhere is a program");
+            require(categorize("app.msi", false, false) == Category::installers, "MSI is an installer anywhere");
+            require(categorize("photo.jpg", false, true) == Category::system, "Windows folder is System");
+            require(categorize("pagefile.sys", false, false) == Category::system, "Page file is System");
+            require(categorize("index.ts", false, false) == Category::code, ".ts is code, not video");
+            require(categorize("README", false, false) == Category::other && categorize(".bashrc", false, false) == Category::other,
+                    "No extension is Other");
+            require(bucket_for(1023) == Bucket::tiny && bucket_for(1024) == Bucket::small && bucket_for(1024 * 1024) == Bucket::medium,
+                    "Bucket boundaries at 1 KiB and 1 MiB");
+            require(bucket_for(100ULL * 1024 * 1024) == Bucket::large && bucket_for(1024ULL * 1024 * 1024) == Bucket::huge,
+                    "Bucket boundaries at 100 MiB and 1 GiB");
+            Analyzer analyzer("C:\\Data", '\\', 3, 2);
+            const auto docs = analyzer.add_folder(analyzer.root(), "Docs");
+            const auto deep = analyzer.add_folder(docs, "Deep");
+            const auto other = analyzer.add_folder(analyzer.root(), "Other");
+            analyzer.add_file(docs, "a.pdf", 5000, 8192, 1, Category::documents, 11);
+            analyzer.add_file(deep, "b.mp4", 900000, 901120, 2, Category::videos, 12);
+            analyzer.add_file(deep, "link-to-b.mp4", 900000, 901120, 2, Category::videos, 12);  // hard link
+            analyzer.add_file(other, "c.txt", 10, 4096, 3, Category::documents, 13);
+            analyzer.add_file(other, "d.txt", 20, 4096, 4, Category::documents, 14);
+            analyzer.add_file(other, "cloud.docx", 70000, 0, 5, Category::documents, 15, true);
+            analyzer.add_unreadable(other, "Access denied: not counted");
+            analyzer.finish();
+            const auto& s = analyzer.summary();
+            require(s.total.files == 5 && s.hard_link_duplicates == 1, "Hard-linked file counted once");
+            require(s.total.logical_bytes == 975030 && s.total.on_disk_bytes == 917504, "Logical and on-disk totals differ");
+            require(s.placeholders == 1 && s.placeholder_logical_bytes == 70000, "Cloud placeholder counted, not on disk");
+            require(!s.complete() && s.unreadable_folders == 1, "Unreadable folder makes totals incomplete");
+            require(analyzer.folder(docs).total.logical_bytes == 905000 && analyzer.folder(docs).total.files == 2, "Folder totals include sub-folders");
+            require(analyzer.folder(analyzer.root()).total.files == 5, "Root total matches summary");
+            require(analyzer.path_of(deep) == "C:\\Data\\Docs\\Deep", "Folder paths are rebuilt");
+            const auto top = analyzer.largest_files();
+            require(top.size() == 3 && top[0].path == "C:\\Data\\Docs\\Deep\\b.mp4" && top[1].logical_bytes == 70000,
+                    "Largest files bounded and sorted");
+            require(analyzer.largest_in(Category::documents).size() == 2, "Per-category list bounded");
+            require(analyzer.largest_in(Bucket::tiny).size() == 2, "Per-bucket list");
+            require(s.categories[static_cast<std::size_t>(Category::documents)].files == 4, "Category totals are not bounded");
+            require(s.buckets[static_cast<std::size_t>(Bucket::tiny)].files == 2, "Bucket totals");
+            const auto kids = analyzer.children(analyzer.root());
+            require(kids.size() == 2 && kids[0] == docs, "Children sorted by size");
+            require(analyzer.most_small_files(1).front() == other, "Folder with the most small files");
+            require(analyzer.largest_folders(10).size() == 3, "Largest folders exclude the root");
+            IdSet ids;
+            for (std::uint64_t id = 1; id <= 5000; ++id) require(ids.insert(id * 7919), "New IDs are inserted");
+            require(!ids.insert(7919) && ids.insert(0) && ids.size() == 5000, "Duplicate IDs rejected, zero ignored");
+        }
+        std::cout << "PASS: counting, hash-history, response gates, file-name heuristics, scan planning, resource and notification policy, storage usage\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';

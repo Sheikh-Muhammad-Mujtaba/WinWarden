@@ -8,7 +8,8 @@ option(ZERODAY_BUILD_GUI "Build the Qt Quick desktop shell" ON)
 include(CTest)
 
 add_library(zeroday_core STATIC src/core/domain.cpp src/core/file_rules.cpp src/core/scan_profiles.cpp
-    src/core/resource_policy.cpp src/core/notification_policy.cpp src/core/html_report.cpp)
+    src/core/resource_policy.cpp src/core/notification_policy.cpp src/core/html_report.cpp
+    src/core/storage_usage.cpp)
 target_include_directories(zeroday_core PUBLIC src)
 if(MSVC)
     target_compile_options(zeroday_core PRIVATE /W4 /permissive- /utf-8)
@@ -51,12 +52,15 @@ if(ZERODAY_BUILD_GUI)
         src/app/notifications.hpp
         src/app/html_export.cpp
         src/app/html_export.hpp
+        src/app/storage_controller.cpp
+        src/app/storage_controller.hpp
         src/app/indicator_store.cpp
         src/app/geo_store.cpp
         src/platform/local_paths.cpp
         src/platform/file_probe.cpp
         src/platform/file_signature.cpp
         src/platform/system_profile.cpp
+        src/platform/storage_walk.cpp
         src/platform/patterns.cpp
         src/platform/registry.cpp
         src/platform/browser.cpp

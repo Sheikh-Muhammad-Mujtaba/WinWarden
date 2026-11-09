@@ -52,6 +52,8 @@ See [PLAN.md](PLAN.md), [docs/UPSTREAM_PARITY.md](docs/UPSTREAM_PARITY.md),
   and optional keep-running-when-closed (M11).
 - Implemented: self-contained HTML scan reports with system details, complete
   paths, coverage and actions, and an option to hide computer and user names (M12).
+- Implemented: Storage usage page with largest files and folders, totals by type
+  and size range, size on disk, hard links counted once, read-only (M13).
 
 ## Build the portable core now (Windows)
 

@@ -1307,6 +1307,26 @@ export are deferred; reports include all loaded findings (file scans load up to
 logical vs on-disk size, paged virtualized lists. Remove buttons disabled until
 the batch removal milestone.
 
+**Status 2026-11-10: implemented on `feat/m13-storage-usage`, with these
+differences from §19.** A new *Storage usage* page (Clean up group) measures a
+chosen drive or folder on a low-priority worker thread. It lists directories
+with `GetFileInformationByHandleEx(FileIdBothDirectoryInfo)`, so names, sizes,
+allocation, times and file IDs come without opening any file. Views: largest
+files (top 500 with type, size-range, age and path filters), folders (drill-down
+with breadcrumbs plus the 100 largest anywhere), by type (11 extension-based
+categories) and by size (five ranges plus folders with the most small files).
+Logical size and size on disk are both shown; hard links are counted once on
+NTFS; sparse and compressed files use `GetCompressedFileSizeW`; cloud
+placeholders count their on-disk size and are never opened; junctions, links
+and cloud folders that would download a listing are not followed; unreadable
+folders are listed as not counted and the total is marked incomplete. Rows can
+be shown in File Explorer or have their path copied. Differences: results are
+kept in memory for the session (bounded lists: 500 largest, 200 per type or
+range) instead of paged from SQLite, so they are not saved; enumeration is a
+single directory walker, not MFT/USN (still an M10 follow-up); there is no
+treemap; nothing is selectable for removal yet (M19). Not verified: whole-drive
+runs on this PC, OneDrive placeholders, and the page by hand.
+
 ### M14 — Duplicate finder (read-only)
 
 §8 pipeline on the M10 engine, default exclusions, hard-link handling, review
