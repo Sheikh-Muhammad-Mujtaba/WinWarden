@@ -15,7 +15,14 @@ Rectangle {
         UiText { text: root.app.pages[root.app.currentPage].title; font.weight: Theme.medium; Layout.fillWidth: true; elide: Text.ElideRight; wrapMode: Text.NoWrap }
         AppButton { text: qsTr("Search commands"); size: "sm"; iconName: "search"; tip: qsTr("Find a page or action · Ctrl+K"); onClicked: root.app.openCommands() }
         IconButton { iconName: Theme.dark ? "sun" : "moon"; label: Theme.dark ? qsTr("Switch to light appearance") : qsTr("Switch to dark appearance"); onClicked: root.app.scanner.darkTheme = !root.app.scanner.darkTheme }
-        IconButton { id: profile; iconName: "user"; label: qsTr("Local workspace menu"); onClicked: menu.open() }
+        Badge { visible: root.app.scanner.elevation.elevated; objectName: "adminBadge"; text: qsTr("Administrator"); kind: "success" }
+        AppButton {
+            objectName: "limitedMode"; visible: !root.app.scanner.elevation.elevated; size: "sm"; iconName: "lock"
+            text: root.width >= Theme.compact ? qsTr("Limited mode") : ""
+            tip: qsTr("Running without administrator rights. Click to restart as administrator (Windows will ask).")
+            onClicked: root.app.scanner.elevation.restartElevated()
+        }
+        IconButton { id: profile; iconName: "ellipsis"; label: qsTr("Workspace menu"); onClicked: menu.open() }
     }
     Popup {
         id: menu; x: root.width - width - Theme.spacing24; y: root.height - Theme.spacing8
@@ -26,6 +33,7 @@ Rectangle {
             spacing: Theme.spacing8
             UiText { text: qsTr("Local workspace"); font.weight: Theme.semibold; Layout.fillWidth: true }
             UiText { text: qsTr("No cloud account or uploads"); color: Theme.textSecondary; font.pixelSize: Theme.caption; Layout.fillWidth: true }
+            UiText { text: qsTr("Windows account: %1").arg(root.app.scanner.elevation.account || qsTr("unknown")); color: Theme.textSecondary; font.pixelSize: Theme.caption; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
             AppButton { text: qsTr("Preferences"); iconName: "settings"; variant: "ghost"; Layout.fillWidth: true; onClicked: { root.app.openPage("SettingsPage"); menu.close() } }
             AppButton { text: qsTr("Copy database path"); iconName: "copy"; variant: "ghost"; Layout.fillWidth: true; onClicked: { root.app.scanner.ui.copyText(root.app.storagePath); menu.close() } }
         }

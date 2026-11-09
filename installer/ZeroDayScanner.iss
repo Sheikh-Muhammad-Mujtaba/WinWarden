@@ -3,8 +3,11 @@
 ; release folder and passes StageDir/AppVersion/OutputDir on the command line.
 ;
 ; Design decisions (see docs/INSTALLER.md):
-; - Per-user install by default: no administrator prompt and no silent
-;   elevation. "Install for all users" is offered and then asks for consent.
+; - Per-machine install in Program Files (PLAN.md section 17): the app runs as
+;   administrator after a UAC prompt, so its files must not be writable by
+;   standard users. Setup itself asks for administrator rights through UAC.
+; - Upgrades are detected (section 23): upgrade, repair (same version) or a
+;   confirmed downgrade. An older per-user install is removed after consent.
 ; - The MSVC runtime DLLs are deployed app-locally, so no vc_redist run is
 ;   needed. The Universal CRT ships with Windows 10 and 11.
 ; - Uninstall never removes the workspace (history, logs, quarantine vault).
@@ -37,8 +40,8 @@ DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 DisableWelcomePage=no
-PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog
+PrivilegesRequired=admin
+UsePreviousAppDir=yes
 ; Qt 6.8 supports Windows 10 1809 (build 17763) and later, x64 only.
 MinVersion=10.0.17763
 ArchitecturesAllowed=x64compatible
@@ -74,10 +77,94 @@ Name: "{group}\Read me first"; Filename: "{app}\START-HERE.txt"
 Name: "{group}\{cm:UninstallProgram,{#AppName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
+[InstallDelete]
+; Remove folders written by a previous version's windeployqt so old and new Qt
+; plugins never mix. Only these app-owned subfolders and top-level DLLs are removed.
+Type: filesandordirs; Name: "{app}\qml"
+Type: filesandordirs; Name: "{app}\platforms"
+Type: filesandordirs; Name: "{app}\styles"
+Type: filesandordirs; Name: "{app}\imageformats"
+Type: filesandordirs; Name: "{app}\iconengines"
+Type: filesandordirs; Name: "{app}\sqldrivers"
+Type: filesandordirs; Name: "{app}\tls"
+Type: filesandordirs; Name: "{app}\networkinformation"
+Type: filesandordirs; Name: "{app}\generic"
+Type: filesandordirs; Name: "{app}\qmltooling"
+Type: filesandordirs; Name: "{app}\translations"
+Type: files; Name: "{app}\*.dll"
+
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
 
 [Code]
+const
+  UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{CC0C5AC4-EDDF-41F9-A0BE-37C9D505251D}_is1';
+
+{ Compares dotted versions numerically: -1, 0 or 1. Missing parts count as 0. }
+function NextVersionPart(var S: String): Integer;
+var
+  P: Integer;
+begin
+  P := Pos('.', S);
+  if P = 0 then begin
+    Result := StrToIntDef(S, 0);
+    S := '';
+  end else begin
+    Result := StrToIntDef(Copy(S, 1, P - 1), 0);
+    Delete(S, 1, P);
+  end;
+end;
+
+function CompareVersions(A, B: String): Integer;
+var
+  X, Y: Integer;
+begin
+  Result := 0;
+  while (Result = 0) and ((A <> '') or (B <> '')) do begin
+    X := NextVersionPart(A);
+    Y := NextVersionPart(B);
+    if X < Y then Result := -1
+    else if X > Y then Result := 1;
+  end;
+end;
+
+function InitializeSetup(): Boolean;
+var
+  Installed, PerUserUninstall: String;
+  ResultCode, Order: Integer;
+begin
+  Result := True;
+  { Older per-user install (before administrator mode): offer to remove it first. }
+  if RegQueryStringValue(HKCU, UninstallKey, 'UninstallString', PerUserUninstall) then begin
+    if MsgBox('An earlier per-user copy of {#AppName} is installed. Administrator mode needs a ' +
+              'copy in Program Files, so the per-user copy will be uninstalled first.' + #13#10 + #13#10 +
+              'Your workspace (history, logs and quarantine vault) is kept.' + #13#10 + #13#10 +
+              'Continue?', mbConfirmation, MB_YESNO) <> IDYES then begin
+      Result := False;
+      exit;
+    end;
+    if not Exec(RemoveQuotes(PerUserUninstall), '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE,
+                ewWaitUntilTerminated, ResultCode) or (ResultCode <> 0) then begin
+      MsgBox('The per-user copy could not be uninstalled (code ' + IntToStr(ResultCode) + '). ' +
+             'Remove it from Settings > Apps, then run this setup again.', mbError, MB_OK);
+      Result := False;
+      exit;
+    end;
+  end;
+  if RegQueryStringValue(HKLM, UninstallKey, 'DisplayVersion', Installed) then begin
+    Order := CompareVersions(Installed, '{#AppVersion}');
+    if Order > 0 then
+      Result := MsgBox('A newer version (' + Installed + ') is already installed. Installing {#AppVersion} ' +
+                       'would downgrade it. Your workspace is kept, but a newer database cannot be opened by an ' +
+                       'older version.' + #13#10 + #13#10 + 'Downgrade anyway?', mbConfirmation, MB_YESNO) = IDYES
+    else if (Order = 0) and not WizardSilent() then
+      Result := MsgBox('{#AppName} {#AppVersion} is already installed. Repair it by reinstalling the same version?',
+                       mbConfirmation, MB_YESNO) = IDYES
+    else if not WizardSilent() then
+      Log('Upgrading ' + Installed + ' to {#AppVersion}');
+  end;
+end;
+
 function WorkspacePath(): String;
 begin
   Result := ExpandConstant('{localappdata}\ZeroDayScanner\ZeroDayScanner');

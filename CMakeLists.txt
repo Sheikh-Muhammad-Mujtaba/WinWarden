@@ -37,6 +37,8 @@ if(ZERODAY_BUILD_GUI)
         src/app/response_controller.hpp
         src/app/job_runner.cpp
         src/app/job_runner.hpp
+        src/app/elevation.cpp
+        src/app/elevation.hpp
         src/app/indicator_store.cpp
         src/app/geo_store.cpp
         src/platform/local_paths.cpp

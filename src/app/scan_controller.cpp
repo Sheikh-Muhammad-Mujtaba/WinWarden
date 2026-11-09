@@ -794,7 +794,8 @@ ScanController::ScanController(bool storage_ready, QString database_path, QObjec
     : QObject(parent), storage_ready_(storage_ready), database_path_(std::move(database_path)),
       investigation_(storage_ready_, database_path_, this), response_(storage_ready_, database_path_, this),
       ui_(storage_ready_, &observation_model_, &finding_model_, &investigation_, this),
-      jobs_(storage_ready_, database_path_, this, &investigation_, &response_, this) {
+      jobs_(storage_ready_, database_path_, this, &investigation_, &response_, this),
+      elevation_(storage_ready_, this) {
     progress_timer_.setInterval(250);
     connect(&progress_timer_, &QTimer::timeout, this, &ScanController::progressChanged);
     if (storage_ready_) dark_theme_ = QSettings().value("appearance/dark", true).toBool();

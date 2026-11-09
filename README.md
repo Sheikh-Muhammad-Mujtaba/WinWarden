@@ -44,6 +44,8 @@ See [PLAN.md](PLAN.md), [docs/UPSTREAM_PARITY.md](docs/UPSTREAM_PARITY.md),
   and installer upgrade detection (PLAN.md §8–24, roadmap M7–M24).
 - Implemented: Scan center with saved profiles and a check queue, and a Dashboard
   built from saved results (M8).
+- Implemented: administrator mode with a limited-mode fallback, database backup
+  before upgrades, and a per-machine installer that detects upgrades (M9).
 
 ## Build the portable core now (Windows)
 

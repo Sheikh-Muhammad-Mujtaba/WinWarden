@@ -1,6 +1,7 @@
 #include "app/database.hpp"
 #include "app/scan_controller.hpp"
-
+#include "app/elevation.hpp"
+#include <QSettings>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>
@@ -14,21 +15,38 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTimer>
-
 #include <string_view>
-
 namespace {
 // Compatibility path for older GPUs, remote sessions and virtual machines where
 // the default Direct3D 11 scene graph cannot create a device. Opt-in only.
-bool requestsSoftwareRenderer(int argc, char* argv[]) {
+bool hasArgument(int argc, char* argv[], std::string_view name) {
     for (int index = 1; index < argc; ++index) {
-        if (std::string_view(argv[index]) == "--software-renderer") return true;
+        if (std::string_view(argv[index]) == name) return true;
     }
     return false;
 }
+bool requestsSoftwareRenderer(int argc, char* argv[]) { return hasArgument(argc, argv, "--software-renderer"); }
+// Administrator mode (PLAN.md §17): ask through UAC once at launch unless the user
+// turned this off, this is already the relaunched copy, or it is a smoke test.
+zeroday::RelaunchResult askForAdministrator(int argc, char* argv[]) {
+    QStringList forwarded;
+    for (int index = 1; index < argc; ++index) forwarded.append(QString::fromLocal8Bit(argv[index]));
+    forwarded.append(QStringLiteral("--elevated-relaunch"));
+    return zeroday::relaunchElevated(forwarded);
+}
 }  // namespace
-
 int main(int argc, char* argv[]) {
+    zeroday::hardenDllSearch();
+    const bool relaunched = hasArgument(argc, argv, "--elevated-relaunch");
+    bool declined = false;
+    if (!relaunched && !hasArgument(argc, argv, "--smoke-test") && !hasArgument(argc, argv, "--no-elevate") &&
+        !zeroday::isProcessElevated() &&
+        QSettings(QStringLiteral("ZeroDayScanner"), QStringLiteral("ZeroDayScanner"))
+            .value(QString::fromLatin1(zeroday::kPromptAtLaunchKey), true).toBool()) {
+        const auto result = askForAdministrator(argc, argv);
+        if (result == zeroday::RelaunchResult::started) return 0;
+        declined = result == zeroday::RelaunchResult::declined;
+    }
     if (requestsSoftwareRenderer(argc, argv)) {
         QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
     }
@@ -38,7 +56,6 @@ int main(int argc, char* argv[]) {
     QCoreApplication::setApplicationVersion(QStringLiteral("0.1.0-dev"));
     QQuickStyle::setStyle(QStringLiteral("Basic"));
     application.setWindowIcon(QIcon(QStringLiteral(":/brand/zeroday.ico")));
-
     const bool smokeTest = application.arguments().contains("--smoke-test");
     QTemporaryDir smokeDirectory;
     if (smokeTest && !smokeDirectory.isValid()) return 2;
@@ -46,9 +63,11 @@ int main(int argc, char* argv[]) {
     QDir().mkpath(dataRoot);
     QLockFile instance(QDir(dataRoot).filePath("instance.lock"));
     instance.setStaleLockTime(0);
-    const auto database = instance.tryLock(0) ? zeroday::initialize_database(smokeTest ? dataRoot + "/zeroday.sqlite3" : QString{}) :
+    // A relaunched administrator copy waits briefly for the first copy to release the workspace.
+    const auto database = instance.tryLock(relaunched ? 15000 : 0) ? zeroday::initialize_database(smokeTest ? dataRoot + "/zeroday.sqlite3" : QString{}) :
         zeroday::DatabaseStatus{false, "Another instance is using this workspace. Close it before scanning or changing files.", {}};
     zeroday::ScanController scanner(database.ready, database.path);
+    scanner.elevationState().setDeclined(declined);
     QQmlApplicationEngine engine;
     engine.setInitialProperties({
         {QStringLiteral("scanner"), QVariant::fromValue(&scanner)},

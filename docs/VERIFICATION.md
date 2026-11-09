@@ -6,6 +6,21 @@ Verification results are recorded after execution below. An unexecuted check is
 not a pass. Qt 6.8.3 MSVC x64 is now installed locally and the desktop target
 has been built, linted, deployed, and startup-smoke tested.
 
+## M9 Administrator mode, database backup and installer upgrades — 2026-11-09
+
+Branch `feat/m9-admin-mode`. Desktop build without warnings; CTest 6/6 (backend
+440 assertions; four UI scales). Backend checks: a version-1 database is copied
+to a `.bak` that keeps version 1 before migrating, no backup when nothing
+migrates, Program Files detection rejects a lookalike `Program Files Evil`
+folder, the current account is known. The UI test caught a broken binding in the
+new Settings section (`parent` was the layout, not the panel); fixed before this
+run. `ISCC` 6 compiled the updated installer script (output kept outside the
+repository).
+
+Not verified: the launch-time UAC prompt, declining it, "Restart as
+administrator", and installer upgrade/repair/downgrade/per-user removal on a clean
+VM. These need interactive runs and were not done.
+
 ## M8 Scan center, Dashboard and job runner — 2026-11-09
 
 Branch `feat/m8-scan-center`. Results on this machine:

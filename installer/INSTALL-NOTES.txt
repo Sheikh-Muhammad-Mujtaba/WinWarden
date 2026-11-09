@@ -10,8 +10,11 @@ What it does not do
 - It is not a certified antivirus and does not replace Microsoft Defender.
 
 Installation
-- By default it installs for the current user only and needs no administrator
-  rights. Everything it needs, including the Microsoft C++ runtime, is bundled.
+- It installs for all users in Program Files and asks for administrator rights.
+  The app itself asks for administrator rights each time it opens (you can say
+  no and use limited mode, or turn the question off in Settings).
+- Installing over an existing copy upgrades it; an earlier per-user copy is
+  removed first. Everything it needs, including the Microsoft C++ runtime, is bundled.
 - Your workspace (history, logs, quarantine vault) is stored under
   %LOCALAPPDATA%\ZeroDayScanner and is kept when you uninstall.
 

@@ -1219,6 +1219,18 @@ shutdown, stale-file removal, database backup before migration), admin-only feat
 gated by a single capability flag. Acceptance: both modes start; limited mode
 disables and labels admin features; no silent elevation.
 
+**Status 2026-11-09: implemented on `feat/m9-admin-mode`.** `src/app/elevation.*`
+(token check, UAC `runas` relaunch with `--elevated-relaunch`, the relaunched copy
+waits up to 15 s for the workspace lock, `SetDefaultDllDirectories`, Program Files
+check), header "Administrator"/"Limited mode" control, Settings section with the
+launch-prompt switch and a warning when running elevated from a user-writable
+folder; database copied to `*.v<old>-<time>.bak` before any migration; installer
+switched to per-machine with upgrade/repair/downgrade detection, per-user copy
+removal and stale Qt-folder cleanup (script compiles with ISCC 6). Not verified:
+the UAC prompt and both modes by hand, and installer runs on a clean VM.
+Admin-only features (repairs, Windows log folders) arrive in later milestones and
+will check `elevation.elevated`.
+
 ### M10 — Fast scan engine
 
 Pipeline, MFT/USN and directory-API enumeration, SSD/HDD-aware readers, CNG

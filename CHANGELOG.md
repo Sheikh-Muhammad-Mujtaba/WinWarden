@@ -9,6 +9,23 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ### Added
 
+- **Administrator mode** (M9): the app asks for administrator rights through
+  UAC when it opens. Declining keeps it in a labelled *Limited mode* with a
+  "Restart as administrator" button; Settings can turn the question off and
+  `--no-elevate` skips it once. DLL search excludes the current directory.
+- The database is copied to `zeroday.sqlite3.v<old>-<time>.bak` before any
+  schema upgrade; the upgrade is refused if the copy fails.
+- Installer upgrade handling: upgrade, same-version repair, confirmed downgrade,
+  removal of an earlier per-user copy, and cleanup of previous Qt plugin folders.
+
+### Changed
+
+- The installer now installs per-machine in Program Files and asks for
+  administrator rights (needed so an elevated app cannot be altered by other
+  programs running as the user).
+- The header's person icon (there are no accounts) is replaced by the
+  administrator/limited-mode control and a workspace menu.
+
 - **Scan center** (M8): Quick, File system, Deep and Network scans plus custom
   check selections that can be saved as profiles. Checks run one at a time from a
   queue with cancel, and every result is stored (schema version 4). Nothing runs

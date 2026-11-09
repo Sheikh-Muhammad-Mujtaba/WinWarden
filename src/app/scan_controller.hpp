@@ -10,6 +10,7 @@
 #include "app/indicator_store.hpp"
 #include "app/response_controller.hpp"
 #include "app/job_runner.hpp"
+#include "app/elevation.hpp"
 
 #include <QAbstractListModel>
 #include <QDateTime>
@@ -226,6 +227,7 @@ class ScanController final : public QObject {
     Q_PROPERTY(QObject* investigation READ investigation CONSTANT)
     Q_PROPERTY(QObject* response READ response CONSTANT)
     Q_PROPERTY(QObject* jobs READ jobs CONSTANT)
+    Q_PROPERTY(QObject* elevation READ elevation CONSTANT)
     Q_PROPERTY(bool darkTheme READ darkTheme WRITE setDarkTheme NOTIFY themeChanged)
 
 public:
@@ -258,6 +260,8 @@ public:
     [[nodiscard]] QObject* investigation() { return &investigation_; }
     [[nodiscard]] QObject* response() { return &response_; }
     [[nodiscard]] QObject* jobs() { return &jobs_; }
+    [[nodiscard]] QObject* elevation() { return &elevation_; }
+    ElevationState& elevationState() { return elevation_; }
     bool darkTheme() const { return dark_theme_; }
     void setDarkTheme(bool value);
 
@@ -312,6 +316,7 @@ private:
     ResponseController response_;
     UiState ui_;
     JobRunner jobs_;
+    ElevationState elevation_;
     QPointer<QThread> scan_thread_;
     QPointer<FileScanWorker> worker_;
 };

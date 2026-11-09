@@ -37,6 +37,25 @@ PageFrame {
         UiText { text: qsTr("No automatic uploads, active port scanning or request capture. Indicator matches are evidence for review, not proof of execution."); color: Theme.textMuted; Layout.fillWidth: true }
     }
     Panel {
+        id: adminPanel; objectName: "administratorSettings"
+        Layout.fillWidth: true
+        readonly property var elevation: page.app.scanner.elevation
+        UiText { text: qsTr("Administrator rights"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }
+        UiText {
+            Layout.fillWidth: true; color: Theme.textSecondary
+            text: adminPanel.elevation.elevated ? qsTr("Running as administrator (%1). Whole-drive scans, Windows log folders and repair tools are available.").arg(adminPanel.elevation.account)
+                : qsTr("Limited mode (%1). Some folders and the Windows repair tools need administrator rights.").arg(adminPanel.elevation.account)
+        }
+        ToggleSwitch { text: qsTr("Ask for administrator rights when the app opens"); checked: adminPanel.elevation.promptAtLaunch; onToggled: adminPanel.elevation.promptAtLaunch = checked; Layout.fillWidth: true }
+        AppButton { visible: !adminPanel.elevation.elevated; text: qsTr("Restart as administrator"); iconName: "lock"; onClicked: adminPanel.elevation.restartElevated() }
+        InlineBanner { visible: adminPanel.elevation.status !== ""; Layout.fillWidth: true; kind: "warning"; text: adminPanel.elevation.status }
+        InlineBanner {
+            visible: adminPanel.elevation.elevated && !adminPanel.elevation.protectedFolder; Layout.fillWidth: true; kind: "warning"
+            text: qsTr("This copy runs as administrator from a folder your account can change. Install it with the setup program (Program Files) so other programs cannot alter it.")
+        }
+        UiText { text: qsTr("Administrator rights never skip confirmations or protected-location checks, and scans stay read-only."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true }
+    }
+    Panel {
         objectName: "trustedFiles"
         Layout.fillWidth: true
         UiText { text: qsTr("Trusted files"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }

@@ -8,6 +8,7 @@
 #include "platform/file_signature.hpp"
 #include "app/investigation_controller.hpp"
 #include "app/job_runner.hpp"
+#include "app/elevation.hpp"
 #include <QEventLoop>
 #include <QTimer>
 #include "app/report_store.hpp"
@@ -93,7 +94,18 @@ int main(int argc, char** argv) {
       for (const auto& statement : QString::fromUtf8(schema.readAll()).split("-- statement-break", Qt::SkipEmptyParts)) db.exec(statement);
       db.exec("PRAGMA user_version=1");
       db.exec("INSERT INTO file_contents VALUES('" + hash("legacy bytes") + "',12,'2026-01-01','2026-01-01')"); }
-    check(zeroday::initialize_database(v1Path).ready, "Version 1 upgrades to 4");
+    const auto upgraded = zeroday::initialize_database(v1Path);
+    check(upgraded.ready, "Version 1 upgrades to 4");
+    check(!upgraded.backup.isEmpty() && QFileInfo::exists(upgraded.backup), "Database backed up before migration");
+    { Db backup(upgraded.backup); check(backup.scalar("PRAGMA user_version").toInt() == 1, "Backup keeps the old schema version"); }
+    check(zeroday::initialize_database(v1Path).backup.isEmpty(), "No backup when no migration runs");
+    {
+        const auto programFiles = QDir::fromNativeSeparators(qEnvironmentVariable("ProgramFiles"));
+        check(programFiles.isEmpty() || zeroday::runsFromProtectedFolder(programFiles + "/ZeroDay Scanner"), "Program Files install is protected");
+        check(programFiles.isEmpty() || !zeroday::runsFromProtectedFolder(programFiles + " Evil/ZeroDay Scanner"), "Lookalike folder is not protected");
+        check(!zeroday::runsFromProtectedFolder(root), "Temporary folder is not protected");
+        check(!zeroday::currentAccount().isEmpty(), "Current Windows account is known");
+    }
     { Db db(v1Path); check(db.scalar("SELECT count(*) FROM file_contents").toInt() == 1, "Migration preserves content history"); db.exec("PRAGMA user_version=999"); }
     check(!zeroday::initialize_database(v1Path).ready, "Future schema refused without downgrade");
     const auto files = root + "/files";
