@@ -3,7 +3,9 @@ param(
     [ValidateSet('core-debug', 'desktop-release')]
     [string]$Preset = 'core-debug',
     [string]$QtRoot,
-    [switch]$SkipDeploy
+    [switch]$SkipDeploy,
+    # Optional CTest -R regex, e.g. 'core|backend|responsive_qml_layout$' for a quick run.
+    [string]$TestFilter
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
@@ -41,7 +43,9 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'CMake configuration failed.' }
     & $cmake --build --preset $Preset
     if ($LASTEXITCODE -ne 0) { throw 'Compilation failed.' }
-    & $ctest --preset $Preset
+    $ctestArgs = @('--preset', $Preset)
+    if ($TestFilter) { $ctestArgs += @('-R', $TestFilter) }
+    & $ctest @ctestArgs
     if ($LASTEXITCODE -ne 0) { throw 'Project tests failed; see CTest output.' }
     if ($Preset -eq 'desktop-release' -and -not $SkipDeploy) {
         $deployTool = Join-Path $QtRoot 'bin\windeployqt.exe'
