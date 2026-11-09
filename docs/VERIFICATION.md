@@ -15,7 +15,7 @@ Branch `feat/m7-false-positive-trust`. Commands and results on this machine:
   startup/temp/macro rules and system-location detection.
 - `python tests/test_schema.py`: 16 tests passed (schema version 3, one active
   trust per hash, note/hash/time constraints, trust leaves verdicts unchanged).
-- `./scripts/build.ps1 -Preset desktop-release -QtRoot C:\Qt.8.3\msvc2022_64`:
+- `./scripts/build.ps1 -Preset desktop-release -QtRoot C:\Qt\6.8.3\msvc2022_64`:
   built without warnings; CTest 6/6 passed. `backend_synthetic_fixtures` covers
   trust across two paths with the same bytes, refusal to trust a published
   indicator match, rescan showing Trusted, revoke with retained history,
