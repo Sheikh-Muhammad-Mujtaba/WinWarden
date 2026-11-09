@@ -37,8 +37,8 @@ See [PLAN.md](PLAN.md), [docs/UPSTREAM_PARITY.md](docs/UPSTREAM_PARITY.md),
   (largest files/folders, by type and size), uninstalled-app leftovers cleanup,
   administrator mode, a fast parallel scan engine with automatic resource
   tuning, a regrouped dashboard, a final UI polish pass,
-  HTML reports with system details,
-  and installer upgrade detection (PLAN.md §8–23, roadmap M7–M23).
+  HTML reports with system details, a "Mark as safe" option for trusted files,
+  and installer upgrade detection (PLAN.md §8–24, roadmap M7–M24).
 
 ## Build the portable core now (Windows)
 

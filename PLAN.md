@@ -840,7 +840,7 @@ below come from the 2026-11-09 screenshot of the Overview page at 1920×1080.
 - **Paths:** show Windows paths with backslashes (`C:\`, not `C:/`).
 - **Scan setup:** the drive dropdown, Refresh, "Scan entire drive", "Choose
   folder", the clear (×) button and "Start inventory" become one target picker
-  plus one Start button (replaced by the Scan center from M7).
+  plus one Start button (replaced by the Scan center from M8).
 - **Progress:** an indeterminate bar that is clearly animated and labelled
   ("Counting files…"), live counts alongside, and percentages only once the
   total is known.
@@ -952,6 +952,70 @@ files in place. To make upgrades reliable and visible:
   installer together.
 - Never commit build outputs, `dist/`, local databases, reports, logs or secrets.
 
+### 24. False-positive fix and "Mark as safe" (planned 2026-11-09, do first)
+
+**Observed false positive (2026-11-09 screenshot):**
+`C:\Windows\WinSxS\wow64_microsoft-windows-data-pdf_…\Windows.Data.Pdf.dll` was
+flagged as `double-extension-executable-or-script` (medium). The rule in
+`findingRuleFor` (`src/app/scan_controller.cpp`) only checks whether the name
+contains `.pdf.`, `.doc.`, `.xls.`, `.jpg.` or `.png.` and ends in an executable
+or script type. Windows uses dotted namespace names (`Windows.Data.Pdf.dll`), so
+many genuine Windows files match. The user checked these hashes on VirusTotal
+and they are known Windows files.
+
+**Rule fix:**
+
+- Apply the double-extension rule only to types a user would double-click
+  (`.exe`, `.scr`, `.com`, `.pif`, `.bat`, `.cmd`, `.js`, `.jse`, `.vbs`, `.vbe`,
+  `.wsf`, `.hta`, `.ps1`, `.lnk`), not to `.dll` or `.sys`.
+- Treat stronger lure signs separately and report them: spaces or padding before
+  the real extension (`invoice.pdf      .exe`) and Unicode direction-override
+  characters (U+202E) in the name.
+- Check Windows signatures properly: most Windows component-store files are
+  **catalog-signed**, which plain `WinVerifyTrust` on the file does not see. Add
+  a catalog lookup (`CryptCATAdminAcquireContext2`,
+  `CryptCATAdminCalcHashFromFileHandle2`, `CryptCATAdminEnumCatalogFromHash`,
+  then `WinVerifyTrust` with `WTD_CHOICE_CATALOG`). Record the signer as evidence.
+- For a file in a Windows system location (`WinSxS`, `System32`, `SysWOW64`,
+  `servicing`) that is validly signed by Microsoft, name-based heuristic rules
+  produce at most an informational note, not "needs review". A signature is
+  recorded as evidence, not as proof the file is safe, and published indicator
+  matches are never downgraded.
+- Tests: synthetic names `Windows.Data.Pdf.dll` (no finding), `invoice.pdf.exe`
+  (finding), padded and U+202E names (finding with the stronger reason), and a
+  catalog-lookup unit test against a known signed system file read-only.
+
+**"Mark as safe" (user trust by exact content):**
+
+- New finding button **Mark as safe**, next to Ignore. It trusts the file's
+  exact SHA-256: future scans still record the observation and the rule that
+  fired, but show it under **Trusted by you** and do not count it in "needs
+  review", on any path where the same bytes appear. If the file changes, its hash
+  changes and trust no longer applies.
+- The dialog shows the hash, the path, an optional note ("0/72 on VirusTotal,
+  checked 2026-11-09") and the scope: this file's content for all heuristic
+  rules (default) or only for this rule (the existing ignore).
+- **Bulk trust:** "Mark selected as safe" for several findings at once, through
+  a confirmation popup listing each path and hash.
+- **Never hides a published indicator:** if a trusted hash later matches a
+  spyware/IOC indicator, the finding shows as needs review with a "you marked
+  this safe on DATE, but it now matches indicator X" warning.
+- **Manage:** Settings → Trusted files lists hash, an example path, date and
+  note, with Revoke (reversible) and export/import as JSON.
+- Stored as a user disposition (`trusted_content`), separate from verdicts;
+  evidence and history are never changed. Reports show "Trusted by you on DATE:
+  note".
+- **Optional "Look up on VirusTotal":** opens
+  `virustotal.com/gui/file/<sha256>` in the user's browser on click. The app
+  itself never contacts VirusTotal; the button says the hash will be sent to
+  VirusTotal by the browser.
+- Schema: migration adds a `content` scope (SHA-256 only, optional note) to
+  `ignore_rules`, or a new `trusted_content` table, with migration tests from
+  schema 2.
+- Tests: trust applies across paths with the same hash, not to changed content;
+  revoke restores needs review; IOC match overrides trust; bulk trust lists every
+  item; export/import round-trip.
+
 ### Robustness requirements (all new features)
 
 - All scans run on bounded worker threads with cancellation, pause, backpressure
@@ -967,7 +1031,7 @@ files in place. To make upgrades reliable and visible:
 - Fault-injection tests at each journal boundary, as already done for
   quarantine, plus large synthetic trees for performance regression checks.
 
-### Architecture for features 8 to 23
+### Architecture for features 8 to 24
 
 - `src/core/duplicates.*`: size/hash grouping, wasted-byte arithmetic, Smart
   select strategies and the keep-one invariant (no Qt, fully unit-tested).
@@ -1095,26 +1159,34 @@ M2, M5 and M6 above remain open and are not replaced by this list.
 
 | # | Milestone | Depends on | Changes files? |
 |---|---|---|---|
-| M7 | Navigation regroup, Dashboard, Scan center, job runner, profiles | — | No |
-| M8 | Administrator mode (§17), per-machine installer with upgrade detection (§23) | M7 | No |
-| M9 | Fast parallel scan engine (§18) and adaptive resource governor (§20) | M7, M8 | No |
-| M10 | Notification center, tray icon, background mode, toasts | M7 | No |
-| M11 | HTML reports with system details and full paths (§22) | M7 | No |
-| M12 | Storage usage analyzer: largest files/folders, by type, by size (§19) | M9 | No |
-| M13 | Duplicate finder (scan + review + Smart select preview) | M9 | No |
-| M14 | Storage & cache scan, AI history, old logs | M9 | No |
-| M15 | `node_modules` and dependency-folder finder | M9 | No |
-| M16 | Uninstalled-app leftovers (read-only) | M8, M9 | No |
-| M17 | Malicious / obfuscated package scanner | M9 | No |
-| M18 | Batch removal popup, Recycle Bin/permanent delete, registry backup/restore, journal | M12–M17 | Yes |
-| M19 | Schedules (in-app first, then optional Task Scheduler) | M7, M10 | No |
-| M20 | Watched folders (optional) | M10, M19 | No |
-| M21 | System health checks (read-only) with live logs | M8, M10 | No |
-| M22 | System repair actions and guided wizard | M21 | Yes (Windows tools) |
-| M23 | UI polish: title bar, command palette, spacing, components, list lag (§21) | all | No |
+| M7 | False-positive fix (signature-aware rules) and Mark as safe (§24) | — | No |
+| M8 | Navigation regroup, Dashboard, Scan center, job runner, profiles | — | No |
+| M9 | Administrator mode (§17), per-machine installer with upgrade detection (§23) | M8 | No |
+| M10 | Fast parallel scan engine (§18) and adaptive resource governor (§20) | M8, M9 | No |
+| M11 | Notification center, tray icon, background mode, toasts | M8 | No |
+| M12 | HTML reports with system details and full paths (§22) | M8 | No |
+| M13 | Storage usage analyzer: largest files/folders, by type, by size (§19) | M10 | No |
+| M14 | Duplicate finder (scan + review + Smart select preview) | M10 | No |
+| M15 | Storage & cache scan, AI history, old logs | M10 | No |
+| M16 | `node_modules` and dependency-folder finder | M10 | No |
+| M17 | Uninstalled-app leftovers (read-only) | M9, M10 | No |
+| M18 | Malicious / obfuscated package scanner | M10 | No |
+| M19 | Batch removal popup, Recycle Bin/permanent delete, registry backup/restore, journal | M13–M18 | Yes |
+| M20 | Schedules (in-app first, then optional Task Scheduler) | M8, M11 | No |
+| M21 | Watched folders (optional) | M11, M20 | No |
+| M22 | System health checks (read-only) with live logs | M9, M11 | No |
+| M23 | System repair actions and guided wizard | M22 | Yes (Windows tools) |
+| M24 | UI polish: title bar, command palette, spacing, components, list lag (§21) | all | No |
 | M6 | Packaging rerun with new features, installer, signing | all | — |
 
-### M7 — Navigation, Dashboard, Scan center, job runner
+### M7 — False-positive fix and Mark as safe
+
+§24: narrower double-extension rule, catalog signature check, Microsoft-signed
+system files downgraded to informational for name-only heuristics, Mark as
+safe by SHA-256 with bulk trust, Trusted files management, IOC override
+warning, optional VirusTotal link, schema migration and tests.
+
+### M8 — Navigation, Dashboard, Scan center, job runner
 
 Grouped sidebar, Dashboard tiles with empty states, Scan center cards, built-in
 and custom profiles, job runner with queue/pause/cancel/persisted state, running
@@ -1122,7 +1194,7 @@ jobs panel. Existing collectors move behind the job runner unchanged.
 Acceptance: launch runs no scan; each scan type starts only from its button;
 profiles validate; layout tests for every new page at all sizes and scales.
 
-### M8 — Administrator mode
+### M9 — Administrator mode
 
 UAC relaunch at launch, limited mode when declined, "Restart as administrator",
 DLL-loading hardening, per-machine Program Files installer with §23 upgrade
@@ -1131,7 +1203,7 @@ shutdown, stale-file removal, database backup before migration), admin-only feat
 gated by a single capability flag. Acceptance: both modes start; limited mode
 disables and labels admin features; no silent elevation.
 
-### M9 — Fast scan engine
+### M10 — Fast scan engine
 
 Pipeline, MFT/USN and directory-API enumeration, SSD/HDD-aware readers, CNG
 hashing, hash cache, writer thread, batched UI updates, and the §20 governor
@@ -1140,80 +1212,80 @@ EcoQoS background work, UI heartbeat watchdog, Settings → Performance). Accept
 and hashes as the current scanner on synthetic trees, cancellation within a
 bounded time, bounded memory, recorded benchmarks.
 
-### M10 — Notifications and background mode
+### M11 — Notifications and background mode
 
 `notifications` table, bell and notification center, tray icon and menu,
 close-to-tray and start-with-Windows settings (off by default), coalesced toasts
 without paths, per-type settings and quiet hours.
 
-### M11 — HTML reports
+### M12 — HTML reports
 
 §22: self-contained HTML report with header, system details (with redact
 option), summary, findings with complete paths, coverage, per-scan-type details
 and actions; escaping, CSP and snapshot tests. New scan types add their sections
 as they are built.
 
-### M12 — Storage usage analyzer (read-only)
+### M13 — Storage usage analyzer (read-only)
 
-§19 views on the M9 engine: largest files and folders, by type, by size range,
+§19 views on the M10 engine: largest files and folders, by type, by size range,
 logical vs on-disk size, paged virtualized lists. Remove buttons disabled until
 the batch removal milestone.
 
-### M13 — Duplicate finder (read-only)
+### M14 — Duplicate finder (read-only)
 
-§8 pipeline on the M9 engine, default exclusions, hard-link handling, review
+§8 pipeline on the M10 engine, default exclusions, hard-link handling, review
 page, Smart select preview with the keep-one invariant. Remove buttons disabled.
 
-### M14 — Storage & cache scan, AI history, old logs (read-only)
+### M15 — Storage & cache scan, AI history, old logs (read-only)
 
 §9 rule catalog with verified paths, size-only scan, running-process skip, AI
 history list with filters, old logs tab (Windows, apps, this app).
 Remove buttons disabled.
 
-### M15 — `node_modules` finder (read-only)
+### M16 — `node_modules` finder (read-only)
 
 §11 top-level discovery, lockfile checks, link-safe sizing. Remove buttons disabled.
 
-### M16 — Uninstalled-app leftovers (read-only)
+### M17 — Uninstalled-app leftovers (read-only)
 
 §16 installed-app inventory, candidate detection with confidence and reasons,
 protected list. Remove buttons disabled.
 
-### M17 — Package scanner
+### M18 — Package scanner
 
 §10 signals, offline IOC list, YARA-X rule pack, Packages page, inert fixtures.
 Per-file quarantine uses the existing response service.
 
-### M18 — Batch removal
+### M19 — Batch removal
 
 Shared confirmation popup with the permanent-delete checkbox, Recycle Bin and
 permanent delete services, link-safe directory removal, registry export-before-
 delete with restore, cleanup journal and recovery. Enable the buttons from
-M12–M17 only after their action tests pass.
+M13–M18 only after their action tests pass.
 
-### M19 — Schedules
+### M20 — Schedules
 
 Schedules page, in-app scheduler, idle/AC/full-screen/missed-run rules, then the
 optional Task Scheduler task. Schedules start only read-only profiles.
 
-### M20 — Watched folders (optional)
+### M21 — Watched folders (optional)
 
 User-chosen folders, bounded change queue, scan of new files, notifications.
 Labelled as watched folders, not real-time protection.
 
-### M21 — System health checks
+### M22 — System health checks
 
 Allow-listed runner, CheckHealth, ScanHealth, `sfc /verifyonly`, read-only
 `chkdsk`, live streamed log and parsed progress, `maintenance_runs`.
 Acceptance: the runner rejects anything off the allow-list.
 
-### M22 — System repairs
+### M23 — System repairs
 
 RestoreHealth (with Windows Update disclosure and optional local source),
 `sfc /scannow`, `chkdsk /f` and `/r` with restart scheduling and cancel
 instructions, guided wizard. Manual acceptance on a disposable VM.
 
-### M23 — UI polish
+### M24 — UI polish
 
 §21: themed Linux-style title bar with native snap/resize behaviour, search-box
 trigger and fuzzy command palette (Ctrl+K), spacing/density/typography audit,
@@ -1241,12 +1313,15 @@ fix may be pulled forward because it is small and isolated.
 9. Added: old Windows/app/ZeroDay logs in cleanup (§9) and a separate Storage
    usage tab for largest files/folders, file types and size ranges (§19).
 10. Frontend stays on Qt Quick (owner decision); Electron/Tauri are not planned.
-    UI fixes are collected in §21 and done last (M23).
+    UI fixes are collected in §21 and done last (M24).
 11. Added: adaptive resource governor (§20). GPU is used for drawing the UI;
     scanning stays on the CPU unless a benchmark proves a GPU win.
 12. Added: HTML reports with system details and full paths (§22), installer
     upgrade detection (§23), and a Git workflow: one branch per milestone,
     Conventional Commits, PR with green CI before merging.
+13. Added: false-positive fix and Mark as safe (§24) as the first milestone (M7).
+    Trust is a user disposition by exact SHA-256 that never hides a published
+    indicator match; the app never contacts VirusTotal itself.
 
 ## Dependencies and storage policy
 

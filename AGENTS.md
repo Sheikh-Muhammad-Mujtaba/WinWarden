@@ -36,6 +36,10 @@ compiler warnings. Do not implement cryptographic primitives from scratch.
   "seen before" unless separately supported by a still-applicable verdict.
 - Finding IDs/evidence digests are distinct from a file's SHA-256.
 - Ignore is a scoped, reversible user disposition, not a benign verdict.
+- "Mark as safe" trusts exact SHA-256 content as a reversible user disposition;
+  it keeps evidence and history, never sets a benign verdict, and never hides a
+  published indicator match. The app never queries online reputation services;
+  an optional link may open one in the user's browser with a disclosure.
 - An open port, foreign IP, unsigned file, extension, or connection alone is
   not a malicious finding. Show rule and evidence for every classification.
 - Do not decrypt passwords/cookie values or retain request bodies/auth headers.
