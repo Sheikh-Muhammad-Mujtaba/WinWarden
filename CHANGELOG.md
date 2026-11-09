@@ -9,6 +9,18 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ### Added
 
+- **Storage & caches** (M15): a new Clean up page measures Windows temp, the
+  Recycle Bin, browser caches, VS Code/Cursor/Windsurf, Claude and Codex caches
+  and package-manager caches from a versioned rule catalog
+  (`assets/cleanup/rules.json`, validated at load). Caches of an app that is
+  running are skipped and say so. An AI history tab lists Claude Code and Codex
+  session files by name, folder, size and date (never their contents) with
+  app, age, size and text filters; an Old logs tab lists Windows, app and
+  ZeroDay Scanner logs with an age filter (30 days by default), and this app's
+  current log can never be selected. Large items such as Ollama models and
+  WinSxS show guidance only. Caches are selected by default, history and logs
+  never; nothing is removed yet: removal arrives with batch removal.
+
 - **Duplicates** (M14): find files with identical contents in a folder, a drive
   or all fixed drives. Secrets, dependency folders, whole code projects and
   system/app folders are skipped by default (each can be turned off), as are

@@ -9,7 +9,7 @@ include(CTest)
 
 add_library(zeroday_core STATIC src/core/domain.cpp src/core/file_rules.cpp src/core/scan_profiles.cpp
     src/core/resource_policy.cpp src/core/notification_policy.cpp src/core/html_report.cpp
-    src/core/storage_usage.cpp src/core/duplicates.cpp)
+    src/core/storage_usage.cpp src/core/duplicates.cpp src/core/cleanup_policy.cpp)
 target_include_directories(zeroday_core PUBLIC src)
 if(MSVC)
     target_compile_options(zeroday_core PRIVATE /W4 /permissive- /utf-8)
@@ -28,6 +28,12 @@ if(BUILD_TESTING)
         target_compile_options(zeroday_report_tests PRIVATE /W4 /permissive- /utf-8)
     endif()
     add_test(NAME html_report_rendering COMMAND zeroday_report_tests)
+    add_executable(zeroday_cleanup_tests tests/core_cleanup_tests.cpp)
+    target_link_libraries(zeroday_cleanup_tests PRIVATE zeroday_core)
+    if(MSVC)
+        target_compile_options(zeroday_cleanup_tests PRIVATE /W4 /permissive- /utf-8)
+    endif()
+    add_test(NAME core_cleanup_catalog COMMAND zeroday_cleanup_tests)
 endif()
 
 if(ZERODAY_BUILD_GUI)
@@ -58,6 +64,10 @@ if(ZERODAY_BUILD_GUI)
         src/app/duplicate_scan.hpp
         src/app/duplicate_controller.cpp
         src/app/duplicate_controller.hpp
+        src/app/cleanup_scan.cpp
+        src/app/cleanup_scan.hpp
+        src/app/cleanup_controller.cpp
+        src/app/cleanup_controller.hpp
         src/app/indicator_store.cpp
         src/app/geo_store.cpp
         src/platform/local_paths.cpp
@@ -66,6 +76,7 @@ if(ZERODAY_BUILD_GUI)
         src/platform/system_profile.cpp
         src/platform/storage_walk.cpp
         src/platform/dir_listing.cpp
+        src/platform/cleanup_probe.cpp
         src/platform/content_hash.cpp
         src/platform/explorer.cpp
         src/platform/patterns.cpp
@@ -123,6 +134,8 @@ if(ZERODAY_BUILD_GUI)
     )
     qt_add_resources(zeroday_backend indicator_resources PREFIX "/indicators"
         BASE assets/indicators FILES assets/indicators/adfection_iocs.txt)
+    qt_add_resources(zeroday_backend cleanup_resources PREFIX "/cleanup"
+        BASE assets/cleanup FILES assets/cleanup/rules.json)
     qt_add_resources(zeroday_backend map_resources PREFIX "/map"
         BASE assets/map FILES assets/map/land.geojson)
     qt_add_resources(zeroday_backend pattern_resources PREFIX "/patterns" BASE third_party/candiru

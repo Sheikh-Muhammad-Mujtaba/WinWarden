@@ -1359,6 +1359,38 @@ this PC and the page by hand.
 history list with filters, old logs tab (Windows, apps, this app).
 Remove buttons disabled.
 
+**Status 2026-11-10: implemented on `feat/m15-cleanup-scan` (read-only).** A
+*Storage & caches* page (Clean up group, after Duplicates) runs every rule of
+`assets/cleanup/rules.json` (embedded as `:/cleanup/rules.json`, schema
+`zeroday.cleanup-rules` version 1, 45 rules) on a low-priority worker thread.
+The catalog is parsed strictly (unknown fields and wrong types are errors) and
+validated in `core/cleanup_policy` (ids, groups per view, `%VAR%` templates with
+no traversal, caches/history kept inside the user profile, globs, ages, `.exe`
+owner names, guidance for `report_only`); an invalid catalog disables the scan.
+Each rule records whether its folders were seen on the development PC
+(`verified`) and a provenance note; unverified layouts are labelled in the UI.
+Folders are listed with the shared metadata-only `dir_listing`; links and
+junctions are counted but never followed, cloud placeholders are not opened,
+settings/credential/key files are never counted, and files newer than a rule's
+minimum age are reported separately. Caches rules whose owning executable is in
+the process snapshot are skipped with the process named; history and log items
+of a running app are listed but not selectable. The Recycle Bin size comes from
+`SHQueryRecycleBinW`. Views: caches (per-rule totals, item counts, oldest and
+newest times; cache and regenerable rules selected by default), AI history
+(Claude Code transcripts and file checkpoints, Codex sessions; filters for app,
+age, size and name/folder text; nothing pre-selected) and Old logs (Windows,
+app and ZeroDay Scanner groups; age filter defaulting to 30 days; this app's
+current log is never selectable; event logs report-only). Selections live in
+C++ models; the remove button is disabled until M19. Differences: the generic
+`*.log`/`*.etl`/`*.dmp` search under AppData/ProgramData, superseded extension
+versions, message counts and first activity of sessions, user-added custom
+folders and the log retention setting are not built; files in use are only
+detected at removal time (M19); results are kept in memory, not in SQLite;
+this app writes no log file yet, so the protected current log is the path a
+future logger will use (`<data folder>\logs\zeroday.log`). Not verified: a scan
+of this PC's real profile, Windows log folders in administrator mode, MSIX
+(Store) Claude cache folder names, and the page by hand.
+
 ### M16 — `node_modules` finder (read-only)
 
 §11 top-level discovery, lockfile checks, link-safe sizing. Remove buttons disabled.

@@ -17,6 +17,7 @@
 #include <QQuickWindow>
 #include <QTimer>
 #include <iostream>
+#include <array>
 #include <functional>
 
 namespace {
@@ -153,7 +154,7 @@ int main(int argc, char** argv) {
         }
     }
     const auto pageOf = [&pageFiles](const char* file) { return static_cast<int>(pageFiles.indexOf(QString::fromLatin1(file))); };
-    for (const auto* file : {"OverviewPage", "ScanCenterPage", "FindingsPage", "FilesPage", "StoragePage", "DuplicatesPage", "SettingsPage"})
+    for (const auto* file : {"OverviewPage", "ScanCenterPage", "FindingsPage", "FilesPage", "StoragePage", "DuplicatesPage", "CleanupPage", "SettingsPage"})
         check(pageOf(file) >= 0, QStringLiteral("Navigation lists %1").arg(QString::fromLatin1(file)));
     const QDir captures(QDir::current().filePath(QStringLiteral("redesign-%1pct").arg(qRound(window->devicePixelRatio()*100))));
     QDir().mkpath(captures.path());
@@ -214,6 +215,40 @@ int main(int argc, char** argv) {
             auto* duplicateController = qobject_cast<zeroday::DuplicateController*>(scanner.duplicates());
             duplicateController->adoptResult(dupes);
             duplicateController->smartSelect(0);
+            // Storage & caches: a prepared result; no profile folder is read in UI tests.
+            zeroday::CleanupScanResult cleanupResult;
+            cleanupResult.nowSecs = 1800000000;
+            const auto cleanupRule = [](const char* id, zeroday::cleanup::View view, zeroday::cleanup::Tier tier, const char* group) {
+                zeroday::cleanup::Rule rule;
+                rule.id = id; rule.app = std::string("Synthetic ") + id + " " + std::string(40, 'n'); rule.view = view; rule.tier = tier;
+                rule.group = group; rule.paths = {"%LOCALAPPDATA%\\Synthetic"}; rule.processes = {"Synthetic.exe"};
+                rule.provenance = "Synthetic layout fixture " + std::string(120, 'p'); rule.guidance = tier == zeroday::cleanup::Tier::report_only ? "Synthetic guidance text" : "";
+                return rule;
+            };
+            const std::array<zeroday::CleanupRuleState, 5> cleanupStates{zeroday::CleanupRuleState::measured, zeroday::CleanupRuleState::skipped_running,
+                zeroday::CleanupRuleState::partial, zeroday::CleanupRuleState::not_found, zeroday::CleanupRuleState::guidance_only};
+            for (int n = 0; n < 5; ++n) {
+                zeroday::CleanupRuleResult row;
+                row.rule = cleanupRule(("fixture.cache" + std::to_string(n)).c_str(), zeroday::cleanup::View::caches,
+                                       n == 4 ? zeroday::cleanup::Tier::report_only : n == 2 ? zeroday::cleanup::Tier::regenerable : zeroday::cleanup::Tier::cache, "developer");
+                row.state = cleanupStates[static_cast<std::size_t>(n)];
+                row.reason = n == 1 ? "Skipped while Synthetic.exe is running." : n == 2 ? "1 folders could not be read: C:\\Synthetic\\" + QString(80, 'u') : QString();
+                row.roots = {"C:/Synthetic/" + QString(90, QChar('r')) + "/Cache"};
+                row.files = n == 3 ? 0 : 1200; row.bytes = n == 3 ? 0 : 734003200ULL; row.onDisk = row.bytes;
+                row.oldestMs = 1600000000000LL; row.newestMs = 1790000000000LL; row.recentFiles = 3; row.linksSkipped = 1;
+                cleanupResult.rules.append(row);
+            }
+            for (int n = 0; n < 6; ++n) {
+                zeroday::CleanupItem item;
+                item.ruleId = "fixture.history"; item.app = "Synthetic AI tool"; item.group = "ai"; item.tier = zeroday::cleanup::Tier::history;
+                item.path = "C:\\Synthetic\\" + QString(80, QChar('h')) + QString("\\session-%1.jsonl").arg(n);
+                item.folder = QString(60, QChar('f')); item.size = 1048576ULL * (n + 1); item.modifiedMs = 1700000000000LL; item.appRunning = n == 0;
+                cleanupResult.history.append(item);
+                item.ruleId = "fixture.logs"; item.group = n < 3 ? "windows" : "zeroday"; item.tier = n == 1 ? zeroday::cleanup::Tier::report_only : zeroday::cleanup::Tier::cache;
+                item.path = "C:\\Synthetic\\" + QString(80, QChar('l')) + QString("\\app-%1.log").arg(n); item.appRunning = false; item.currentLog = n == 5;
+                cleanupResult.logs.append(item);
+            }
+            qobject_cast<zeroday::CleanupController*>(scanner.cleanup())->adoptResult(cleanupResult);
         }
         for (bool dark : {false,true}) {
             window->setProperty("darkMode", dark);
@@ -263,6 +298,19 @@ int main(int argc, char** argv) {
                             }
                             results->setProperty("view", 0); settle();
                         } else check(false, "Storage results exist in visual tree");
+                    }
+                    if (populated && page == pageOf("CleanupPage")) {
+                        if (auto* results = visualItem(window->contentItem(), "cleanupResults")) {
+                            auto* rules = visualItem(window->contentItem(), "cleanupRules");
+                            check(rules && rules->property("count").toInt() == 5, scenario + " cleanup rules listed");
+                            for (int view = 1; view <= 2; ++view) {
+                                results->setProperty("view", view); settle();
+                                inspect(window->contentItem(), window, scenario + QStringLiteral(" cleanup view %1").arg(view));
+                            }
+                            auto* logs = visualItem(window->contentItem(), "cleanupLogs");
+                            check(logs && logs->property("count").toInt() == 6, scenario + " old logs listed");
+                            results->setProperty("view", 0); settle();
+                        } else check(false, "Cleanup results exist in visual tree");
                     }
                     if (!populated && page == pageOf("ScanCenterPage")) {
                         auto* start = visualItem(window->contentItem(), "startInventory");

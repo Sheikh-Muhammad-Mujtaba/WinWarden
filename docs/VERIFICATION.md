@@ -6,6 +6,52 @@ Verification results are recorded after execution below. An unexecuted check is
 not a pass. Qt 6.8.3 MSVC x64 is now installed locally and the desktop target
 has been built, linted, deployed, and startup-smoke tested.
 
+## M15 Storage & cache scan, AI history, old logs — 2026-11-10
+
+Branch `feat/m15-cleanup-scan`. Desktop build (no compiler warnings in the new
+or edited files) and CTest 8/8: `core_policy_and_counts`, `html_report_rendering`,
+`core_cleanup_catalog` (94 checks), `backend_synthetic_fixtures` (12,650
+assertions, 0 failures) and the four UI layout runs (100/125/150/200%, 352
+scenarios each, 11 pages). core-debug 3/3; schema 21/21; `--smoke-test` exit 0.
+
+Core (`tests/core_cleanup_tests.cpp`): catalog schema/version/provenance,
+duplicate ids, empty catalog; every bad rule field (id, app, group per view,
+provenance, missing/absolute/unknown-variable/traversal/empty-segment/unclosed
+paths, system folders outside logs and report_only, `%ZERODAY_DATA%` misuse,
+wildcard below a system folder, include/exclude globs, protected include names,
+ages, owner names, report_only without guidance, history tier, Recycle Bin
+rules); template expansion (separators, trailing slash, drive root, missing or
+empty variables, wildcards kept); glob matching; protected names; age
+boundaries; tier defaults; running-owner matching.
+
+Backend: the built-in catalog loads valid (45 rules, no Grok entries); a JSON
+catalog with unknown fields, wrong types, an unknown tier, a fractional age and
+a traversal path is refused entirely, as is malformed JSON. A synthetic
+environment (variables pointed at fixture folders under the test's temp
+folder, a fake process list, a fake Recycle Bin) is scanned through the
+controller: minimum age leaves out a new file, `settings.json` is counted as
+protected, a real NTFS junction inside a cache is counted and not followed,
+the cache of a "running" app is skipped with its process named and cannot be
+selected, wildcard profile folders resolve, absent folders are "not present",
+report_only is guidance only and refuses selection, the Recycle Bin hook size
+is used, cache/regenerable rules are selected by default; history lists only
+`*.jsonl` files with nothing pre-selected and age/text filters work; old logs
+default to 30 days, this app's current log and a running app's log refuse
+selection and "select all shown" skips them; the notification carries no
+paths; every fixture file is unchanged afterwards; a cancelled scan reports
+every rule as not measured; an empty catalog refuses to scan.
+
+UI: the page is rendered with a prepared result (five rule states, history
+and log rows including the current log) at all eight sizes, both themes and
+four scales, with each of its three views inspected.
+
+Benchmarks: none recorded; the synthetic scan finishes well inside the
+backend test (whole backend run 21.6 s).
+
+Not verified: a scan of this PC's real profile (deliberately not run), Windows
+log folders in administrator mode, the Recycle Bin query on this PC, the MSIX
+Claude desktop cache names (rule marked unverified), and the page by hand.
+
 ## M14 Duplicate finder — 2026-11-10
 
 Branch `feat/m14-duplicates`. Desktop build and CTest 7/7 (UI runs cover 10

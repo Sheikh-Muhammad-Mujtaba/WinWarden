@@ -1,0 +1,276 @@
+{
+  "schema": "zeroday.cleanup-rules",
+  "version": 1,
+  "updated": "2026-11-10",
+  "provenance": "Written for ZeroDay Scanner M15 (PLAN.md §9). Rules marked \"verified\": true had every listed folder present on the Windows 10 development PC on 2026-11-10 (folder names checked only; no contents read). Rules marked \"verified\": false use the vendor's documented or standard Electron/Chromium layout that was not present on that PC, and say so in their note. Process names come from each app's installed executable name. Nothing here is removed by the scan; removal is the batch removal milestone (M19).",
+  "rules": [
+    {
+      "id": "windows.temp", "app": "Windows temporary files", "view": "caches", "group": "system", "tier": "cache",
+      "paths": ["%TEMP%"], "min_age_days": 1, "verified": true,
+      "provenance": "User temp folder from the TEMP variable. Files changed in the last day are left out because running programs may still use them.",
+      "guidance": "Installers and running apps write here; recent files are not counted."
+    },
+    {
+      "id": "windows.recycle-bin", "app": "Recycle Bin", "view": "caches", "group": "system", "tier": "cache",
+      "source": "recycle_bin", "verified": true,
+      "provenance": "Size and item count from SHQueryRecycleBinW for all drives (shell metadata query; nothing is opened).",
+      "guidance": "Emptying will use the Windows shell after a confirmation, in the batch removal update."
+    },
+    {
+      "id": "windows.d3d-shader-cache", "app": "DirectX shader cache", "view": "caches", "group": "system", "tier": "cache",
+      "paths": ["%LOCALAPPDATA%\\D3DSCache"], "verified": true,
+      "provenance": "Per-user Direct3D shader cache; Windows rebuilds it when games and apps run."
+    },
+    {
+      "id": "chrome.cache", "app": "Google Chrome", "view": "caches", "group": "browser", "tier": "cache",
+      "paths": ["%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Cache", "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Code Cache",
+                "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\GPUCache", "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\GrShaderCache",
+                "%LOCALAPPDATA%\\Google\\Chrome\\User Data\\ShaderCache"],
+      "processes": ["chrome.exe"], "verified": true,
+      "provenance": "Chromium profile caches (each profile folder: Default, Profile 1, ...). Cookies, history and passwords live elsewhere and are not part of this rule."
+    },
+    {
+      "id": "edge.cache", "app": "Microsoft Edge", "view": "caches", "group": "browser", "tier": "cache",
+      "paths": ["%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\Cache", "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\Code Cache",
+                "%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\GPUCache"],
+      "processes": ["msedge.exe"], "verified": false,
+      "provenance": "Standard Chromium layout for Edge; not present on the development PC, so not verified there."
+    },
+    {
+      "id": "brave.cache", "app": "Brave", "view": "caches", "group": "browser", "tier": "cache",
+      "paths": ["%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\*\\Cache", "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\*\\Code Cache",
+                "%LOCALAPPDATA%\\BraveSoftware\\Brave-Browser\\User Data\\*\\GPUCache"],
+      "processes": ["brave.exe"], "verified": false,
+      "provenance": "Standard Chromium layout for Brave; not present on the development PC, so not verified there."
+    },
+    {
+      "id": "firefox.cache", "app": "Mozilla Firefox", "view": "caches", "group": "browser", "tier": "cache",
+      "paths": ["%LOCALAPPDATA%\\Mozilla\\Firefox\\Profiles\\*\\cache2"],
+      "processes": ["firefox.exe"], "verified": false,
+      "provenance": "Firefox keeps its disk cache under the local (not roaming) profile in cache2; not present on the development PC."
+    },
+    {
+      "id": "vscode.cache", "app": "Visual Studio Code", "view": "caches", "group": "developer", "tier": "cache",
+      "paths": ["%APPDATA%\\Code\\Cache", "%APPDATA%\\Code\\CachedData", "%APPDATA%\\Code\\Code Cache", "%APPDATA%\\Code\\GPUCache"],
+      "processes": ["Code.exe"], "verified": true,
+      "provenance": "Electron caches of VS Code. Settings, keybindings, snippets and extension state (User folder) are not part of this rule."
+    },
+    {
+      "id": "vscode.vsix", "app": "Visual Studio Code", "view": "caches", "group": "developer", "tier": "regenerable",
+      "paths": ["%APPDATA%\\Code\\CachedExtensionVSIXs"],
+      "processes": ["Code.exe"], "verified": true,
+      "provenance": "Downloaded extension packages kept after install; VS Code downloads them again when needed.",
+      "guidance": "Re-downloaded on demand, which uses bandwidth."
+    },
+    {
+      "id": "cursor.cache", "app": "Cursor", "view": "caches", "group": "developer", "tier": "cache",
+      "paths": ["%APPDATA%\\Cursor\\Cache", "%APPDATA%\\Cursor\\CachedData", "%APPDATA%\\Cursor\\Code Cache", "%APPDATA%\\Cursor\\GPUCache"],
+      "processes": ["Cursor.exe"], "verified": true,
+      "provenance": "Electron caches of Cursor (a VS Code fork with the same layout). User settings are not part of this rule."
+    },
+    {
+      "id": "cursor.vsix", "app": "Cursor", "view": "caches", "group": "developer", "tier": "regenerable",
+      "paths": ["%APPDATA%\\Cursor\\CachedExtensionVSIXs"],
+      "processes": ["Cursor.exe"], "verified": false,
+      "provenance": "Same layout as VS Code; the folder was not present on the development PC.",
+      "guidance": "Re-downloaded on demand, which uses bandwidth."
+    },
+    {
+      "id": "windsurf.cache", "app": "Windsurf", "view": "caches", "group": "developer", "tier": "cache",
+      "paths": ["%APPDATA%\\Windsurf\\Cache", "%APPDATA%\\Windsurf\\CachedData", "%APPDATA%\\Windsurf\\Code Cache", "%APPDATA%\\Windsurf\\GPUCache"],
+      "processes": ["Windsurf.exe"], "verified": false,
+      "provenance": "Windsurf is a VS Code fork; folder names assume the VS Code layout. Not installed on the development PC."
+    },
+    {
+      "id": "claude-desktop.cache", "app": "Claude (desktop)", "view": "caches", "group": "ai", "tier": "cache",
+      "paths": ["%APPDATA%\\Claude\\Cache", "%APPDATA%\\Claude\\Code Cache", "%APPDATA%\\Claude\\GPUCache",
+                "%LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude\\Cache",
+                "%LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude\\Code Cache",
+                "%LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude\\GPUCache"],
+      "processes": ["claude.exe"], "verified": false,
+      "provenance": "Electron cache folders of the Claude desktop app, for the classic installer (%APPDATA%) and the Store/MSIX package. The package folder exists on the development PC but its cache folders could not be listed, so the names are the standard Electron layout, not verified. claude.exe is also the Claude Code executable, so either app running skips this rule."
+    },
+    {
+      "id": "claude-code.cache", "app": "Claude Code", "view": "caches", "group": "ai", "tier": "cache",
+      "paths": ["%USERPROFILE%\\.claude\\shell-snapshots", "%USERPROFILE%\\.claude\\debug"],
+      "processes": ["claude.exe"], "verified": false,
+      "provenance": "Shell environment snapshots and debug logs written by Claude Code. shell-snapshots was present on the development PC; debug was not. Settings, credentials, plugins and session transcripts are not part of this rule. An npm-installed Claude Code runs as node.exe and is not detected as running."
+    },
+    {
+      "id": "codex-desktop.cache", "app": "Codex (desktop)", "view": "caches", "group": "ai", "tier": "cache",
+      "paths": ["%LOCALAPPDATA%\\Packages\\OpenAI.Codex_*\\LocalCache\\Roaming\\Codex\\Cache",
+                "%LOCALAPPDATA%\\Packages\\OpenAI.Codex_*\\LocalCache\\Roaming\\Codex\\Code Cache",
+                "%LOCALAPPDATA%\\Packages\\OpenAI.Codex_*\\LocalCache\\Roaming\\Codex\\GPUCache"],
+      "processes": ["Codex.exe"], "verified": true,
+      "provenance": "Electron caches of the Codex desktop app (Store/MSIX package). codex.exe is also the Codex CLI name, so either running skips this rule."
+    },
+    {
+      "id": "npm.cache", "app": "npm", "view": "caches", "group": "packages", "tier": "regenerable",
+      "paths": ["%LOCALAPPDATA%\\npm-cache\\_cacache"], "verified": true,
+      "provenance": "npm's content-addressed download cache (default cache folder on Windows). npm runs as node.exe, which is too broad to use as a running-app check.",
+      "guidance": "Packages are downloaded again on the next install, which uses bandwidth."
+    },
+    {
+      "id": "yarn.cache", "app": "Yarn", "view": "caches", "group": "packages", "tier": "regenerable",
+      "paths": ["%LOCALAPPDATA%\\Yarn\\Cache"], "verified": true,
+      "provenance": "Yarn 1 global cache folder on Windows. Yarn Berry projects keep their own cache inside the project and are not covered.",
+      "guidance": "Packages are downloaded again on the next install, which uses bandwidth."
+    },
+    {
+      "id": "pnpm.store", "app": "pnpm", "view": "caches", "group": "packages", "tier": "regenerable",
+      "paths": ["%LOCALAPPDATA%\\pnpm\\store", "%LOCALAPPDATA%\\pnpm-cache"], "verified": true,
+      "provenance": "pnpm content store and metadata cache. Projects hard-link files from the store, so the store's size overlaps with their node_modules.",
+      "guidance": "Installed projects keep working, but the next install downloads again. Prefer `pnpm store prune` for unreferenced packages."
+    },
+    {
+      "id": "pip.cache", "app": "pip", "view": "caches", "group": "packages", "tier": "regenerable",
+      "paths": ["%LOCALAPPDATA%\\pip\\Cache"], "verified": true,
+      "provenance": "pip's HTTP and wheel cache on Windows.",
+      "guidance": "Wheels are downloaded or built again on the next install."
+    },
+    {
+      "id": "uv.cache", "app": "uv", "view": "caches", "group": "packages", "tier": "regenerable",
+      "paths": ["%LOCALAPPDATA%\\uv\\cache"], "processes": ["uv.exe"], "verified": true,
+      "provenance": "uv's global cache on Windows. Virtual environments link from it, like pnpm.",
+      "guidance": "Prefer `uv cache prune` while environments that use it exist."
+    },
+    {
+      "id": "nuget.cache", "app": "NuGet", "view": "caches", "group": "packages", "tier": "regenerable",
+      "paths": ["%USERPROFILE%\\.nuget\\packages", "%LOCALAPPDATA%\\NuGet\\v3-cache"], "verified": false,
+      "provenance": "NuGet global packages folder (present on the development PC) and HTTP cache (not present there).",
+      "guidance": "Restored again on the next build, which uses bandwidth. `dotnet nuget locals all --clear` does the same."
+    },
+    {
+      "id": "gradle.cache", "app": "Gradle", "view": "caches", "group": "packages", "tier": "regenerable",
+      "paths": ["%USERPROFILE%\\.gradle\\caches"], "verified": false,
+      "provenance": "Gradle user-home caches; not present on the development PC.",
+      "guidance": "Dependencies are downloaded again on the next build."
+    },
+    {
+      "id": "cargo.cache", "app": "Cargo", "view": "caches", "group": "packages", "tier": "regenerable",
+      "paths": ["%USERPROFILE%\\.cargo\\registry\\cache"], "processes": ["cargo.exe"], "verified": false,
+      "provenance": "Downloaded .crate archives; not present on the development PC.",
+      "guidance": "Crates are downloaded again on the next build."
+    },
+    {
+      "id": "ollama.models", "app": "Ollama models", "view": "caches", "group": "ai", "tier": "report_only",
+      "paths": ["%USERPROFILE%\\.ollama\\models"], "verified": true,
+      "provenance": "Ollama model store (manifests and blobs).",
+      "guidance": "Large, but removing files here breaks Ollama's index. Run `ollama list` and `ollama rm <model>` instead."
+    },
+    {
+      "id": "huggingface.cache", "app": "Hugging Face models", "view": "caches", "group": "ai", "tier": "report_only",
+      "paths": ["%USERPROFILE%\\.cache\\huggingface"], "verified": true,
+      "provenance": "Hugging Face hub cache (models and datasets).",
+      "guidance": "Use `hf cache scan` and `hf cache delete` (or huggingface-cli) to choose which models to remove."
+    },
+    {
+      "id": "windows.winsxs", "app": "Windows component store (WinSxS)", "view": "caches", "group": "system", "tier": "report_only",
+      "paths": ["%WINDIR%\\WinSxS"], "verified": true,
+      "provenance": "Windows component store; most of its apparent size is hard links shared with System32.",
+      "guidance": "Never remove files here by hand. Use Disk Cleanup (Windows Update Cleanup) or `DISM /Online /Cleanup-Image /StartComponentCleanup`."
+    },
+    {
+      "id": "windows.update-download", "app": "Windows Update downloads", "view": "caches", "group": "system", "tier": "report_only",
+      "paths": ["%WINDIR%\\SoftwareDistribution\\Download"], "verified": true,
+      "provenance": "Windows Update download store.",
+      "guidance": "Use Settings > System > Storage > Temporary files (Windows Update Cleanup) so the update service is stopped safely."
+    },
+    {
+      "id": "claude-code.transcripts", "app": "Claude Code", "view": "history", "group": "ai", "tier": "history",
+      "paths": ["%USERPROFILE%\\.claude\\projects"], "include": ["*.jsonl"],
+      "processes": ["claude.exe"], "verified": true,
+      "provenance": "One .jsonl transcript per session, in a folder named after the project path. Only names, sizes and dates are read."
+    },
+    {
+      "id": "claude-code.file-history", "app": "Claude Code", "view": "history", "group": "ai", "tier": "history",
+      "paths": ["%USERPROFILE%\\.claude\\file-history"],
+      "processes": ["claude.exe"], "verified": true,
+      "provenance": "Per-session file checkpoints used to rewind edits. Removing them removes the ability to rewind those sessions."
+    },
+    {
+      "id": "codex.sessions", "app": "Codex", "view": "history", "group": "ai", "tier": "history",
+      "paths": ["%USERPROFILE%\\.codex\\sessions"], "include": ["*.jsonl"],
+      "processes": ["codex.exe"], "verified": true,
+      "provenance": "Codex session rollouts stored by date (year\\month\\day). Only names, sizes and dates are read."
+    },
+    {
+      "id": "windows.logs", "app": "Windows logs (CBS, DISM and others)", "view": "logs", "group": "windows", "tier": "cache",
+      "paths": ["%WINDIR%\\Logs"], "verified": true,
+      "provenance": "Servicing and setup logs. Files Windows is writing (for example CBS.log) are only found at removal time; removal skips them."
+    },
+    {
+      "id": "windows.panther", "app": "Windows setup logs (Panther)", "view": "logs", "group": "windows", "tier": "cache",
+      "paths": ["%WINDIR%\\Panther"], "verified": true,
+      "provenance": "Windows setup and upgrade logs."
+    },
+    {
+      "id": "windows.system-temp", "app": "Windows system temp", "view": "logs", "group": "windows", "tier": "cache",
+      "paths": ["%WINDIR%\\Temp"], "verified": true,
+      "provenance": "System temp folder; mostly installer and service logs. Needs administrator mode to list."
+    },
+    {
+      "id": "windows.error-reports", "app": "Windows Error Reporting", "view": "logs", "group": "windows", "tier": "cache",
+      "paths": ["%PROGRAMDATA%\\Microsoft\\Windows\\WER\\ReportArchive", "%PROGRAMDATA%\\Microsoft\\Windows\\WER\\ReportQueue"],
+      "verified": true,
+      "provenance": "Archived and queued crash reports."
+    },
+    {
+      "id": "windows.crash-dumps", "app": "Crash dumps", "view": "logs", "group": "windows", "tier": "cache",
+      "paths": ["%LOCALAPPDATA%\\CrashDumps", "%WINDIR%\\Minidump"], "verified": true,
+      "provenance": "Per-user application crash dumps and kernel minidumps."
+    },
+    {
+      "id": "windows.memory-dump", "app": "Kernel memory dump", "view": "logs", "group": "windows", "tier": "cache",
+      "paths": ["%WINDIR%"], "include": ["MEMORY.DMP"], "recursive": false, "verified": false,
+      "provenance": "Full or kernel memory dump written after a system crash; only exists after one."
+    },
+    {
+      "id": "windows.event-logs", "app": "Windows event logs", "view": "logs", "group": "windows", "tier": "report_only",
+      "paths": ["%WINDIR%\\System32\\winevt\\Logs"], "include": ["*.evtx"], "recursive": false, "verified": true,
+      "provenance": "Event Viewer logs. Shown with their size only.",
+      "guidance": "Event logs are managed by Windows. Change their maximum size or clear them in Event Viewer; this app does not offer it."
+    },
+    {
+      "id": "vscode.logs", "app": "Visual Studio Code", "view": "logs", "group": "apps", "tier": "cache",
+      "paths": ["%APPDATA%\\Code\\logs"], "processes": ["Code.exe"], "verified": true,
+      "provenance": "VS Code session logs, one folder per launch."
+    },
+    {
+      "id": "cursor.logs", "app": "Cursor", "view": "logs", "group": "apps", "tier": "cache",
+      "paths": ["%APPDATA%\\Cursor\\logs"], "processes": ["Cursor.exe"], "verified": true,
+      "provenance": "Cursor session logs, one folder per launch."
+    },
+    {
+      "id": "windsurf.logs", "app": "Windsurf", "view": "logs", "group": "apps", "tier": "cache",
+      "paths": ["%APPDATA%\\Windsurf\\logs"], "processes": ["Windsurf.exe"], "verified": false,
+      "provenance": "Assumes the VS Code layout; Windsurf is not installed on the development PC."
+    },
+    {
+      "id": "claude-desktop.logs", "app": "Claude (desktop)", "view": "logs", "group": "apps", "tier": "cache",
+      "paths": ["%APPDATA%\\Claude\\logs", "%LOCALAPPDATA%\\Packages\\Claude_*\\LocalCache\\Roaming\\Claude\\logs"],
+      "processes": ["claude.exe"], "verified": false,
+      "provenance": "Claude desktop and MCP server logs; folder names follow the app's documented log location, not seen on the development PC."
+    },
+    {
+      "id": "claude-code.mcp-logs", "app": "Claude Code", "view": "logs", "group": "apps", "tier": "cache",
+      "paths": ["%LOCALAPPDATA%\\claude-cli-nodejs\\Cache"], "processes": ["claude.exe"], "verified": true,
+      "provenance": "Per-project MCP server logs written by Claude Code."
+    },
+    {
+      "id": "codex.logs", "app": "Codex", "view": "logs", "group": "apps", "tier": "cache",
+      "paths": ["%USERPROFILE%\\.codex\\log"], "processes": ["codex.exe"], "verified": false,
+      "provenance": "Codex CLI text log folder (codex-tui.log); not present on the development PC, where newer versions keep logs in a SQLite file that is not listed."
+    },
+    {
+      "id": "npm.logs", "app": "npm", "view": "logs", "group": "apps", "tier": "cache",
+      "paths": ["%LOCALAPPDATA%\\npm-cache\\_logs"], "include": ["*.log"], "verified": true,
+      "provenance": "npm debug logs, one per command."
+    },
+    {
+      "id": "zeroday.logs", "app": "ZeroDay Scanner", "view": "logs", "group": "zeroday", "tier": "cache",
+      "paths": ["%ZERODAY_DATA%\\logs"], "include": ["*.log", "*.log.*", "*.txt"], "verified": false,
+      "provenance": "This app's own log folder in its data folder. The file currently being written is never selectable."
+    }
+  ]
+}

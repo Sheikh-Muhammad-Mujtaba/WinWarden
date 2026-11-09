@@ -1,5 +1,6 @@
 #include "app/database.hpp"
 #include "app/scan_controller.hpp"
+#include "app/cleanup_controller.hpp"
 #include "platform/storage_walk.hpp"
 #include "platform/collectors.hpp"
 #include "platform/local_paths.hpp"
@@ -33,6 +34,8 @@
 #include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QUuid>
+#include <algorithm>
+#include <atomic>
 #include <iostream>
 #include <cstring>
 #include <thread>
@@ -1011,6 +1014,215 @@ int main(int argc, char** argv) {
         check(protectedRun.summary().value("groups").toInt() == 1 && protectedRun.summary().value("selectedFiles").toInt() == 0,
               "Copies under AppData are never pre-selected");
         QDir(tree).removeRecursively();
+    }
+    {
+        // Storage & cache scan (M15): the built-in catalog validates; bad catalogs are refused;
+        // a synthetic environment (template variables point at fixture folders, a fake process
+        // list and a fake Recycle Bin) is measured from metadata only. Nothing is removed.
+        const auto builtIn = zeroday::loadBuiltInCleanupCatalog();
+        check(builtIn.ok() && builtIn.catalog.rules.size() >= 30, "Built-in cleanup catalog is valid: " + builtIn.issues.join("; "));
+        bool grok = false;
+        for (const auto& rule : builtIn.catalog.rules) grok = grok || QString::fromStdString(rule.app + rule.id).contains("grok", Qt::CaseInsensitive);
+        check(!grok, "Catalog has no Grok entries");
+        const auto badJson = zeroday::parseCleanupCatalog(R"({"schema":"zeroday.cleanup-rules","version":1,"provenance":"x","extra":1,
+            "rules":[{"id":"a","app":"A","view":"caches","group":"system","tier":"bogus","paths":["%APPDATA%\\x"],"provenance":"p","colour":"red"},
+                     {"id":"b","app":"B","view":"caches","group":"system","tier":"cache","paths":"%APPDATA%","provenance":"p","min_age_days":1.5},
+                     {"id":"c","app":"C","view":"caches","group":"system","tier":"cache","paths":["%APPDATA%\\..\\..\\Windows"],"provenance":"p"}]})");
+        const auto issues = badJson.issues.join("\n");
+        check(!badJson.ok() && badJson.catalog.rules.empty(), "Invalid catalog is refused entirely");
+        check(issues.contains("unknown field 'extra'") && issues.contains("unknown field 'colour'"), "Unknown fields reported: " + issues);
+        check(issues.contains("unknown tier 'bogus'") && issues.contains("paths must be an array") && issues.contains("min_age_days must be a whole number"), "Wrong types reported");
+        check(issues.contains("invalid segment"), "Traversal path reported");
+        check(!zeroday::parseCleanupCatalog("not json").ok(), "Malformed JSON refused");
+
+        const auto env = root + "/cleanup-env";
+        const auto local = env + "/Local", roaming = env + "/Roaming", profile = env + "/Profile", appData = env + "/ZeroDay";
+        const auto now = QDateTime::currentSecsSinceEpoch();
+        const auto aged = [&](const QString& path, const QByteArray& data, qint64 days) {
+            write(path, data);
+            QFile file(path);
+            check(file.open(QIODevice::ReadWrite) &&
+                  file.setFileTime(QDateTime::fromSecsSinceEpoch(now - days * 86400, QTimeZone::UTC), QFileDevice::FileModificationTime),
+                  "Set cleanup fixture time: " + path);
+        };
+        aged(local + "/Tool/Cache/old-a.bin", QByteArray(3000, 'a'), 10);
+        aged(local + "/Tool/Cache/sub/old-b.bin", QByteArray(2000, 'b'), 40);
+        aged(local + "/Tool/Cache/recent.bin", QByteArray(500, 'r'), 0);
+        aged(local + "/Tool/Cache/settings.json", QByteArray(100, 's'), 50);
+        aged(local + "/Outside/huge.bin", QByteArray(9000, 'o'), 50);
+        aged(roaming + "/Editor/Cache/data_0", QByteArray(700, 'e'), 5);
+        aged(local + "/Browser/User Data/Default/Cache/f_1", QByteArray(100, '1'), 5);
+        aged(local + "/Browser/User Data/Profile 1/Cache/f_2", QByteArray(200, '2'), 5);
+        aged(local + "/Browser/User Data/Profile 1/Other/f_3", QByteArray(400, '3'), 5);
+        aged(profile + "/.tool/projects/C--work-alpha/one.jsonl", QByteArray(1500, 'j'), 3);
+        aged(profile + "/.tool/projects/C--work-beta/two.jsonl", QByteArray(2500, 'j'), 60);
+        aged(profile + "/.tool/projects/C--work-beta/notes.txt", QByteArray(50, 't'), 60);
+        aged(appData + "/logs/zeroday.log", QByteArray(300, 'z'), 45);
+        aged(appData + "/logs/zeroday-old.log", QByteArray(600, 'z'), 45);
+        aged(appData + "/logs/zeroday-new.log", QByteArray(60, 'z'), 2);
+        aged(local + "/Tool/logs/app.log", QByteArray(80, 'l'), 90);
+#ifdef Q_OS_WIN
+        // A junction inside a cache folder must not be followed.
+        const auto junction = local + "/Tool/Cache/linked";
+        QDir().mkpath(junction);
+        bool junctionMade = false;
+        if (HANDLE h = CreateFileW(QDir::toNativeSeparators(junction).toStdWString().c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+                                   FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr); h != INVALID_HANDLE_VALUE) {
+            const auto print = QDir::toNativeSeparators(local + "/Outside");
+            const auto substitute = QString("\\??\\") + print;
+            const auto subBytes = substitute.size() * 2, printBytes = print.size() * 2;
+            QByteArray buffer(16 + subBytes + 2 + printBytes + 2, '\0');
+            const DWORD tag = IO_REPARSE_TAG_MOUNT_POINT;
+            const WORD dataSize = static_cast<WORD>(buffer.size() - 8), subOffset = 0, subLength = static_cast<WORD>(subBytes),
+                printOffset = static_cast<WORD>(subBytes + 2), printLength = static_cast<WORD>(printBytes);
+            std::memcpy(buffer.data(), &tag, 4); std::memcpy(buffer.data() + 4, &dataSize, 2);
+            std::memcpy(buffer.data() + 8, &subOffset, 2); std::memcpy(buffer.data() + 10, &subLength, 2);
+            std::memcpy(buffer.data() + 12, &printOffset, 2); std::memcpy(buffer.data() + 14, &printLength, 2);
+            std::memcpy(buffer.data() + 16, substitute.utf16(), subBytes);
+            std::memcpy(buffer.data() + 16 + printOffset, print.utf16(), printBytes);
+            DWORD returned = 0;
+            junctionMade = DeviceIoControl(h, FSCTL_SET_REPARSE_POINT, buffer.data(), static_cast<DWORD>(buffer.size()), nullptr, 0, &returned, nullptr) != FALSE;
+            CloseHandle(h);
+        }
+        check(junctionMade, "Cleanup junction fixture created");
+#endif
+        const auto makeRule = [](const char* id, zeroday::cleanup::View view, zeroday::cleanup::Tier tier, const char* group,
+                                 std::vector<std::string> paths) {
+            zeroday::cleanup::Rule rule;
+            rule.id = id; rule.app = id; rule.view = view; rule.tier = tier; rule.group = group; rule.paths = std::move(paths);
+            rule.provenance = "Synthetic fixture";
+            if (tier == zeroday::cleanup::Tier::report_only) rule.guidance = "Synthetic guidance";
+            return rule;
+        };
+        using zeroday::cleanup::View; using zeroday::cleanup::Tier;
+        zeroday::cleanup::Catalog catalog;
+        catalog.schema = "zeroday.cleanup-rules"; catalog.version = 1; catalog.provenance = "Synthetic";
+        auto toolCache = makeRule("tool.cache", View::caches, Tier::cache, "developer", {"%LOCALAPPDATA%\\Tool\\Cache"});
+        toolCache.min_age_days = 1;
+        catalog.rules.push_back(toolCache);
+        auto editor = makeRule("editor.cache", View::caches, Tier::cache, "developer", {"%APPDATA%\\Editor\\Cache"});
+        editor.processes = {"FixtureEditor.exe"};
+        catalog.rules.push_back(editor);
+        catalog.rules.push_back(makeRule("browser.cache", View::caches, Tier::regenerable, "browser", {"%LOCALAPPDATA%\\Browser\\User Data\\*\\Cache"}));
+        catalog.rules.push_back(makeRule("missing.cache", View::caches, Tier::cache, "developer", {"%LOCALAPPDATA%\\NotInstalled\\Cache", "%LOCALAPPDATA%\\Tool\\nothing"}));
+        catalog.rules.push_back(makeRule("models.guide", View::caches, Tier::report_only, "ai", {"%USERPROFILE%\\.models"}));
+        auto bin = makeRule("recycle", View::caches, Tier::cache, "system", {});
+        bin.source = zeroday::cleanup::Source::recycle_bin;
+        catalog.rules.push_back(bin);
+        auto transcripts = makeRule("tool.transcripts", View::history, Tier::history, "ai", {"%USERPROFILE%\\.tool\\projects"});
+        transcripts.include = {"*.jsonl"};
+        catalog.rules.push_back(transcripts);
+        auto ownLogs = makeRule("zeroday.logs", View::logs, Tier::cache, "zeroday", {"%ZERODAY_DATA%\\logs"});
+        ownLogs.include = {"*.log"};
+        catalog.rules.push_back(ownLogs);
+        auto toolLogs = makeRule("tool.logs", View::logs, Tier::cache, "apps", {"%LOCALAPPDATA%\\Tool\\logs"});
+        toolLogs.processes = {"FixtureEditor.exe"};
+        catalog.rules.push_back(toolLogs);
+        check(zeroday::cleanup::validate(catalog).empty(), "Synthetic cleanup catalog is valid");
+
+        zeroday::CleanupEnvironment fixtureEnv;
+        fixtureEnv.variables = {{"LOCALAPPDATA", local}, {"APPDATA", roaming}, {"USERPROFILE", profile}, {"ZERODAY_DATA", appData}};
+        fixtureEnv.running = {"explorer.exe", "fixtureeditor.EXE"};
+        fixtureEnv.recycleBin = [] { return std::optional<zeroday::RecycleBinInfo>(zeroday::RecycleBinInfo{4096, 2}); };
+        fixtureEnv.currentLog = appData + "/logs/zeroday.log";
+        fixtureEnv.nowSecs = now;
+        zeroday::CleanupController cleanup(QString(), nullptr);
+        check(cleanup.catalogIssues().isEmpty() && cleanup.ruleCount() >= 30, "Controller loads the built-in catalog");
+        cleanup.setCatalog(catalog);
+        cleanup.setTestEnvironment(fixtureEnv);
+        bool cleanupDone = false;
+        QObject::connect(&cleanup, &zeroday::CleanupController::finished, [&](bool, const QString& text) {
+            cleanupDone = true;
+            check(!text.contains(root) && !text.contains(QDir::toNativeSeparators(root)), "Cleanup notification has counts only");
+        });
+        check(cleanup.start(), "Cleanup scan starts");
+        check(!cleanup.start(), "Second cleanup scan refused while busy");
+        QElapsedTimer cleanupClock; cleanupClock.start();
+        while (!cleanupDone && cleanupClock.elapsed() < 30000) { QCoreApplication::processEvents(); QThread::msleep(1); }
+        cleanup.waitForIdle();
+        QCoreApplication::processEvents();
+        check(cleanupDone && cleanup.hasResult(), "Cleanup scan finishes");
+        auto& rules = cleanup.ruleModel();
+        check(rules.rowCount() == 6, "Caches view lists the six caches rules");
+        const auto ruleRow = [&](const QString& id) {
+            for (int r = 0; r < rules.rowCount(); ++r) if (rules.data(rules.index(r), zeroday::CleanupRuleModel::IdRole).toString() == id) return r;
+            return -1;
+        };
+        const auto ruleValue = [&](const QString& id, int role) { return rules.data(rules.index(ruleRow(id)), role); };
+        using RM = zeroday::CleanupRuleModel;
+        check(ruleValue("tool.cache", RM::StateRole).toString() == "measured", "Tool cache measured: " + ruleValue("tool.cache", RM::ReasonRole).toString());
+        check(ruleValue("tool.cache", RM::FilesRole).toULongLong() == 2 && ruleValue("tool.cache", RM::BytesRole).toULongLong() == 5000,
+              "Only old enough, non-protected files counted: " + ruleValue("tool.cache", RM::BytesRole).toString());
+        check(ruleValue("tool.cache", RM::RecentFilesRole).toULongLong() == 1, "File newer than the minimum age left out");
+        check(ruleValue("tool.cache", RM::ProtectedRole).toULongLong() == 1, "settings.json counted as protected, not as cache");
+#ifdef Q_OS_WIN
+        check(!junctionMade || ruleValue("tool.cache", RM::LinksRole).toULongLong() == 1, "Junction inside a cache is not followed");
+#endif
+        check(ruleValue("editor.cache", RM::StateRole).toString() == "skipped_running" && ruleValue("editor.cache", RM::FilesRole).toULongLong() == 0,
+              "Cache of a running app is skipped, not measured");
+        check(ruleValue("editor.cache", RM::ReasonRole).toString().contains("FixtureEditor.exe"), "Skip names the running process");
+        check(!ruleValue("editor.cache", RM::SelectableRole).toBool() && !ruleValue("editor.cache", RM::SelectedRole).toBool(), "Skipped rule not selectable");
+        check(!rules.setSelected(ruleRow("editor.cache"), true).isEmpty(), "Selecting a skipped rule is refused");
+        check(ruleValue("browser.cache", RM::FilesRole).toULongLong() == 2 && ruleValue("browser.cache", RM::BytesRole).toULongLong() == 300,
+              "Wildcard profile folders resolved; other folders ignored");
+        check(ruleValue("missing.cache", RM::StateRole).toString() == "not_found", "Absent folders reported as not present");
+        check(ruleValue("models.guide", RM::StateRole).toString() == "guidance_only" && !ruleValue("models.guide", RM::SelectableRole).toBool(),
+              "report_only rule is guidance only");
+        check(!rules.setSelected(ruleRow("models.guide"), true).isEmpty(), "Selecting a report_only rule is refused");
+        check(ruleValue("recycle", RM::BytesRole).toULongLong() == 4096 && ruleValue("recycle", RM::FilesRole).toULongLong() == 2, "Recycle Bin size from the hook");
+        check(ruleValue("tool.cache", RM::SelectedRole).toBool() && ruleValue("browser.cache", RM::SelectedRole).toBool() && ruleValue("recycle", RM::SelectedRole).toBool(),
+              "Cache and regenerable rules selected by default");
+        check(rules.selectedCount() == 3 && rules.selectedBytes() == 5000 + 300 + 4096, "Default selection totals");
+        check(rules.setSelected(ruleRow("tool.cache"), false).isEmpty() && rules.selectedCount() == 2, "Deselecting a rule works");
+
+        auto& history = cleanup.historyModel();
+        check(history.totalCount() == 2 && history.totalBytes() == 4000, "History lists only *.jsonl session files");
+        check(history.selectedCount() == 0, "Nothing in history is pre-selected");
+        history.setFilter("", "", 30, 0, "");
+        check(history.shownCount() == 1 && history.data(history.index(0), zeroday::CleanupItemModel::NameRole).toString() == "two.jsonl", "History age filter");
+        history.setFilter("", "", 0, 0, "alpha");
+        check(history.shownCount() == 1 && history.data(history.index(0), zeroday::CleanupItemModel::FolderRole).toString() == "C--work-alpha", "History text filter over folder names");
+        history.setFilter("", "", 0, 0, "");
+        check(history.selectAllShown() == 2 && history.selectedBytes() == 4000, "Select all shown in history");
+
+        auto& logs = cleanup.logModel();
+        check(logs.olderThanDays() == 30, "Old logs default to 30 days");
+        check(logs.totalCount() == 4 && logs.shownCount() == 3, "Logs age filter hides the new log: " + QString::number(logs.shownCount()));
+        int currentRow = -1, runningRow = -1;
+        for (int r = 0; r < logs.rowCount(); ++r) {
+            const auto name = logs.data(logs.index(r), zeroday::CleanupItemModel::NameRole).toString();
+            if (name == "zeroday.log") currentRow = r;
+            if (name == "app.log") runningRow = r;
+        }
+        check(currentRow >= 0 && logs.data(logs.index(currentRow), zeroday::CleanupItemModel::CurrentLogRole).toBool() &&
+              !logs.data(logs.index(currentRow), zeroday::CleanupItemModel::SelectableRole).toBool(), "Current log marked in use");
+        check(currentRow >= 0 && !logs.setSelected(currentRow, true).isEmpty(), "Current log can never be selected");
+        check(runningRow >= 0 && !logs.setSelected(runningRow, true).isEmpty(), "Log of a running app is not selectable");
+        check(logs.selectAllShown() == 1 && logs.selectedCount() == 1 && logs.selectedBytes() == 600, "Select all old logs skips in-use files");
+        logs.setFilter("zeroday", "", 0, 0, "");
+        check(logs.shownCount() == 3, "Group filter shows this app's logs");
+        logs.clearSelection();
+        check(logs.selectedCount() == 0, "Clear log selection");
+
+        // The scan is read-only: every fixture file is still there and unchanged.
+        check(QFileInfo(local + "/Tool/Cache/old-a.bin").size() == 3000 && QFileInfo::exists(appData + "/logs/zeroday.log") &&
+              QFileInfo::exists(profile + "/.tool/projects/C--work-beta/two.jsonl") && QFileInfo::exists(local + "/Outside/huge.bin"),
+              "Cleanup scan changed no files");
+
+        // Cancellation marks unfinished rules as not measured instead of clean.
+        std::atomic_bool stop{true};
+        const auto stopped = zeroday::runCleanupScan(catalog, fixtureEnv, stop);
+        check(stopped.cancelled && stopped.rules.size() == static_cast<qsizetype>(catalog.rules.size()) &&
+              std::all_of(stopped.rules.begin(), stopped.rules.end(), [](const zeroday::CleanupRuleResult& r) { return r.state == zeroday::CleanupRuleState::cancelled; }),
+              "Cancelled cleanup scan reports every rule as not measured");
+        // An invalid catalog disables scanning.
+        zeroday::CleanupController refused(QString(), nullptr);
+        refused.setCatalog({});
+        check(!refused.start(), "Empty catalog refuses to scan");
+#ifdef Q_OS_WIN
+        if (junctionMade) check(RemoveDirectoryW(QDir::toNativeSeparators(junction).toStdWString().c_str()), "Remove cleanup junction itself");
+#endif
+        QDir(env).removeRecursively();
     }
     std::cout << checks << " backend fixture assertions; " << failures << " failures.\n";
     return failures ? 1 : 0;

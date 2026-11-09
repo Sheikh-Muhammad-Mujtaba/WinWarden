@@ -56,6 +56,9 @@ See [PLAN.md](PLAN.md), [docs/UPSTREAM_PARITY.md](docs/UPSTREAM_PARITY.md),
   and size range, size on disk, hard links counted once, read-only (M13).
 - Implemented: duplicate finder with default exclusions, hard-link handling,
   per-copy keep/remove marks and Smart select; removal is not wired yet (M14).
+- Implemented: Storage & caches page with a validated rule catalog (caches, Recycle
+  Bin size, AI history, old logs), running-app skip and per-tier selections;
+  read-only, removal is not wired yet (M15).
 
 ## Build the portable core now (Windows)
 
