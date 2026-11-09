@@ -1,6 +1,8 @@
 #include "app/database.hpp"
 #include "app/scan_controller.hpp"
 #include "app/cleanup_controller.hpp"
+#include "app/dependency_controller.hpp"
+#include "platform/dir_listing.hpp"
 #include "platform/storage_walk.hpp"
 #include "platform/collectors.hpp"
 #include "platform/local_paths.hpp"
@@ -1223,6 +1225,225 @@ int main(int argc, char** argv) {
         if (junctionMade) check(RemoveDirectoryW(QDir::toNativeSeparators(junction).toStdWString().c_str()), "Remove cleanup junction itself");
 #endif
         QDir(env).removeRecursively();
+    }
+    {
+        // node_modules finder (M16): synthetic projects, read-only. They live in the test's
+        // working folder, because everything under %TEMP% is inside AppData, where every
+        // dependency folder counts as part of an installed app and is not selectable.
+        const auto tree = QDir::current().filePath("deps-fixture-" + uuid());
+        const auto nativeOf = [](const QString& path) { return QDir::toNativeSeparators(path).toStdWString(); };
+        write(tree + "/proj-a/package.json", "{}");
+        write(tree + "/proj-a/package-lock.json", "{}");
+        write(tree + "/proj-a/node_modules/.package-lock.json", QByteArray(10, 'p'));
+        write(tree + "/proj-a/node_modules/left-pad/index.js", QByteArray(1000, 'a'));
+        write(tree + "/proj-a/node_modules/left-pad/node_modules/inner/x.js", QByteArray(300, 'i'));  // nested: part of proj-a
+        write(tree + "/proj-a/src/app.js", QByteArray(5000, 's'));
+        write(tree + "/proj-a/.git/node_modules/z.js", QByteArray(70, 'g'));  // version control: never searched
+        write(tree + "/proj-b/package.json", "{}");                           // no lockfile
+        write(tree + "/proj-b/node_modules/.pnpm/pkg@1.0.0/node_modules/pkg/index.js", QByteArray(2000, 'b'));
+        write(tree + "/proj-b/node_modules/b.js", QByteArray(100, 'b'));
+        write(tree + "/loose/node_modules/thing.js", QByteArray(400, 'l'));  // no package.json
+        write(tree + "/proj-c/package.json", "{}");
+        write(tree + "/proj-c/yarn.lock", "#");
+        write(tree + "/proj-c/node_modules/ok.js", QByteArray(50, 'c'));
+        write(tree + "/proj-c/node_modules/locked/secret.js", QByteArray(700, 'x'));
+        write(tree + "/proj-d/package.json", "{}");
+        write(tree + "/proj-d/bun.lockb", "b");
+        write(tree + "/proj-d/node_modules/d.js", QByteArray(20, 'd'));
+        write(tree + "/proj-d/.next/cache/a.bin", QByteArray(600, 'n'));
+        write(tree + "/py/pyproject.toml", "[project]");
+        write(tree + "/py/__pycache__/m.cpython-312.pyc", QByteArray(80, 'y'));
+        const bool ntfs = zeroday::hasStableFileIds(tree);
+        bool hardLinks = false, junctionMade = false, symlinkMade = false, lockedMade = false;
+#ifdef Q_OS_WIN
+        // Hard links: one inside proj-a (counted once there) and one shared with proj-d.
+        hardLinks = ntfs &&
+            CreateHardLinkW(nativeOf(tree + "/proj-a/node_modules/left-pad/alias.js").c_str(), nativeOf(tree + "/proj-a/node_modules/left-pad/index.js").c_str(), nullptr) &&
+            CreateHardLinkW(nativeOf(tree + "/proj-d/node_modules/shared.js").c_str(), nativeOf(tree + "/proj-a/node_modules/left-pad/index.js").c_str(), nullptr);
+        check(!ntfs || hardLinks, "Dependency hard-link fixtures created");
+        // A junction like pnpm's: proj-b/node_modules/pkg -> proj-a/src. It must not be followed.
+        const auto junction = tree + "/proj-b/node_modules/pkg";
+        QDir().mkpath(junction);
+        if (HANDLE h = CreateFileW(nativeOf(junction).c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+                                   FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr); h != INVALID_HANDLE_VALUE) {
+            const auto print = QDir::toNativeSeparators(tree + "/proj-a/src");
+            const auto substitute = QString("\\??\\") + print;
+            const auto subBytes = substitute.size() * 2, printBytes = print.size() * 2;
+            QByteArray buffer(16 + subBytes + 2 + printBytes + 2, '\0');
+            const DWORD tag = IO_REPARSE_TAG_MOUNT_POINT;
+            const WORD dataSize = static_cast<WORD>(buffer.size() - 8), subOffset = 0, subLength = static_cast<WORD>(subBytes),
+                printOffset = static_cast<WORD>(subBytes + 2), printLength = static_cast<WORD>(printBytes);
+            std::memcpy(buffer.data(), &tag, 4); std::memcpy(buffer.data() + 4, &dataSize, 2);
+            std::memcpy(buffer.data() + 8, &subOffset, 2); std::memcpy(buffer.data() + 10, &subLength, 2);
+            std::memcpy(buffer.data() + 12, &printOffset, 2); std::memcpy(buffer.data() + 14, &printLength, 2);
+            std::memcpy(buffer.data() + 16, substitute.utf16(), subBytes);
+            std::memcpy(buffer.data() + 16 + printOffset, print.utf16(), printBytes);
+            DWORD returned = 0;
+            junctionMade = DeviceIoControl(h, FSCTL_SET_REPARSE_POINT, buffer.data(), static_cast<DWORD>(buffer.size()), nullptr, 0, &returned, nullptr) != FALSE;
+            CloseHandle(h);
+        }
+        check(junctionMade, "Dependency junction fixture created");
+        // A file symbolic link (needs Developer Mode or the privilege; skipped otherwise).
+        symlinkMade = CreateSymbolicLinkW(nativeOf(tree + "/proj-b/node_modules/link.js").c_str(),
+                                          nativeOf(tree + "/proj-a/src/app.js").c_str(), 0x2) != FALSE;
+        if (!symlinkMade) std::cout << "SKIP: dependency symlink fixture (symbolic-link privilege unavailable); the junction covers links.\n";
+        // A folder nobody may list inside proj-c/node_modules.
+        {
+            ACL acl{};
+            InitializeAcl(&acl, sizeof(acl), ACL_REVISION);
+            SECURITY_DESCRIPTOR descriptor{};
+            InitializeSecurityDescriptor(&descriptor, SECURITY_DESCRIPTOR_REVISION);
+            SetSecurityDescriptorDacl(&descriptor, TRUE, &acl, FALSE);
+            lockedMade = SetFileSecurityW(nativeOf(tree + "/proj-c/node_modules/locked").c_str(),
+                                          DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, &descriptor) != FALSE;
+            check(lockedMade, "Dependency locked folder fixture");
+        }
+#endif
+        std::atomic_bool go{false};
+        const auto scan = zeroday::runDependencyScan({{tree}, false}, go);
+        QHash<QString, zeroday::DependencyFolderInfo> byProject;
+        for (const auto& folder : scan.folders) byProject.insert(QFileInfo(QDir::fromNativeSeparators(folder.projectPath)).fileName(), folder);
+        check(scan.folders.size() == 5 && byProject.contains("proj-a") && byProject.contains("proj-b") && byProject.contains("loose") &&
+              byProject.contains("proj-c") && byProject.contains("proj-d"), "Five top-level node_modules found: " + QString::number(scan.folders.size()));
+        check(std::none_of(scan.folders.begin(), scan.folders.end(), [](const zeroday::DependencyFolderInfo& f) {
+                  return f.path.count("node_modules") > 1 || f.path.contains(".git"); }), "Nested node_modules and .git are not reported");
+        check(scan.excludedFolders >= 1, "Version-control folder counted as not searched");
+        const auto a = byProject.value("proj-a"), b = byProject.value("proj-b"), loose = byProject.value("loose"),
+                   c = byProject.value("proj-c"), d = byProject.value("proj-d");
+        check(a.files == 3 && a.bytes == 1310, "proj-a measured with its nested node_modules: " + QString::number(a.bytes));
+        check(a.lockfiles == QStringList{"package-lock.json"} && a.manifest && a.manager == zeroday::deps::Manager::npm && a.warnings.empty(),
+              "proj-a: lockfile, manifest, npm, no warnings");
+        check(!a.partial && a.selectable && !a.needsExplicitTick && a.location == zeroday::deps::Location::project, "proj-a is a selectable project");
+        check(a.lastActivityMs > 0 && a.lastActivityMs >= a.manifestModifiedMs, "Last activity known");
+        const auto hasWarning = [](const zeroday::DependencyFolderInfo& f, zeroday::deps::Warning w) {
+            return std::find(f.warnings.begin(), f.warnings.end(), w) != f.warnings.end(); };
+        check(b.lockfiles.isEmpty() && hasWarning(b, zeroday::deps::Warning::no_lockfile), "Missing lockfile warned");
+        check(b.manager == zeroday::deps::Manager::pnpm && hasWarning(b, zeroday::deps::Warning::shared_store), "pnpm layout recognized from .pnpm");
+        check(b.bytes == 2100 && b.files == 2, "Junction target is not counted: " + QString::number(b.bytes));
+        check(!junctionMade || b.linksSkipped >= 1, "Junction inside node_modules not followed");
+        check(!symlinkMade || b.linksSkipped >= 2, "File symbolic link not followed");
+        check(hasWarning(loose, zeroday::deps::Warning::no_manifest) && loose.needsExplicitTick && loose.selectable, "Loose node_modules needs an explicit tick");
+        check(c.manager == zeroday::deps::Manager::yarn, "Yarn recognized from yarn.lock");
+        check(d.manager == zeroday::deps::Manager::bun, "Bun recognized from bun.lockb");
+#ifdef Q_OS_WIN
+        check(!lockedMade || (c.partial && c.unreadableFolders == 1 && c.bytes == 50 && hasWarning(c, zeroday::deps::Warning::partly_measured)),
+              "Unreadable folder inside node_modules: partly measured, not clean");
+        check(!lockedMade || std::any_of(scan.problems.begin(), scan.problems.end(), [](const QString& p) { return p.contains("locked"); }),
+              "Unreadable folder listed as a problem");
+#endif
+        if (hardLinks) {
+            check(a.hardLinkNames == 1 && a.files == 3, "Hard link inside a folder counted once");
+            check(d.bytes == 1020 && d.sharedFiles == 1 && a.sharedFiles == 1, "Hard link shared between folders is flagged in both");
+            check(scan.uniqueBytes == 1310 + 2100 + 400 + 50 + 20, "Total counts a shared hard-linked file once: " + QString::number(scan.uniqueBytes));
+        }
+        const auto extras = zeroday::runDependencyScan({{tree}, true}, go);
+        check(extras.folders.size() == 7, "Extras add .next and __pycache__: " + QString::number(extras.folders.size()));
+        bool sawNext = false, sawPy = false;
+        for (const auto& f : extras.folders) {
+            if (f.kind == zeroday::deps::Kind::next) sawNext = f.bytes == 600 && f.warnings.empty();
+            if (f.kind == zeroday::deps::Kind::pycache) sawPy = f.bytes == 80 && f.manifest && f.warnings.empty();
+        }
+        check(sawNext && sawPy, "Extras measured with their project context");
+        const auto direct = zeroday::runDependencyScan({{tree + "/proj-a/node_modules"}, false}, go);
+        check(direct.folders.size() == 1 && direct.folders.first().bytes == 1310 && direct.folders.first().lockfiles.size() == 1,
+              "Choosing a node_modules folder itself measures it with its project");
+
+        // Model: nothing pre-selected; installed apps refused; loose folders only one by one.
+        zeroday::DependencyController controller;
+        bool finished = false, complete = true;
+        QString notice;
+        QObject::connect(&controller, &zeroday::DependencyController::finished, [&](bool ok, const QString& text) { finished = true; complete = ok; notice = text; });
+        check(!controller.start({tree + "/does-not-exist"}), "Dependency search refuses a missing folder");
+        check(controller.start({tree}), "Dependency search starts");
+        check(!controller.start({tree}), "Only one dependency search at a time");
+        QElapsedTimer waitClock; waitClock.start();
+        while (!finished && waitClock.elapsed() < 30000) { QCoreApplication::processEvents(); QThread::msleep(1); }
+        controller.waitForIdle();
+        QCoreApplication::processEvents();
+        auto& model = controller.model();
+        check(finished && controller.hasResult() && model.totalCount() == 5, "Controller lists the folders");
+        check(!notice.contains(tree) && !notice.contains(QDir::toNativeSeparators(tree)), "Finished notice has counts, not paths");
+        check(!lockedMade || !complete, "Partly measured search is reported as not complete");
+        check(model.selectedCount() == 0, "Nothing is pre-selected");
+        check(controller.summary().value("noLockfile").toULongLong() == 1, "Summary counts folders without a lockfile");
+        check(!controller.coverage().isEmpty(), "Coverage lists gaps and links");
+        int looseRow = -1;
+        for (int r = 0; r < model.rowCount(); ++r)
+            if (model.data(model.index(r), zeroday::DependencyFolderModel::NeedsTickRole).toBool()) looseRow = r;
+        check(looseRow >= 0, "Loose folder flagged in the model");
+        check(model.selectAllShown() == 4 && model.selectedCount() == 4, "Mark all shown skips the loose folder");
+        check(looseRow >= 0 && model.setSelected(looseRow, true).isEmpty() && model.selectedCount() == 5, "Loose folder can be ticked explicitly");
+        model.clearSelection();
+        check(model.selectedCount() == 0, "Clear dependency marks");
+        model.setFilter("", "proj-b", 0, 0, "");
+        check(model.shownCount() == 1 && model.data(model.index(0), zeroday::DependencyFolderModel::ManagerRole).toString() == "pnpm", "Path filter");
+        model.setFilter("", "", 0, 1, "");
+        check(model.shownCount() == 0, "Minimum size filter");
+        model.setFilter("", "", 1, 0, "");
+        check(model.shownCount() == 0, "Fresh folders are not older than a day");
+        model.setFilter("", "", 0, 0, "extras");
+        check(model.shownCount() == 0, "Kind filter: no extras without the option");
+        model.setFilter(tree.left(2), "", 0, 0, "");
+        check(model.shownCount() == 5 && model.drives().size() == 1, "Drive filter");
+        model.setSort(zeroday::DependencyFolderModel::by_path);
+        check(model.data(model.index(0), zeroday::DependencyFolderModel::PathRole).toString().contains("loose"), "Sort by path");
+        model.setSort(zeroday::DependencyFolderModel::by_size);
+        check(model.data(model.index(0), zeroday::DependencyFolderModel::BytesRole).toULongLong() == 2100, "Sort by size");
+        check(!controller.reveal(tree + "/missing"), "Reveal refuses missing folders");
+
+        // Folders under AppData (as %TEMP% is) belong to installed apps: never selectable.
+        if (QDir::fromNativeSeparators(root).contains("/AppData/", Qt::CaseInsensitive)) {
+            write(root + "/deps-app/tool/package.json", "{}");
+            write(root + "/deps-app/tool/package-lock.json", "{}");
+            write(root + "/deps-app/tool/node_modules/m.js", QByteArray(10, 'm'));
+            const auto appScan = zeroday::runDependencyScan({{root + "/deps-app"}, false}, go);
+            check(appScan.folders.size() == 1 && !appScan.folders.first().selectable, "AppData folder is an installed-app location");
+            zeroday::DependencyFolderModel appModel;
+            appModel.replace(appScan.folders, appScan.nowSecs);
+            check(!appModel.setSelected(0, true).isEmpty() && appModel.selectAllShown() == 0, "Installed-app folder can't be marked");
+        }
+
+        // Cancellation reports nothing as clean.
+        std::atomic_bool stop{true};
+        const auto stopped = zeroday::runDependencyScan({{tree}, false}, stop);
+        check(stopped.cancelled && stopped.folders.isEmpty(), "Cancelled search is marked cancelled");
+
+        // Benchmark: 40 projects, each node_modules with 50 packages x 5 files, plus source files.
+        {
+            const auto bench = QDir::current().filePath("deps-bench-" + uuid());
+            for (int p = 0; p < 40; ++p) {
+                const auto project = bench + QString("/p%1").arg(p);
+                write(project + "/package.json", "{}");
+                write(project + "/src/index.js", "x");
+                for (int k = 0; k < 50; ++k)
+                    for (int f = 0; f < 5; ++f) write(project + QString("/node_modules/pkg%1/f%2.js").arg(k).arg(f), "x");
+            }
+            QElapsedTimer timer; timer.start();
+            const auto benchResult = zeroday::runDependencyScan({{bench}, false}, go);
+            const auto ms = timer.elapsed();
+            quint64 files = 0;
+            for (const auto& f : benchResult.folders) files += f.files;
+            check(benchResult.folders.size() == 40 && files == 10000, "Dependency benchmark fully counted");
+            std::cout << "BENCH dependency search of 40 node_modules (10,000 files, 2,040 package folders): " << ms << " ms\n";
+            QDir(bench).removeRecursively();
+        }
+
+        // Read-only: every fixture file is still there and unchanged.
+        check(QFileInfo(tree + "/proj-a/node_modules/left-pad/index.js").size() == 1000 && QFileInfo::exists(tree + "/proj-a/src/app.js") &&
+              QFileInfo::exists(tree + "/loose/node_modules/thing.js") && QFileInfo(tree + "/proj-b/node_modules/b.js").size() == 100,
+              "Dependency search changed no files");
+#ifdef Q_OS_WIN
+        if (lockedMade) {
+            SECURITY_DESCRIPTOR descriptor{};
+            InitializeSecurityDescriptor(&descriptor, SECURITY_DESCRIPTOR_REVISION);
+            SetSecurityDescriptorDacl(&descriptor, TRUE, nullptr, FALSE);
+            SetFileSecurityW(nativeOf(tree + "/proj-c/node_modules/locked").c_str(), DACL_SECURITY_INFORMATION | UNPROTECTED_DACL_SECURITY_INFORMATION, &descriptor);
+        }
+        if (symlinkMade) DeleteFileW(nativeOf(tree + "/proj-b/node_modules/link.js").c_str());
+        if (junctionMade) check(RemoveDirectoryW(nativeOf(junction).c_str()), "Remove dependency junction itself");
+        check(QFileInfo::exists(tree + "/proj-a/src/app.js"), "Junction target survives");
+#endif
+        QDir(tree).removeRecursively();
     }
     std::cout << checks << " backend fixture assertions; " << failures << " failures.\n";
     return failures ? 1 : 0;

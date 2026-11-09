@@ -1395,6 +1395,42 @@ of this PC's real profile, Windows log folders in administrator mode, MSIX
 
 §11 top-level discovery, lockfile checks, link-safe sizing. Remove buttons disabled.
 
+**Status 2026-11-10: implemented on `feat/m16-dependency-folders` (read-only).** A
+*node_modules* page (Clean up group, after Storage & caches) searches one folder,
+one drive or all fixed drives on a low-priority worker thread with the shared
+metadata-only `dir_listing`. Discovery stops at the first dependency folder on
+each path, so nested `node_modules` are measured as part of it; Windows,
+Recycle Bin, System Volume Information and Recovery at a drive root and `.git`,
+`.svn`, `.hg` anywhere are not searched (counted under Coverage). The optional
+extras of §11 (`.next`, `.nuxt`, `.turbo`, `.parcel-cache`, `__pycache__`,
+`.pytest_cache`, `.mypy_cache`) are off by default behind a toggle. Each row
+shows the project folder, size, size on disk, file count, the lockfiles beside
+it (`package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml`,
+`bun.lockb`, `bun.lock`), `package.json` presence, a package-manager guess
+(lockfile first, then `.pnpm`/`.modules.yaml`, `.yarn-state.yml`/`.yarn-integrity`,
+`.package-lock.json` markers), the re-create command and a "last changed" time
+(newest of the folder, any entry inside, `package.json` and the lockfile).
+Warnings: no lockfile, no `package.json`, several lockfiles, pnpm layout (files
+are hard links into pnpm's store, so removal may free less), partly measured.
+Sizing never follows junctions or symbolic links, never opens files, counts
+each NTFS hard link once per folder and once in the total, and flags files
+hard-linked between two listed folders. Unreadable folders inside make the row
+"partly measured" and the search incomplete. Policy lives in
+`core/dependency_folders` (portable, unit-tested). Keep/remove marks live in a
+C++ model; nothing is pre-selected; "Mark all shown" skips folders without a
+`package.json`, which can only be ticked one by one (§11 "unless the user ticks
+them explicitly"). Filters: drive, kind, not changed in N days, minimum size,
+path text; sort by size, least recently changed or path. Differences from §11:
+folders under Windows, Program Files, ProgramData, AppData or an editor's
+`extensions` folder (global npm, Electron apps, VS Code extensions) are listed
+but never selectable, because a project install does not re-create them;
+`npm-shrinkwrap.json` and `bun.lock` were added as lockfiles; last-access time
+is not used (Windows does not update it reliably); hard links into a store
+outside the listed folders (pnpm) cannot be detected without opening files, so
+they are only warned about; results are kept in memory, not in a
+`dependency_dirs` table; removal is M19. Not verified: whole-drive runs on this
+PC, real pnpm/Yarn/Bun projects, cloud-synced projects, and the page by hand.
+
 ### M17 — Uninstalled-app leftovers (read-only)
 
 §16 installed-app inventory, candidate detection with confidence and reasons,

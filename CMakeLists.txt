@@ -9,7 +9,8 @@ include(CTest)
 
 add_library(zeroday_core STATIC src/core/domain.cpp src/core/file_rules.cpp src/core/scan_profiles.cpp
     src/core/resource_policy.cpp src/core/notification_policy.cpp src/core/html_report.cpp
-    src/core/storage_usage.cpp src/core/duplicates.cpp src/core/cleanup_policy.cpp)
+    src/core/storage_usage.cpp src/core/duplicates.cpp src/core/cleanup_policy.cpp
+    src/core/dependency_folders.cpp)
 target_include_directories(zeroday_core PUBLIC src)
 if(MSVC)
     target_compile_options(zeroday_core PRIVATE /W4 /permissive- /utf-8)
@@ -34,6 +35,12 @@ if(BUILD_TESTING)
         target_compile_options(zeroday_cleanup_tests PRIVATE /W4 /permissive- /utf-8)
     endif()
     add_test(NAME core_cleanup_catalog COMMAND zeroday_cleanup_tests)
+    add_executable(zeroday_dependency_tests tests/core_dependency_tests.cpp)
+    target_link_libraries(zeroday_dependency_tests PRIVATE zeroday_core)
+    if(MSVC)
+        target_compile_options(zeroday_dependency_tests PRIVATE /W4 /permissive- /utf-8)
+    endif()
+    add_test(NAME core_dependency_folders COMMAND zeroday_dependency_tests)
 endif()
 
 if(ZERODAY_BUILD_GUI)
@@ -68,6 +75,10 @@ if(ZERODAY_BUILD_GUI)
         src/app/cleanup_scan.hpp
         src/app/cleanup_controller.cpp
         src/app/cleanup_controller.hpp
+        src/app/dependency_scan.cpp
+        src/app/dependency_scan.hpp
+        src/app/dependency_controller.cpp
+        src/app/dependency_controller.hpp
         src/app/indicator_store.cpp
         src/app/geo_store.cpp
         src/platform/local_paths.cpp

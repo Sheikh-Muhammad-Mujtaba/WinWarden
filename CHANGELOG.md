@@ -9,6 +9,15 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ### Added
 
+- **node_modules finder** (M16): a new Clean up page finds top-level
+  `node_modules` folders (and, if you turn it on, `.next`, `.nuxt`, `.turbo`,
+  `.parcel-cache`, `__pycache__`, `.pytest_cache` and `.mypy_cache`) in a
+  folder, a drive or all fixed drives. Each folder shows its project, size,
+  lockfiles, package manager, last change and warnings (no lockfile, no
+  `package.json`, pnpm's shared store). Junctions and links are never followed
+  and hard-linked files are counted once. Folders of installed apps can't be
+  marked; nothing is marked for you; removal arrives with batch removal.
+
 - **Storage & caches** (M15): a new Clean up page measures Windows temp, the
   Recycle Bin, browser caches, VS Code/Cursor/Windsurf, Claude and Codex caches
   and package-manager caches from a versioned rule catalog

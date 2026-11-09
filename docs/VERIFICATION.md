@@ -6,6 +6,57 @@ Verification results are recorded after execution below. An unexecuted check is
 not a pass. Qt 6.8.3 MSVC x64 is now installed locally and the desktop target
 has been built, linted, deployed, and startup-smoke tested.
 
+## M16 node_modules and dependency-folder finder — 2026-11-10
+
+Branch `feat/m16-dependency-folders`. Desktop build with no compiler warnings.
+Targeted runs after the last code change: `zeroday_dependency_tests` 60 checks,
+0 failures; `zeroday_backend_tests` 22,808 assertions, 0 failures;
+`zeroday_ui_tests` at 100% scale, 384 scenarios (12 pages), 0 failures.
+core-debug CTest 4/4; schema 21/21. One full `build.ps1 -Preset desktop-release`
+run: CTest 8/9 passed; `responsive_qml_200pct` reported 3 horizontal-overflow
+failures on the Storage usage page (M13, not changed here) at 900, 1400 and
+1600 px; `zeroday_ui_tests` rerun alone at 200% passed with 0 failures, so this
+looks intermittent and is not fixed here. After `windeployqt`, `--smoke-test`
+exit 0.
+
+Core (`tests/core_dependency_tests.cpp`): folder detection (case, extras off by
+default, look-alike names), discovery skips (drive-root system folders,
+version control), lockfile names and case, folders named like lockfiles,
+package-manager guess from lockfiles and from `node_modules` markers (lockfile
+wins), installed-app locations (Program Files, AppData, editor extensions,
+drive-root Windows vs a nested `Windows` folder), warnings and selectability
+(no lockfile, no manifest needing an explicit tick, several lockfiles, pnpm
+store, installed app, partly measured, Python caches, `.next` with and without
+`package.json`), last activity and ages.
+
+Backend (synthetic tree in the test's working folder): five top-level
+`node_modules` found; the nested `node_modules` and one inside `.git` are not
+reported; proj-a measured with its nested folder (1,310 bytes, 3 files); an
+in-folder hard link counted once and a hard link shared with another folder
+flagged in both and counted once in the total; a real NTFS directory junction
+inside `node_modules` (pnpm-like) not followed and its target not counted;
+missing lockfile and pnpm layout warned; Yarn and Bun recognized; a folder
+without `package.json` needs an explicit tick and is skipped by "Mark all
+shown"; an unreadable folder (empty DACL) makes its row partly measured, is
+listed as a problem and makes the run incomplete; extras add `.next` and
+`__pycache__`; choosing a `node_modules` folder itself measures it with its
+project; nothing is pre-selected; filters (path, size, age, kind, drive) and
+sorts work; the notice has no paths; a folder under AppData (the temp folder)
+is not selectable; a cancelled run is marked cancelled; no fixture file
+changed. The file symbolic-link fixture was skipped (no symbolic-link
+privilege on this PC); the junction covers links.
+
+UI: the page is rendered with a prepared result (five rows: partly measured,
+pnpm without lockfile, no manifest, installed app, `__pycache__`) at all eight
+sizes and both themes.
+
+Benchmark: 40 synthetic projects, 10,000 files in 2,040 package folders inside
+`node_modules`: 171–185 ms per search (two runs).
+
+Not verified: whole-drive or all-drive searches on this PC (deliberately not
+run), real npm/pnpm/Yarn/Bun projects, file symbolic links, cloud-synced
+projects, the 20,000-row limit, and the page by hand.
+
 ## M15 Storage & cache scan, AI history, old logs — 2026-11-10
 
 Branch `feat/m15-cleanup-scan`. Desktop build (no compiler warnings in the new

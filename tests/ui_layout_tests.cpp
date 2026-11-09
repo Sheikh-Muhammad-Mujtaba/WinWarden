@@ -154,7 +154,7 @@ int main(int argc, char** argv) {
         }
     }
     const auto pageOf = [&pageFiles](const char* file) { return static_cast<int>(pageFiles.indexOf(QString::fromLatin1(file))); };
-    for (const auto* file : {"OverviewPage", "ScanCenterPage", "FindingsPage", "FilesPage", "StoragePage", "DuplicatesPage", "CleanupPage", "SettingsPage"})
+    for (const auto* file : {"OverviewPage", "ScanCenterPage", "FindingsPage", "FilesPage", "StoragePage", "DuplicatesPage", "CleanupPage", "DependenciesPage", "SettingsPage"})
         check(pageOf(file) >= 0, QStringLiteral("Navigation lists %1").arg(QString::fromLatin1(file)));
     const QDir captures(QDir::current().filePath(QStringLiteral("redesign-%1pct").arg(qRound(window->devicePixelRatio()*100))));
     QDir().mkpath(captures.path());
@@ -249,6 +249,35 @@ int main(int argc, char** argv) {
                 cleanupResult.logs.append(item);
             }
             qobject_cast<zeroday::CleanupController*>(scanner.cleanup())->adoptResult(cleanupResult);
+            // node_modules finder: a prepared result; no folder is searched in UI tests.
+            zeroday::DependencyScanResult depResult;
+            depResult.nowSecs = 1800000000;
+            for (int n = 0; n < 5; ++n) {
+                zeroday::DependencyFolderInfo folder;
+                folder.projectPath = "C:\\Synthetic\\" + QString(80, QChar('p')) + QString("\\project-%1").arg(n);
+                folder.path = folder.projectPath + (n == 4 ? "\\__pycache__" : "\\node_modules");
+                folder.kind = n == 4 ? zeroday::deps::Kind::pycache : zeroday::deps::Kind::node_modules;
+                folder.manager = n == 1 ? zeroday::deps::Manager::pnpm : zeroday::deps::Manager::npm;
+                folder.location = n == 3 ? zeroday::deps::Location::installed_app : zeroday::deps::Location::project;
+                if (n != 2) folder.lockfiles = {n == 1 ? "pnpm-lock.yaml" : "package-lock.json"};
+                folder.manifest = n != 2;
+                folder.files = 12000ULL * (n + 1); folder.bytes = 734003200ULL * (n + 1); folder.onDisk = folder.bytes;
+                folder.hardLinkNames = n == 1 ? 40 : 0; folder.sharedFiles = n == 1 ? 7 : 0; folder.linksSkipped = n == 1 ? 120 : 0;
+                folder.partial = n == 0; folder.unreadableFolders = n == 0 ? 1 : 0;
+                folder.lastActivityMs = 1700000000000LL;
+                if (n == 0) folder.warnings = {zeroday::deps::Warning::partly_measured};
+                if (n == 1) folder.warnings = {zeroday::deps::Warning::no_lockfile, zeroday::deps::Warning::shared_store};
+                if (n == 2) folder.warnings = {zeroday::deps::Warning::no_manifest};
+                if (n == 3) folder.warnings = {zeroday::deps::Warning::installed_app};
+                folder.selectable = n != 3; folder.needsExplicitTick = n == 2;
+                depResult.folders.append(folder);
+            }
+            depResult.unreadableFolders = 2; depResult.linksSkipped = 3; depResult.excludedFolders = 4;
+            depResult.uniqueBytes = 5000000000ULL;
+            depResult.problems.append("C:\\Synthetic\\" + QString(90, QChar('q')) + " — Access denied: not searched");
+            auto* dependencyController = qobject_cast<zeroday::DependencyController*>(scanner.dependencies());
+            dependencyController->adoptResult(depResult);
+            dependencyController->model().setSelected(0, true);
         }
         for (bool dark : {false,true}) {
             window->setProperty("darkMode", dark);
@@ -311,6 +340,10 @@ int main(int argc, char** argv) {
                             check(logs && logs->property("count").toInt() == 6, scenario + " old logs listed");
                             results->setProperty("view", 0); settle();
                         } else check(false, "Cleanup results exist in visual tree");
+                    }
+                    if (populated && page == pageOf("DependenciesPage")) {
+                        auto* list = visualItem(window->contentItem(), "dependencyFolders");
+                        check(list && list->property("count").toInt() == 5, scenario + " dependency folders listed");
                     }
                     if (!populated && page == pageOf("ScanCenterPage")) {
                         auto* start = visualItem(window->contentItem(), "startInventory");
