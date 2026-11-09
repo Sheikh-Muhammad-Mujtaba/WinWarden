@@ -9,6 +9,16 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ### Added
 
+- **Duplicates** (M14): find files with identical contents in a folder, a drive
+  or all fixed drives. Secrets, dependency folders, whole code projects and
+  system/app folders are skipped by default (each can be turned off), as are
+  files under 64 KiB. Hard links are shown as one file, not as duplicates. Each
+  copy has a Keep/Remove switch and every group always keeps one copy. Smart
+  select can keep the newest, the oldest, the shortest path or a copy in a
+  preferred folder, or remove copies in Downloads/Desktop/Temp first; it never
+  marks copies in protected places or with a finding to review. Nothing is
+  removed yet: removal arrives with batch removal.
+
 - **Storage usage** (M13): a new page measures a drive or folder and shows the
   largest files (filter by type, size range, age or path), a folder drill-down,
   totals for 11 file types and 5 size ranges, and the folders with the most small
@@ -52,6 +62,9 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
   now works inside its library script.
 
 ### Changed
+
+- The sidebar navigation scrolls when the window is too short for every page,
+  and keyboard focus keeps the focused page visible.
 
 - The findings list adds new results in batches instead of rebuilding the whole
   list for each finding, which removes the lag during large scans.

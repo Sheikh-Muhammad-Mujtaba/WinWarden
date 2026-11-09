@@ -9,7 +9,7 @@ include(CTest)
 
 add_library(zeroday_core STATIC src/core/domain.cpp src/core/file_rules.cpp src/core/scan_profiles.cpp
     src/core/resource_policy.cpp src/core/notification_policy.cpp src/core/html_report.cpp
-    src/core/storage_usage.cpp)
+    src/core/storage_usage.cpp src/core/duplicates.cpp)
 target_include_directories(zeroday_core PUBLIC src)
 if(MSVC)
     target_compile_options(zeroday_core PRIVATE /W4 /permissive- /utf-8)
@@ -54,6 +54,10 @@ if(ZERODAY_BUILD_GUI)
         src/app/html_export.hpp
         src/app/storage_controller.cpp
         src/app/storage_controller.hpp
+        src/app/duplicate_scan.cpp
+        src/app/duplicate_scan.hpp
+        src/app/duplicate_controller.cpp
+        src/app/duplicate_controller.hpp
         src/app/indicator_store.cpp
         src/app/geo_store.cpp
         src/platform/local_paths.cpp
@@ -61,6 +65,9 @@ if(ZERODAY_BUILD_GUI)
         src/platform/file_signature.cpp
         src/platform/system_profile.cpp
         src/platform/storage_walk.cpp
+        src/platform/dir_listing.cpp
+        src/platform/content_hash.cpp
+        src/platform/explorer.cpp
         src/platform/patterns.cpp
         src/platform/registry.cpp
         src/platform/browser.cpp

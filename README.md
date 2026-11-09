@@ -54,6 +54,8 @@ See [PLAN.md](PLAN.md), [docs/UPSTREAM_PARITY.md](docs/UPSTREAM_PARITY.md),
   paths, coverage and actions, and an option to hide computer and user names (M12).
 - Implemented: Storage usage page with largest files and folders, totals by type
   and size range, size on disk, hard links counted once, read-only (M13).
+- Implemented: duplicate finder with default exclusions, hard-link handling,
+  per-copy keep/remove marks and Smart select; removal is not wired yet (M14).
 
 ## Build the portable core now (Windows)
 

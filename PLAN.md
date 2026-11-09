@@ -1332,6 +1332,27 @@ runs on this PC, OneDrive placeholders, and the page by hand.
 §8 pipeline on the M10 engine, default exclusions, hard-link handling, review
 page, Smart select preview with the keep-one invariant. Remove buttons disabled.
 
+**Status 2026-11-10: implemented on `feat/m14-duplicates` (read-only).** A
+*Duplicates* page searches one folder, one drive or all fixed drives. Pipeline:
+metadata listing (shared `platform/dir_listing`, also used by Storage usage),
+default exclusions with toggles (secrets, dependency/build folders, whole code
+projects, Windows/Program Files/AppData/tool folders) and a minimum size
+(64 KiB default), same-size grouping, hard links collapsed by volume serial +
+NTFS file ID, a quick check of the first and last 64 KiB, then full SHA-256 on a
+bounded reader pool sized by the M10 resource plan, reusing `hash_cache` when
+file ID, size and times still match. Cloud placeholders are never opened.
+Unreadable, locked and changed files and skipped folders are listed under
+Coverage, not treated as unique. Keep/remove marks live in a C++ model that
+refuses any change leaving a group with no kept copy. Smart select offers keep
+newest (default), keep oldest, shortest path, preferred folders and "remove from
+Downloads/Desktop/Temp first", with the stated tie-breakers and timestamp
+caveat; copies in protected locations or whose content has an open finding are
+never marked. Filters: drive, folder text, extension, minimum size. Not done:
+the byte-for-byte check before removal and the removal itself (M19); results
+are kept in memory, not paged from SQLite; files under `%TEMP%` count as
+protected because Temp sits inside AppData. Not verified: whole-drive runs on
+this PC and the page by hand.
+
 ### M15 — Storage & cache scan, AI history, old logs (read-only)
 
 §9 rule catalog with verified paths, size-only scan, running-process skip, AI

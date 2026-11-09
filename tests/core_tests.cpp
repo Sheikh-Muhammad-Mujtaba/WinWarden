@@ -4,6 +4,8 @@
 #include "core/resource_policy.hpp"
 #include "core/notification_policy.hpp"
 #include "core/storage_usage.hpp"
+#include "core/duplicates.hpp"
+#include <algorithm>
 
 #include <iostream>
 #include <stdexcept>
@@ -208,7 +210,64 @@ int main() {
             for (std::uint64_t id = 1; id <= 5000; ++id) require(ids.insert(id * 7919), "New IDs are inserted");
             require(!ids.insert(7919) && ids.insert(0) && ids.size() == 5000, "Duplicate IDs rejected, zero ignored");
         }
-        std::cout << "PASS: counting, hash-history, response gates, file-name heuristics, scan planning, resource and notification policy, storage usage\n";
+        // Duplicate finder policy (M14).
+        {
+            using namespace zeroday::dupes;
+            const Exclusions rules;
+            require(exclude_file("a.bin", 0, rules) == Reason::empty, "Empty files are skipped");
+            require(exclude_file("a.bin", kDefaultMinimumBytes - 1, rules) == Reason::too_small, "Below the minimum size");
+            for (const auto* secret : {".env", ".env.local", "server.PEM", "tls.key", "cert.pfx", "id_rsa", "id_rsa.pub", ".npmrc", ".pypirc", "credentials.json"})
+                require(exclude_file(secret, kDefaultMinimumBytes, rules) == Reason::secret, (std::string("Secret excluded: ") + secret).c_str());
+            require(exclude_file("environment.txt", kDefaultMinimumBytes, rules) == Reason::none, "Ordinary file included");
+            Exclusions open = rules;
+            open.secrets = false;
+            require(exclude_file(".env", kDefaultMinimumBytes, open) == Reason::none, "Secret rule can be turned off");
+            require(exclude_folder("node_modules", false, rules) == Reason::dependency_tree, "node_modules excluded");
+            require(exclude_folder("__pycache__", false, rules) == Reason::dependency_tree, "__pycache__ excluded");
+            require(exclude_folder(".git", false, rules) == Reason::tool_data && exclude_folder("AppData", false, rules) == Reason::tool_data,
+                    "Tool data excluded");
+            require(exclude_folder("Windows", true, rules) == Reason::tool_data && exclude_folder("Windows", false, rules) == Reason::none,
+                    "Windows only at a drive root");
+            require(exclude_folder("Program Files (x86)", true, rules) == Reason::tool_data, "Program Files excluded at a drive root");
+            require(exclude_folder("Photos", false, rules) == Reason::none, "Ordinary folder included");
+            require(is_project_marker("package.json", false) && is_project_marker(".git", true) && is_project_marker("App.sln", false) &&
+                    is_project_marker("build.gradle.kts", false) && is_project_marker("CMakeLists.txt", false), "Project markers");
+            require(!is_project_marker(".git", false) && !is_project_marker("notes.json", false), "Not project markers");
+            require(is_protected_path("C:\\Windows\\System32\\a.dll") && is_protected_path("C:\\Users\\a\\AppData\\x.bin") &&
+                    is_protected_path("D:\\code\\node_modules\\x.js") && !is_protected_path("D:\\Photos\\a.jpg"), "Protected paths");
+            require(is_disposable_path("C:\\Users\\a\\Downloads\\a.zip") && is_disposable_path("C:\\Users\\a\\Desktop\\a.zip") &&
+                    !is_disposable_path("C:\\Users\\a\\Documents\\a.zip") && !is_disposable_path("C:\\Downloads"), "Disposable paths");
+            require(wasted_bytes(100, 3) == 200 && wasted_bytes(100, 1) == 0, "Wasted bytes keep one copy");
+            const std::vector<Copy> copies{
+                {"C:\\Users\\a\\Downloads\\photo.jpg", 3000, 3000, false, false},
+                {"D:\\Archive\\2020\\photo.jpg", 1000, 1000, false, false},
+                {"D:\\Photos\\photo.jpg", 2000, 500, false, false},
+            };
+            auto chosen = smart_select(copies, Strategy::keep_newest, {});
+            require(chosen.keep == 0 && !chosen.remove[0] && chosen.remove[1] && chosen.remove[2], "Keep newest");
+            chosen = smart_select(copies, Strategy::keep_oldest, {});
+            require(chosen.keep == 1 && keeps_one(chosen.remove), "Keep oldest");
+            chosen = smart_select(copies, Strategy::keep_shortest_path, {});
+            require(chosen.keep == 2, "Keep shortest path");
+            chosen = smart_select(copies, Strategy::keep_preferred_folder, {"d:/archive"});
+            require(chosen.keep == 1, "Keep preferred folder (case-insensitive, either slash)");
+            chosen = smart_select(copies, Strategy::remove_from_downloads_first, {});
+            require(chosen.keep == 2 && chosen.remove[0], "Remove from Downloads first, newest of the rest kept");
+            const std::vector<Copy> tied{{"D:\\b\\x.bin", 5, 5, false, false}, {"D:\\a\\x.bin", 5, 5, false, false}};
+            require(smart_select(tied, Strategy::keep_newest, {}).keep == 1, "Lexical path breaks a full tie");
+            std::vector<Copy> guarded = copies;
+            guarded[1].protected_location = true;
+            chosen = smart_select(guarded, Strategy::keep_newest, {});
+            require(!chosen.remove[1] && chosen.remove[2] && chosen.reason.find("protected") != std::string::npos,
+                    "Protected copies are never pre-selected");
+            std::vector<Copy> review = copies;
+            for (auto& copy : review) copy.open_finding = true;
+            chosen = smart_select(review, Strategy::keep_newest, {});
+            require(std::none_of(chosen.remove.begin(), chosen.remove.end(), [](bool r) { return r; }), "Open findings are never pre-selected");
+            require(!keeps_one({true, true}) && !keeps_one({}) && keeps_one({true, false}), "Keep-one invariant");
+            require(smart_select({copies[0]}, Strategy::keep_newest, {}).remove == std::vector<bool>{false}, "A single copy is kept");
+        }
+        std::cout << "PASS: counting, hash-history, response gates, file-name heuristics, scan planning, resource and notification policy, storage usage, duplicates\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';

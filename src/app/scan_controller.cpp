@@ -957,11 +957,17 @@ ScanController::ScanController(bool storage_ready, QString database_path, QObjec
       ui_(storage_ready_, &observation_model_, &finding_model_, &investigation_, this),
       jobs_(storage_ready_, database_path_, this, &investigation_, &response_, this),
       elevation_(storage_ready_, this),
-      notifications_(storage_ready_, database_path_, this), storage_(this) {
+      notifications_(storage_ready_, database_path_, this), storage_(this),
+      duplicates_(storage_ready_ ? database_path_ : QString(), &ui_, this) {
     connect(&storage_, &StorageController::finished, this, [this](bool complete, const QString& summary) {
         notifications_.post(NoticeKind::scan_finished, complete ? NoticeSeverity::info : NoticeSeverity::warning,
                             complete ? tr("Storage usage measured") : tr("Storage usage partly measured"), summary,
                             QStringLiteral("StoragePage"));
+    });
+    connect(&duplicates_, &DuplicateController::finished, this, [this](bool complete, const QString& summary) {
+        notifications_.post(NoticeKind::scan_finished, complete ? NoticeSeverity::info : NoticeSeverity::warning,
+                            complete ? tr("Duplicate search finished") : tr("Duplicate search partly finished"), summary,
+                            QStringLiteral("DuplicatesPage"));
     });
     progress_timer_.setInterval(250);
     connect(&progress_timer_, &QTimer::timeout, this, &ScanController::progressChanged);

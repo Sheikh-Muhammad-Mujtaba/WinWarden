@@ -142,6 +142,19 @@ int main(int argc, char** argv) {
         check(!scanner.running() && investigationAtLaunch && !investigationAtLaunch->busy(), "Launch starts no scan or collector");
         check(runner && !runner->active() && runner->queued() == 0, "Launch queues no checks");
     }
+    QStringList pageFiles;
+    {
+        const auto pagesValue = window->property("pages");
+        const auto list = pagesValue.toList();
+        if (!list.isEmpty()) for (const auto& page : list) pageFiles << page.toMap().value("file").toString();
+        else {
+            const auto array = pagesValue.value<QJSValue>();
+            for (int i = 0; i < array.property("length").toInt(); ++i) pageFiles << array.property(i).property("file").toString();
+        }
+    }
+    const auto pageOf = [&pageFiles](const char* file) { return static_cast<int>(pageFiles.indexOf(QString::fromLatin1(file))); };
+    for (const auto* file : {"OverviewPage", "ScanCenterPage", "FindingsPage", "FilesPage", "StoragePage", "DuplicatesPage", "SettingsPage"})
+        check(pageOf(file) >= 0, QStringLiteral("Navigation lists %1").arg(QString::fromLatin1(file)));
     const QDir captures(QDir::current().filePath(QStringLiteral("redesign-%1pct").arg(qRound(window->devicePixelRatio()*100))));
     QDir().mkpath(captures.path());
     const QList<QSize> sizes{{840,640},{899,700},{900,700},{999,700},{1000,700},{1280,800},{1400,900},{1600,1000}};
@@ -174,7 +187,7 @@ int main(int argc, char** argv) {
                 {"mapPoints", QVariantList{QVariantMap{{"ip", "2001:db8::2"}, {"label", "Synthetic map point"}, {"latitude", 30}, {"longitude", 40}}}}
             });
             // Storage usage: a prepared result; no disk is walked in UI tests.
-            auto analyzer = std::make_shared<zeroday::storage::Analyzer>("C:\Synthetic");
+            auto analyzer = std::make_shared<zeroday::storage::Analyzer>("C:\\Synthetic");
             auto parent = analyzer->root();
             for (int depth = 0; depth < 4; ++depth) parent = analyzer->add_folder(parent, std::string(60, char('a' + depth)));
             for (int n = 0; n < 40; ++n)
@@ -183,6 +196,24 @@ int main(int argc, char** argv) {
             analyzer->add_unreadable(parent, "Access denied: not counted");
             analyzer->finish();
             qobject_cast<zeroday::StorageController*>(scanner.storage())->adoptResult(analyzer, "C:/Synthetic", 1234);
+            // Duplicates: prepared groups; no disk is read in UI tests.
+            zeroday::DuplicateScanResult dupes;
+            for (int g = 0; g < 3; ++g) {
+                zeroday::DuplicateGroupInfo group;
+                group.sha256 = QString(64, QChar('a' + g));
+                group.size = 1048576ULL * (g + 1);
+                group.openFinding = g == 2;
+                for (int c = 0; c < 3; ++c)
+                    group.copies.append({"C:\\Synthetic\\" + QString(80, QChar('d')) + QString("\\copy%1-%2.mp4").arg(g).arg(c),
+                                         1700000000000LL + c, 1600000000000LL, c == 1, c == 0, c == 2 ? 2 : 0});
+                dupes.groups.append(group);
+            }
+            dupes.excluded[static_cast<std::size_t>(zeroday::dupes::Reason::secret)] = 4;
+            dupes.unreadableFolders = 1;
+            dupes.problems.append("C:\\Synthetic\\" + QString(90, QChar('p')) + " — Access denied: not checked");
+            auto* duplicateController = qobject_cast<zeroday::DuplicateController*>(scanner.duplicates());
+            duplicateController->adoptResult(dupes);
+            duplicateController->smartSelect(0);
         }
         for (bool dark : {false,true}) {
             window->setProperty("darkMode", dark);
@@ -191,10 +222,10 @@ int main(int argc, char** argv) {
                 const auto pagesValue = window->property("pages");
                 int pageCount = static_cast<int>(pagesValue.toList().size());
                 if (!pageCount) pageCount = pagesValue.value<QJSValue>().property("length").toInt();
-                check(pageCount == 9, "Nine navigation pages");
+                check(pageCount == pageFiles.size(), "Navigation page count is stable");
                 for (int page = 0; page < pageCount; ++page) {
                     window->setProperty("currentPage", page); settle(); ++scenarios;
-                    if (populated && page == 2) {
+                    if (populated && page == pageOf("FindingsPage")) {
                         if (auto* list = visualItem(window->contentItem(),"findingsTable")) {
                             list->setProperty("currentIndex",0); list->forceActiveFocus(Qt::TabFocusReason);
                             QKeyEvent enter(QEvent::KeyPress,Qt::Key_Return,Qt::NoModifier);
@@ -220,7 +251,11 @@ int main(int argc, char** argv) {
                     check(scrollbar && qAbs(scrollbar->height()-viewport->property("availableHeight").toReal()) <= 1,scenario + " scrollbar fills viewport");
                     check(scrollbar && scrollbar->x() >= viewport->width()-scrollbar->width()-1,scenario + " scrollbar stays at trailing edge");
                     inspect(window->contentItem(), window, scenario);
-                    if (populated && page == 5) {
+                    if (populated && page == pageOf("DuplicatesPage")) {
+                        auto* groups = visualItem(window->contentItem(), "duplicateGroups");
+                        check(groups && groups->property("count").toInt() == 3, scenario + " duplicate groups listed");
+                    }
+                    if (populated && page == pageOf("StoragePage")) {
                         if (auto* results = visualItem(window->contentItem(), "storageResults")) {
                             for (int view = 1; view <= 3; ++view) {
                                 results->setProperty("view", view); settle();
@@ -229,7 +264,7 @@ int main(int argc, char** argv) {
                             results->setProperty("view", 0); settle();
                         } else check(false, "Storage results exist in visual tree");
                     }
-                    if (!populated && page == 1) {
+                    if (!populated && page == pageOf("ScanCenterPage")) {
                         auto* start = visualItem(window->contentItem(), "startInventory");
                         check(start && !start->property("enabled").toBool(), "File system Start must be disabled without a target");
                     }
@@ -255,19 +290,20 @@ int main(int argc, char** argv) {
         QKeyEvent press(QEvent::KeyPress, code, modifiers, text), release(QEvent::KeyRelease, code, modifiers, text);
         QCoreApplication::sendEvent(window,&press); QCoreApplication::sendEvent(window,&release); settle();
     };
-    auto* nav = window->contentItem()->findChild<QQuickItem*>("nav8");
+    const auto settingsNav = QStringLiteral("nav%1").arg(pageOf("SettingsPage"));
+    auto* nav = window->contentItem()->findChild<QQuickItem*>(settingsNav);
     if (!nav) {
-        std::function<QQuickItem*(QQuickItem*)> findVisual = [&](QQuickItem* item) -> QQuickItem* { if (item->objectName()=="nav8") return item; for (auto* child:item->childItems()) if (auto* found=findVisual(child)) return found; return nullptr; };
+        std::function<QQuickItem*(QQuickItem*)> findVisual = [&](QQuickItem* item) -> QQuickItem* { if (item->objectName()==settingsNav) return item; for (auto* child:item->childItems()) if (auto* found=findVisual(child)) return found; return nullptr; };
         nav = findVisual(window->contentItem());
     }
     check(nav, "Settings sidebar control exists");
-    if (nav) { nav->forceActiveFocus(Qt::TabFocusReason); key(Qt::Key_Space); check(window->property("currentPage").toInt()==8,"Keyboard sidebar activation"); }
+    if (nav) { nav->forceActiveFocus(Qt::TabFocusReason); key(Qt::Key_Space); check(window->property("currentPage").toInt()==pageOf("SettingsPage"),"Keyboard sidebar activation"); }
     key(Qt::Key_K, Qt::ControlModifier);
     auto* palette = window->findChild<QObject*>("commandPalette");
     check(palette && palette->property("opened").toBool(), "Ctrl+K opens commands");
     auto* search = visualItem(window->contentItem(),"commandSearch");
     check(search,"Command search exists in visual tree");
-    if (search) { search->setProperty("text","Files"); key(Qt::Key_Return); check(window->property("currentPage").toInt()==3,"Enter opens matched command"); }
+    if (search) { search->setProperty("text","Files"); key(Qt::Key_Return); check(window->property("currentPage").toInt()==pageOf("FilesPage"),"Enter opens matched command"); }
     auto* fileSearch = visualItem(window->contentItem(),"fileSearch");
     check(fileSearch,"File search exists in visual tree");
     if (fileSearch) {

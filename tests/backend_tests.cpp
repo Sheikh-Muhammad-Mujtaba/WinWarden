@@ -28,6 +28,7 @@
 #include <QThread>
 #include <QSet>
 #include <QSysInfo>
+#include <QTimeZone>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QTemporaryDir>
@@ -897,6 +898,119 @@ int main(int argc, char** argv) {
             SetFileSecurityW(locked.c_str(), DACL_SECURITY_INFORMATION | UNPROTECTED_DACL_SECURITY_INFORMATION, &descriptor);
         }
 #endif
+    }
+    {
+        // Duplicate finder (M14): synthetic tree, read-only. It lives in the test's working
+        // folder, because everything under %TEMP% is inside AppData, a protected location
+        // where Smart select never marks copies.
+        const auto tree = QDir::current().filePath("dupe-fixture-" + uuid());
+        const auto bytes = [](char seed, int size) {
+            QByteArray data(size, '\0');
+            for (int i = 0; i < size; ++i) data[i] = static_cast<char>(seed + (i * 31) % 97);
+            return data;
+        };
+        const auto photo = bytes('a', 200 * 1024);
+        const auto video = bytes('v', 1024 * 1024);
+        auto nearly = bytes('n', 300 * 1024);
+        write(tree + "/A/photo.jpg", photo);
+        write(tree + "/B/photo-copy.jpg", photo);
+        write(tree + "/V1/clip.mp4", video);
+        write(tree + "/V2/clip.mp4", video);
+        write(tree + "/V3/clip (1).mp4", video);
+        write(tree + "/N/one.bin", nearly);
+        nearly[150 * 1024] = static_cast<char>(nearly[150 * 1024] + 1);  // same size and ends, different middle
+        write(tree + "/N/two.bin", nearly);
+        write(tree + "/S/.env", bytes('e', 70 * 1024));
+        write(tree + "/S2/.env", bytes('e', 70 * 1024));
+        write(tree + "/code/node_modules/pkg/a.bin", photo);
+        write(tree + "/project/package.json", "{}");
+        write(tree + "/project/copy.jpg", photo);
+        write(tree + "/small/a.txt", bytes('s', 1024));
+        write(tree + "/small/b.txt", bytes('s', 1024));
+        write(tree + "/empty/a", "");
+        write(tree + "/empty/b", "");
+        const auto setModified = [&](const QString& path, qint64 seconds) {
+            QFile file(path);
+            check(file.open(QIODevice::ReadWrite) &&
+                  file.setFileTime(QDateTime::fromSecsSinceEpoch(seconds, QTimeZone::UTC), QFileDevice::FileModificationTime),
+                  "Set fixture time: " + path);
+        };
+        setModified(tree + "/V1/clip.mp4", 1600000000);
+        setModified(tree + "/V2/clip.mp4", 1700000000);
+        setModified(tree + "/V3/clip (1).mp4", 1650000000);
+#ifdef Q_OS_WIN
+        check(CreateHardLinkW(QDir::toNativeSeparators(tree + "/A/photo-link.jpg").toStdWString().c_str(),
+                              QDir::toNativeSeparators(tree + "/A/photo.jpg").toStdWString().c_str(), nullptr), "Duplicate hard-link fixture");
+#endif
+        zeroday::DuplicateController dupes(dbPath, nullptr);
+        auto runOnce = [&] {
+            bool done = false;
+            const auto connection = QObject::connect(&dupes, &zeroday::DuplicateController::finished, [&](bool, const QString&) { done = true; });
+            const bool started = dupes.start({tree});
+            QElapsedTimer clock; clock.start();
+            while (started && !done && clock.elapsed() < 30000) { QCoreApplication::processEvents(); QThread::msleep(1); }
+            dupes.waitForIdle();
+            QCoreApplication::processEvents();
+            QObject::disconnect(connection);
+            return started && done;
+        };
+        check(!dupes.start({root + "/missing-folder"}), "Duplicate search refuses a missing folder");
+        check(runOnce(), "Duplicate search finishes");
+        auto& model = dupes.model();
+        auto summary = dupes.summary();
+        check(summary.value("groups").toInt() == 2, "Two duplicate groups: " + summary.value("groups").toString());
+        check(summary.value("files").toInt() == 5, "Five files in groups (hard link collapsed): " + summary.value("files").toString());
+        check(summary.value("wasted").toULongLong() == 2ULL * 1024 * 1024 + 200 * 1024, "Wasted bytes keep one copy per group");
+        const auto row = [&](int r, int role) { return model.data(model.index(r), role); };
+        check(row(0, zeroday::DuplicateGroupModel::CopyCountRole).toInt() == 3, "Largest waste is listed first");
+        QStringList coverage;
+        for (const auto& item : dupes.coverage()) coverage << item.toMap().value("label").toString() + "=" + item.toMap().value("count").toString();
+        const auto joined = coverage.join("; ");
+        check(joined.contains("Secret or configuration file=2"), "Secrets excluded and counted: " + joined);
+        check(joined.contains("Dependency or build folder=1"), "node_modules excluded and counted: " + joined);
+        check(joined.contains("Code project=1"), "Code project skipped as a unit: " + joined);
+        check(joined.contains("Smaller than the minimum size=2") && joined.contains("Empty file=2"), "Small and empty files skipped: " + joined);
+#ifdef Q_OS_WIN
+        check(joined.contains("Hard-linked names"), "Hard links reported, not counted as duplicates: " + joined);
+#endif
+        // Smart select: keep newest; the keep-one invariant cannot be broken by hand.
+        dupes.smartSelect(0);
+        summary = dupes.summary();
+        check(summary.value("selectedFiles").toInt() == 3, "Smart select marks all but one copy per group");
+        const auto copies = row(0, zeroday::DuplicateGroupModel::CopiesRole).toList();
+        int kept = -1;
+        for (int i = 0; i < copies.size(); ++i) if (!copies[i].toMap().value("remove").toBool()) kept = i;
+        check(kept >= 0 && copies[kept].toMap().value("path").toString().contains("V2"), "Newest modified copy is kept");
+        check(!dupes.setRemove(0, kept, true), "Removing the last kept copy is refused");
+        check(dupes.status().contains("at least one"), "Refusal explains the keep-one rule");
+        check(dupes.setRemove(0, (kept + 1) % 3, false) && dupes.setRemove(0, kept, true), "Swapping the kept copy by hand works");
+        dupes.clearSelection();
+        check(dupes.summary().value("selectedFiles").toInt() == 0, "Clear marks");
+        dupes.setFilter({}, {}, ".jpg", 0);
+        check(dupes.summary().value("shown").toInt() == 1, "Extension filter");
+        dupes.setFilter({}, {}, {}, 1);
+        check(dupes.summary().value("shown").toInt() == 1, "Minimum size filter");
+        dupes.setFilter({}, {}, {}, 0);
+        // Second run reuses cached hashes for unchanged files.
+        check(runOnce() && dupes.status().contains("reused") && !dupes.status().contains("(0 reused)"), "Second search reuses hashes: " + dupes.status());
+        dupes.setExcludeSecrets(false);
+        check(runOnce() && dupes.summary().value("groups").toInt() == 3, "Turning off the secret rule includes .env files");
+        // The same files under AppData are found but never pre-selected.
+        const auto guarded = root + "/AppData-guard";
+        write(guarded + "/one.bin", video);
+        write(guarded + "/two.bin", video);
+        zeroday::DuplicateController protectedRun(dbPath, nullptr);
+        bool protectedDone = false;
+        QObject::connect(&protectedRun, &zeroday::DuplicateController::finished, [&](bool, const QString&) { protectedDone = true; });
+        check(protectedRun.start({guarded}), "Protected-location search starts");
+        QElapsedTimer protectedClock; protectedClock.start();
+        while (!protectedDone && protectedClock.elapsed() < 30000) { QCoreApplication::processEvents(); QThread::msleep(1); }
+        protectedRun.waitForIdle();
+        QCoreApplication::processEvents();
+        protectedRun.smartSelect(0);
+        check(protectedRun.summary().value("groups").toInt() == 1 && protectedRun.summary().value("selectedFiles").toInt() == 0,
+              "Copies under AppData are never pre-selected");
+        QDir(tree).removeRecursively();
     }
     std::cout << checks << " backend fixture assertions; " << failures << " failures.\n";
     return failures ? 1 : 0;

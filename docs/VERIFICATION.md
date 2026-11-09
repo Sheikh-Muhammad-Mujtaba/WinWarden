@@ -6,6 +6,34 @@ Verification results are recorded after execution below. An unexecuted check is
 not a pass. Qt 6.8.3 MSVC x64 is now installed locally and the desktop target
 has been built, linted, deployed, and startup-smoke tested.
 
+## M14 Duplicate finder — 2026-11-10
+
+Branch `feat/m14-duplicates`. Desktop build and CTest 7/7 (UI runs cover 10
+pages: 320 scenarios per scale; pages are now looked up by file name, not
+index); core 2/2; schema 21/21.
+
+Core: secret, empty and minimum-size file rules and their toggle; dependency,
+tool and drive-root system folder rules; project markers; protected and
+disposable paths; wasted bytes; every Smart select strategy, the full-tie
+lexical break, protected copies and open findings never marked, keep-one
+invariant, single copy.
+
+Backend: a synthetic tree with two real duplicate groups (3 x 1 MiB and
+2 x 200 KiB plus an NTFS hard link), a same-size/same-ends file that differs in
+the middle, `.env` files, a `node_modules` copy, a code project copy, small and
+empty files. Exactly two groups and five files are reported, waste keeps one
+copy per group, every exclusion is counted, the hard link is reported and not
+counted, keep-newest keeps the newest copy, removing the last kept copy is
+refused with an explanation, swapping the kept copy works, marks clear, filters
+work, a second run reuses cached hashes, turning off the secret rule adds the
+`.env` group, and copies under AppData are found but never pre-selected.
+
+Also fixed: the expanded sidebar's footer was clipped at 1000x700 once ten
+pages existed; the navigation list now scrolls.
+
+Not verified: whole-drive or all-drive runs on this PC, cloud placeholders, and
+the page by hand.
+
 ## M13 Storage usage — 2026-11-10
 
 Branch `feat/m13-storage-usage`. Desktop build without warnings, CTest 7/7

@@ -1,18 +1,14 @@
 #include "app/storage_controller.hpp"
+#include "platform/explorer.hpp"
 #include "platform/local_paths.hpp"
 #include "platform/storage_walk.hpp"
 
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFileInfo>
-#include <QProcess>
 #include <algorithm>
 #include <utility>
 
-#ifdef Q_OS_WIN
-#define NOMINMAX
-#include <windows.h>
-#endif
 
 namespace zeroday {
 namespace {
@@ -246,22 +242,10 @@ void StorageController::openParent() {
 }
 
 bool StorageController::reveal(const QString& path) {
-    const QFileInfo info(QDir::fromNativeSeparators(path));
-    if (path.isEmpty() || path.contains(u'"') || !info.isAbsolute() || !info.exists() ||
-        !localPathProblem(info.absolutePath()).isEmpty()) {
-        status_ = tr("This item is no longer available."); emit changed(); return false;
-    }
-#ifdef Q_OS_WIN
-    QProcess explorer;
-    wchar_t windows[MAX_PATH]{};
-    const auto length = GetSystemWindowsDirectoryW(windows, MAX_PATH);
-    if (length == 0 || length >= MAX_PATH) return false;
-    explorer.setProgram(QDir::fromNativeSeparators(QString::fromWCharArray(windows, length)) + QStringLiteral("/explorer.exe"));
-    explorer.setNativeArguments(QStringLiteral("/select,\"%1\"").arg(QDir::toNativeSeparators(info.absoluteFilePath())));
-    return explorer.startDetached();
-#else
-    return QProcess::startDetached(QStringLiteral("xdg-open"), {info.absolutePath()});
-#endif
+    if (revealInFileManager(path)) return true;
+    status_ = tr("This item is no longer available.");
+    emit changed();
+    return false;
 }
 
 } // namespace zeroday

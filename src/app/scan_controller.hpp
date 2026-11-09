@@ -13,6 +13,7 @@
 #include "app/elevation.hpp"
 #include "app/notifications.hpp"
 #include "app/storage_controller.hpp"
+#include "app/duplicate_controller.hpp"
 
 #include <QAbstractListModel>
 #include <QDateTime>
@@ -247,6 +248,7 @@ class ScanController final : public QObject {
     Q_PROPERTY(QObject* elevation READ elevation CONSTANT)
     Q_PROPERTY(QObject* notifications READ notifications CONSTANT)
     Q_PROPERTY(QObject* storage READ storage CONSTANT)
+    Q_PROPERTY(QObject* duplicates READ duplicates CONSTANT)
     Q_PROPERTY(bool darkTheme READ darkTheme WRITE setDarkTheme NOTIFY themeChanged)
 
 public:
@@ -284,6 +286,7 @@ public:
     [[nodiscard]] QObject* notifications() { return &notifications_; }
     NotificationCenter& notificationCenter() { return notifications_; }
     [[nodiscard]] QObject* storage() { return &storage_; }
+    [[nodiscard]] QObject* duplicates() { return &duplicates_; }
     bool darkTheme() const { return dark_theme_; }
     void setDarkTheme(bool value);
 
@@ -342,6 +345,7 @@ private:
     ElevationState elevation_;
     NotificationCenter notifications_;
     StorageController storage_;
+    DuplicateController duplicates_;
     quint64 scan_review_findings_ = 0, scan_known_malicious_ = 0;
     QPointer<QThread> scan_thread_;
     QPointer<FileScanWorker> worker_;
