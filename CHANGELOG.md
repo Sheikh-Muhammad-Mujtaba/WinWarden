@@ -1,0 +1,44 @@
+# Changelog
+
+All notable changes to ZeroDay Scanner are recorded here, following
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
+semantic versioning once releases are tagged. The 2026-11-07 interface redesign
+audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
+
+## [Unreleased]
+
+### Added
+
+- **Mark as safe** (milestone M7): trust a finding's exact content (SHA-256)
+  with an optional note. Later scans still record the file and the rule that
+  fired, but list it as *Trusted* instead of needing review, on any path where
+  the same bytes appear. Changed content is checked again.
+- Bulk "Mark selected as safe" on the Findings page, through a confirmation
+  dialog that lists every path and hash.
+- Settings → Trusted files: list, revoke, export and import (JSON, version 1).
+- "Look up on VirusTotal" opens the hash in the user's browser after a
+  disclosure; the app itself never contacts VirusTotal.
+- Offline catalog-signature verification for Windows files
+  (`src/platform/file_signature.*`), recording the signer as evidence.
+- Schema version 3 (`003_trust.sql`): `trusted_content`, one active entry per hash.
+- New rules: `padded-double-extension` and `bidi-control-in-launchable-name`.
+
+### Changed
+
+- The double-extension rule now applies only to types a person opens directly
+  (`.exe`, `.scr`, `.bat`, `.js`, `.vbs`, `.ps1`, `.hta`, `.lnk`, …) and only when
+  a document/media extension sits directly before the real one. `.dll` and
+  `.sys` are no longer flagged, which removes false positives such as
+  `C:\Windows\WinSxS\…\Windows.Data.Pdf.dll`.
+- Name-only heuristics on Microsoft-signed files in WinSxS, System32, SysWOW64
+  and servicing are recorded as *Info* instead of *Medium*.
+- File-name heuristics moved to the portable core (`src/core/file_rules.*`)
+  with unit tests. Heuristic rule version is now 3.
+- Saved filesystem reports now show the rule id instead of the extension.
+- `scripts/build.ps1` adds the Visual Studio Installer folder to its own
+  process PATH so `VsDevCmd.bat` can find `vswhere.exe`.
+
+### Security
+
+- A published spyware or vulnerable-driver indicator match can never be marked
+  safe; if trusted content later matches one, it returns to review with a warning.

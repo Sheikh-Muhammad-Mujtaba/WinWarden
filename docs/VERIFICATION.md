@@ -6,7 +6,29 @@ Verification results are recorded after execution below. An unexecuted check is
 not a pass. Qt 6.8.3 MSVC x64 is now installed locally and the desktop target
 has been built, linted, deployed, and startup-smoke tested.
 
-## Current Windows acceptance — 2026-11-07 continuation
+## M7 false-positive fix and Mark as safe — 2026-11-09
+
+Branch `feat/m7-false-positive-trust`. Commands and results on this machine:
+
+- `./scripts/build.ps1 -Preset core-debug`: built; `core_policy_and_counts` passed,
+  including dotted Windows names, `invoice.pdf.exe`, padded and U+202E names,
+  startup/temp/macro rules and system-location detection.
+- `python tests/test_schema.py`: 16 tests passed (schema version 3, one active
+  trust per hash, note/hash/time constraints, trust leaves verdicts unchanged).
+- `./scripts/build.ps1 -Preset desktop-release -QtRoot C:\Qt.8.3\msvc2022_64`:
+  built without warnings; CTest 6/6 passed. `backend_synthetic_fixtures` covers
+  trust across two paths with the same bytes, refusal to trust a published
+  indicator match, rescan showing Trusted, revoke with retained history,
+  export/import round-trip, foreign file refusal, changed content re-checked,
+  and an offline Microsoft signature on `C:\Windows\System32\kernel32.dll`
+  (read only). The four responsive QML runs (100/125/150/200%) passed.
+
+Not verified: the new trust dialog, bulk selection, Trusted files panel and
+VirusTotal dialog by hand in the running app; QML lint for this change; a real
+whole-drive rescan confirming the reported WinSxS findings no longer appear.
+Fixtures under `%TEMP%` showed the dotted DLL is still reported by the separate
+temp-executable rule there, which is intended.
+
 
 The entries below supersede the older initialization-only limits later in this
 document. Current build: Qt 6.8.3 MSVC x64, Windows, native YARA-X C API 1.21.0.

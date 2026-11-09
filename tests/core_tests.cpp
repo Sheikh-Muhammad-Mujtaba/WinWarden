@@ -1,4 +1,5 @@
 #include "core/domain.hpp"
+#include "core/file_rules.hpp"
 
 #include <iostream>
 #include <stdexcept>
@@ -63,7 +64,33 @@ int main() {
         finding.kind = ArtifactKind::local_file;
         finding.disposition = Disposition::deleted;
         require(!can_request_action(finding, FileAction::permanent_delete, context).allowed, "Reject repeat delete");
-        std::cout << "PASS: counting, hash-history semantics, and response domain gates\n";
+        // File-name heuristics: Windows dotted names are not lures (2026-11-09 false positive).
+        require(!classify_local_file(
+            "C:/Windows/WinSxS/wow64_microsoft-windows-data-pdf_31bf3856ad364e35_10.0.19041.7807_none/Windows.Data.Pdf.dll"),
+            "Windows.Data.Pdf.dll is not a double-extension lure");
+        require(!classify_local_file("D:/lib/report.pdf.sys"), "Drivers are not user-launched lures");
+        const auto lure = classify_local_file("C:/Users/x/Downloads/Invoice.PDF.exe");
+        require(lure && lure->rule_id == "double-extension-executable-or-script" && lure->name_only,
+            "invoice.pdf.exe is a double-extension lure");
+        const auto padded = classify_local_file("C:/Users/x/Downloads/invoice.pdf      .scr");
+        require(padded && padded->rule_id == "padded-double-extension", "Padding before real extension");
+        const auto bidi = classify_local_file("C:/Users/x/Downloads/photo\xE2\x80\xAEgpj.exe");
+        require(bidi && bidi->rule_id == "bidi-control-in-launchable-name", "Right-to-left override in name");
+        require(!classify_local_file("C:/Users/x/notes.v2.exe"), "Non-decoy inner extension is not a lure");
+        require(!classify_local_file("C:/Users/x/.exe"), "Dot-only name is not a double extension");
+        const auto startup = classify_local_file(
+            "C:/Users/x/AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup/run.cmd");
+        require(startup && startup->evidence == "persistence" && !startup->name_only, "Startup persistence");
+        const auto temp = classify_local_file("C:\\Users\\x\\AppData\\Local\\Temp\\setup.exe");
+        require(temp && temp->rule_id == "temp-executable-or-script", "Temp executable with backslashes");
+        const auto macro = classify_local_file("C:/Users/x/Documents/budget.XLSM");
+        require(macro && macro->rule_id == "macro-enabled-office-document", "Macro document");
+        require(is_windows_system_location("C:\\Windows\\WinSxS\\a\\b.dll"), "WinSxS is a system location");
+        require(is_windows_system_location("c:/windows/system32/kernel32.dll"), "System32 is a system location");
+        require(!is_windows_system_location("C:/Users/x/Windows/System32Copy/a.dll"), "Lookalike folder is not system");
+        require(!has_bidi_control("plain-name.exe"), "Plain ASCII has no direction controls");
+        require(is_user_launchable_extension(".LNK") && !is_user_launchable_extension(".dll"), "Launchable set");
+        std::cout << "PASS: counting, hash-history semantics, response gates and file-name heuristics\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';

@@ -36,6 +36,32 @@ PageFrame {
         UiText { text: page.app.investigation.patternsAvailable ? qsTr("Optional YARA-X pattern engine is available.") : qsTr("Optional YARA-X pattern engine is unavailable in this build."); Layout.fillWidth: true }
         UiText { text: qsTr("No automatic uploads, active port scanning or request capture. Indicator matches are evidence for review, not proof of execution."); color: Theme.textMuted; Layout.fillWidth: true }
     }
+    Panel {
+        objectName: "trustedFiles"
+        Layout.fillWidth: true
+        UiText { text: qsTr("Trusted files"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }
+        UiText { text: qsTr("Contents you marked safe. Scans still record them but list them as Trusted instead of needing review. A published indicator match always returns to review."); color: Theme.textSecondary; Layout.fillWidth: true }
+        Flow {
+            Layout.fillWidth: true; spacing: Theme.spacing8
+            AppButton { text: qsTr("Export list"); iconName: "download"; size: "sm"; enabled: page.app.investigation.trustedContent.length > 0; onClicked: page.app.exportTrust() }
+            AppButton { text: qsTr("Import list"); iconName: "upload"; size: "sm"; enabled: !page.app.busy; onClicked: page.app.importTrust() }
+        }
+        UiText { visible: page.app.investigation.trustedContent.length === 0; text: qsTr("No trusted files yet. Use Mark as safe on a finding."); color: Theme.textMuted; Layout.fillWidth: true }
+        Repeater {
+            model: page.app.investigation.trustedContent
+            RowLayout {
+                required property var modelData
+                Layout.fillWidth: true; spacing: Theme.spacing12
+                ColumnLayout {
+                    Layout.fillWidth: true; spacing: Theme.spacing4
+                    UiText { text: modelData.examplePath || qsTr("Imported hash"); mono: true; Layout.fillWidth: true; elide: Text.ElideMiddle; wrapMode: Text.NoWrap }
+                    UiText { text: modelData.sha256; mono: true; color: Theme.textSecondary; font.pixelSize: Theme.caption; Layout.fillWidth: true; elide: Text.ElideMiddle; wrapMode: Text.NoWrap }
+                    UiText { text: [modelData.createdUtc, modelData.note].filter(Boolean).join(" · "); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
+                }
+                AppButton { text: qsTr("Revoke"); iconName: "rotate-ccw"; size: "sm"; enabled: !page.app.busy; onClicked: page.app.revokeTrust(modelData.sha256) }
+            }
+        }
+    }
     AppButton { text: qsTr("Reset preferences"); iconName: "rotate-ccw"; onClicked: page.app.resetPreferences() }
     UiText { text: qsTr("ZeroDay Scanner 0.1.0-dev · Windows desktop · Ctrl+K opens commands."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true; bottomPadding: Theme.spacing24 }
 }

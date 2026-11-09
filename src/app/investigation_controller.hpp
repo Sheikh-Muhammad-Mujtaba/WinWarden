@@ -20,6 +20,7 @@ class InvestigationController final : public QObject {
     Q_PROPERTY(QVariantList landPolygons READ landPolygons CONSTANT)
     Q_PROPERTY(QString geoStatus READ geoStatus NOTIFY changed)
     Q_PROPERTY(bool patternsAvailable READ patternsAvailable CONSTANT)
+    Q_PROPERTY(QVariantList trustedContent READ trustedContent NOTIFY trustChanged)
 public:
     InvestigationController(bool ready, QString database, QObject* parent = nullptr);
     ~InvestigationController() override;
@@ -33,6 +34,7 @@ public:
     QVariantMap contentHistory() const { return content_history_; }
     QVariantList landPolygons() const { return land_; }
     QString geoStatus() const { return geo_status_; }
+    QVariantList trustedContent() const { return trusted_; }
     bool patternsAvailable() const;
     Q_INVOKABLE void refreshDrives();
     Q_INVOKABLE void scanRegistry();
@@ -48,6 +50,13 @@ public:
     Q_INVOKABLE void lookupHash(const QString& sha256);
     Q_INVOKABLE void forgetScan(const QString& id);
     Q_INVOKABLE void importGeo(const QUrl& source);
+    // "Mark as safe": trusts exact content of the named findings. Published indicator
+    // matches and findings without a complete hash are skipped and reported.
+    Q_INVOKABLE QVariantMap trustFindings(const QStringList& findings, const QString& note);
+    Q_INVOKABLE bool revokeTrust(const QString& sha256);
+    Q_INVOKABLE void reloadTrust();
+    Q_INVOKABLE void exportTrust(const QUrl& destination);
+    Q_INVOKABLE void importTrust(const QUrl& source);
     // Runs collectors without persisting or touching real registry roots in tests.
     void setTestDrives(const QVariantList& drives) { drives_ = drives; emit drivesChanged(); }
     void setTestReport(const QVariantMap& report) { report_ = report; emit reportChanged(); emit changed(); }
@@ -59,11 +68,15 @@ private:
     QVariantMap report_;
     QVariantMap content_history_;
     QVariantList land_;
+    QVariantList trusted_;
+    void annotateTrust(QVariantMap* report);
     QString geo_status_;
     std::atomic_bool cancelled_{false};
     QPointer<QThread> thread_, drive_thread_;
 signals:
     void dispositionChanged(const QString& finding, bool ignored);
+    void trustStateChanged(const QString& sha256, bool trusted, const QString& trustedUtc, const QString& note);
+    void trustChanged();
     void changed();
     void reportChanged();
     void drivesChanged();

@@ -136,6 +136,7 @@ InvestigationController::InvestigationController(bool ready, QString database, Q
         "Offline dataset installed; refresh a network snapshot to apply it." : "No location dataset. Import licensed offline prefix data to map observed endpoints.";
     if (ready_) {
         reloadHistory();
+        reloadTrust();
         QTimer::singleShot(0, this, &InvestigationController::refreshDrives);
         auto* timer = new QTimer(this);
         timer->setInterval(15000);
@@ -216,10 +217,11 @@ void InvestigationController::loadScan(const QString& id) {
     if (query.exec() && query.next()) report_ = QJsonDocument::fromJson(query.value(0).toByteArray()).toVariant().toMap();
     else {
         report_ = {{"id", id}, {"module", "filesystem"}};
-        query.prepare("SELECT f.id, o.observed_path, f.indicator, f.indicator_tier, f.evidence_grade, f.verdict, f.explanation, f.source, o.sha256 FROM findings f LEFT JOIN file_observations o ON f.file_observation_id=o.id WHERE f.scan_id=? LIMIT 1000");
+        query.prepare("SELECT f.id, o.observed_path, f.indicator, f.indicator_tier, f.evidence_grade, f.verdict, f.explanation, f.source, o.sha256, f.rule_id FROM findings f LEFT JOIN file_observations o ON f.file_observation_id=o.id WHERE f.scan_id=? LIMIT 1000");
         query.addBindValue(id); QVariantList rows;
         if (query.exec()) while (query.next()) rows.append(QVariantMap{{"id", query.value(0)}, {"location", query.value(1)}, {"indicator", query.value(2)}, {"tier", query.value(3)},
-            {"evidence", query.value(4)}, {"verdict", query.value(5)}, {"explanation", query.value(6)}, {"source", query.value(7)}, {"sha256", query.value(8)}});
+            {"evidence", query.value(4)}, {"verdict", query.value(5)}, {"explanation", query.value(6)}, {"source", query.value(7)}, {"sha256", query.value(8)},
+            {"rule", query.value(9)}, {"artifactKind", "local_file"}});
         report_.insert("findings", rows);
         query.prepare("SELECT check_id,state,reason FROM coverage WHERE scan_id=?"); query.addBindValue(id); rows.clear();
         if (query.exec()) while (query.next()) rows.append(QVariantMap{{"check", query.value(0)}, {"state", query.value(1)}, {"reason", query.value(2)}});
@@ -246,7 +248,8 @@ void InvestigationController::loadScan(const QString& id) {
         query.addBindValue(row.value("id")); query.addBindValue(now());
         row["ignored"] = query.exec() && query.next() && query.value(0).toInt() > 0; rowValue = row;
     }
-    report_.insert("findings", rows); status_ = "Loaded saved scan " + id; emit reportChanged(); emit changed();
+    report_.insert("findings", rows); annotateTrust(&report_);
+    status_ = "Loaded saved scan " + id; emit reportChanged(); emit changed();
 }
 void InvestigationController::exportReport(const QUrl& destination) {
     if (report_.isEmpty()) { status_ = "Select a saved scan first"; emit changed(); return; }
@@ -350,5 +353,157 @@ void InvestigationController::forgetScan(const QString& id) {
     thread_ = worker;
     connect(worker, &QThread::finished, this, [this, worker] { thread_ = nullptr; busy_ = false; worker->deleteLater(); emit changed(); });
     worker->start();
+}
+namespace {
+constexpr int kMaxTrustNote = 500;
+constexpr qint64 kMaxTrustImportBytes = 4 * 1024 * 1024;
+constexpr int kMaxTrustImportEntries = 100000;
+const QRegularExpression& sha256Pattern() {
+    static const QRegularExpression pattern("^[a-f0-9]{64}$");
+    return pattern;
+}
+bool isPublishedMatch(const QString& verdict, const QString& tier, const QString& rule) {
+    return verdict == "known_malicious" || tier == "vuln-driver" || rule.startsWith("published-");
+}
+} // namespace
+
+void InvestigationController::annotateTrust(QVariantMap* report) {
+    QHash<QString, QVariantMap> active;
+    for (const auto& value : trusted_) { const auto row = value.toMap(); active.insert(row.value("sha256").toString(), row); }
+    auto rows = report->value("findings").toList();
+    for (auto& value : rows) {
+        auto row = value.toMap();
+        const auto trust = active.value(row.value("sha256").toString());
+        const bool published = isPublishedMatch(row.value("verdict").toString(), row.value("tier").toString(),
+                                                row.value("rule", row.value("ruleId")).toString());
+        row["trusted"] = !trust.isEmpty() && !published;
+        row["trustConflict"] = !trust.isEmpty() && published;
+        row["trustedUtc"] = trust.value("createdUtc");
+        row["trustNote"] = trust.value("note");
+        value = row;
+    }
+    report->insert("findings", rows);
+}
+
+void InvestigationController::reloadTrust() {
+    if (!ready_) return;
+    Db db(database_); QSqlQuery query(db.connection);
+    if (!query.exec("SELECT sha256, created_utc, note, example_path FROM trusted_content WHERE revoked_utc IS NULL ORDER BY created_utc DESC")) return;
+    trusted_.clear();
+    while (query.next()) trusted_.append(QVariantMap{{"sha256", query.value(0)}, {"createdUtc", query.value(1)},
+        {"note", query.value(2)}, {"examplePath", query.value(3)}});
+    emit trustChanged();
+}
+
+QVariantMap InvestigationController::trustFindings(const QStringList& findings, const QString& noteInput) {
+    QVariantMap result{{"trusted", 0}, {"skipped", QVariantList{}}};
+    const auto note = noteInput.trimmed();
+    if (!ready_ || busy_) { result["message"] = "Wait for the current operation to finish"; return result; }
+    if (note.size() > kMaxTrustNote) { result["message"] = "Note is longer than 500 characters"; return result; }
+    Db db(database_); QString error; QVariantList skipped; QStringList added;
+    if (!db.connection.transaction()) { result["message"] = db.connection.lastError().text(); return result; }
+    const auto created = now();
+    for (const auto& id : findings) {
+        QSqlQuery q(db.connection);
+        q.prepare("SELECT o.sha256, o.observed_path, f.verdict, f.indicator_tier, f.rule_id FROM findings f "
+                  "JOIN file_observations o ON f.file_observation_id=o.id WHERE f.id=?");
+        q.addBindValue(id);
+        if (!q.exec()) { error = q.lastError().text(); break; }
+        if (!q.next()) { skipped.append(QVariantMap{{"id", id}, {"reason", "Not a saved local-file finding"}}); continue; }
+        const auto sha = q.value(0).toString(), path = q.value(1).toString();
+        if (!sha256Pattern().match(sha).hasMatch()) { skipped.append(QVariantMap{{"id", id}, {"reason", "No complete SHA-256"}}); continue; }
+        if (isPublishedMatch(q.value(2).toString(), q.value(3).toString(), q.value(4).toString())) {
+            skipped.append(QVariantMap{{"id", id}, {"path", path}, {"reason", "Matches a published indicator; it cannot be marked safe"}});
+            continue;
+        }
+        q.finish();
+        q.prepare("SELECT 1 FROM trusted_content WHERE sha256=? AND revoked_utc IS NULL"); q.addBindValue(sha);
+        if (!q.exec()) { error = q.lastError().text(); break; }
+        if (q.next()) continue;
+        q.finish();
+        if (!sql(db.connection, "INSERT INTO trusted_content(id,sha256,created_utc,note,example_path) VALUES(?,?,?,?,?)",
+                 {uid(), sha, created, note, path}, &error)) break;
+        added.append(sha);
+    }
+    if (!error.isEmpty()) { db.connection.rollback(); result["message"] = "Could not mark as safe: " + error; return result; }
+    if (!db.connection.commit()) { result["message"] = db.connection.lastError().text(); return result; }
+    for (const auto& sha : added) emit trustStateChanged(sha, true, created, note);
+    reloadTrust(); annotateTrust(&report_); emit reportChanged();
+    result["trusted"] = static_cast<int>(added.size()); result["skipped"] = skipped;
+    result["message"] = skipped.isEmpty() ? QString("Marked %1 content hash(es) safe; evidence retained").arg(added.size())
+        : QString("Marked %1 safe; %2 skipped").arg(added.size()).arg(skipped.size());
+    status_ = result.value("message").toString(); emit changed();
+    return result;
+}
+
+bool InvestigationController::revokeTrust(const QString& input) {
+    const auto sha = input.trimmed().toLower();
+    if (!ready_ || busy_ || !sha256Pattern().match(sha).hasMatch()) return false;
+    Db db(database_); QString error;
+    if (!sql(db.connection, "UPDATE trusted_content SET revoked_utc=? WHERE sha256=? AND revoked_utc IS NULL", {now(), sha}, &error)) {
+        status_ = "Could not revoke trust: " + error; emit changed(); return false;
+    }
+    emit trustStateChanged(sha, false, {}, {});
+    reloadTrust(); annotateTrust(&report_); emit reportChanged();
+    status_ = "Trust revoked; matching findings return to review"; emit changed();
+    return true;
+}
+
+void InvestigationController::exportTrust(const QUrl& destination) {
+    const auto path = destination.toLocalFile();
+    if (!destination.isLocalFile() || path.isEmpty() || !localPathProblem(QFileInfo(path).absolutePath()).isEmpty() ||
+        (QFileInfo::exists(path) && !localPathProblem(path).isEmpty())) {
+        status_ = "Export requires a local non-reparse destination"; emit changed(); return;
+    }
+    QVariantList entries;
+    for (const auto& value : trusted_) {
+        const auto row = value.toMap();
+        entries.append(QVariantMap{{"sha256", row.value("sha256")}, {"createdUtc", row.value("createdUtc")}, {"note", row.value("note")}});
+    }
+    const QVariantMap document{{"format", "zeroday-trusted-content"}, {"version", 1}, {"entries", entries}};
+    QSaveFile file(path);
+    const auto bytes = QJsonDocument::fromVariant(document).toJson(QJsonDocument::Indented);
+    status_ = !file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()
+        ? "Trusted list export failed: " + file.errorString() : QString("Exported %1 trusted hash(es)").arg(entries.size());
+    emit changed();
+}
+
+void InvestigationController::importTrust(const QUrl& source) {
+    if (!ready_ || busy_) return;
+    const auto path = source.toLocalFile();
+    QFile input(path);
+    if (!source.isLocalFile() || !localPathProblem(path).isEmpty() || !input.open(QIODevice::ReadOnly) || input.size() > kMaxTrustImportBytes) {
+        status_ = "Select a local trusted-list JSON file under 4 MiB"; emit changed(); return;
+    }
+    const auto document = QJsonDocument::fromJson(input.readAll()).toVariant().toMap();
+    const auto entries = document.value("entries").toList();
+    if (document.value("format") != "zeroday-trusted-content" || document.value("version").toInt() != 1 || entries.size() > kMaxTrustImportEntries) {
+        status_ = "Not a ZeroDay Scanner trusted list (version 1)"; emit changed(); return;
+    }
+    Db db(database_); QString error; int added = 0, invalid = 0;
+    if (!db.connection.transaction()) { status_ = db.connection.lastError().text(); emit changed(); return; }
+    const auto created = now();
+    for (const auto& value : entries) {
+        const auto row = value.toMap();
+        const auto sha = row.value("sha256").toString().trimmed().toLower();
+        const auto note = row.value("note").toString().trimmed();
+        if (!sha256Pattern().match(sha).hasMatch() || note.size() > kMaxTrustNote) { ++invalid; continue; }
+        QSqlQuery q(db.connection);
+        q.prepare("SELECT 1 FROM trusted_content WHERE sha256=? AND revoked_utc IS NULL"); q.addBindValue(sha);
+        if (!q.exec()) { error = q.lastError().text(); break; }
+        if (q.next()) continue;
+        q.finish();
+        if (!sql(db.connection, "INSERT INTO trusted_content(id,sha256,created_utc,note) VALUES(?,?,?,?)", {uid(), sha, created, note}, &error)) break;
+        ++added;
+    }
+    if (!error.isEmpty()) { db.connection.rollback(); status_ = "Trusted list import failed: " + error; emit changed(); return; }
+    if (!db.connection.commit()) { status_ = db.connection.lastError().text(); emit changed(); return; }
+    reloadTrust();
+    for (const auto& value : trusted_) {
+        const auto row = value.toMap();
+        emit trustStateChanged(row.value("sha256").toString(), true, row.value("createdUtc").toString(), row.value("note").toString());
+    }
+    annotateTrust(&report_); emit reportChanged();
+    status_ = QString("Imported %1 trusted hash(es); %2 invalid entries skipped").arg(added).arg(invalid); emit changed();
 }
 }

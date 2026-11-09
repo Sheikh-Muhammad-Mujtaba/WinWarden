@@ -5,6 +5,8 @@
 #include "response/response_service.hpp"
 #include "app/geo_store.hpp"
 #include "platform/file_probe.hpp"
+#include "platform/file_signature.hpp"
+#include "app/investigation_controller.hpp"
 #include "app/report_store.hpp"
 #include "platform/patterns.hpp"
 #include <QRegularExpression>
@@ -79,7 +81,7 @@ int main(int argc, char** argv) {
     check(!zeroday::GeoStore::landPolygons().isEmpty(), "Bundled map outlines parse");
     const auto dbPath = root + "/database/test.sqlite";
     auto status = zeroday::initialize_database(dbPath); check(status.ready, "Schema: " + status.message);
-    { Db db(dbPath); check(db.scalar("PRAGMA user_version").toInt() == 2, "Version 2");
+    { Db db(dbPath); check(db.scalar("PRAGMA user_version").toInt() == 3, "Version 3");
       db.exec("INSERT INTO scans(id,started_utc,platform,mode,state,configuration_json) VALUES('old','2026-01-01','windows','custom','running','{}')"); }
     check(zeroday::initialize_database(dbPath).ready, "Migration idempotent");
     { Db db(dbPath); check(db.scalar("SELECT state FROM scans WHERE id='old'") == "interrupted", "Interrupted scan recovered"); }
@@ -88,7 +90,7 @@ int main(int argc, char** argv) {
       for (const auto& statement : QString::fromUtf8(schema.readAll()).split("-- statement-break", Qt::SkipEmptyParts)) db.exec(statement);
       db.exec("PRAGMA user_version=1");
       db.exec("INSERT INTO file_contents VALUES('" + hash("legacy bytes") + "',12,'2026-01-01','2026-01-01')"); }
-    check(zeroday::initialize_database(v1Path).ready, "Version 1 upgrades to 2");
+    check(zeroday::initialize_database(v1Path).ready, "Version 1 upgrades to 3");
     { Db db(v1Path); check(db.scalar("SELECT count(*) FROM file_contents").toInt() == 1, "Migration preserves content history"); db.exec("PRAGMA user_version=999"); }
     check(!zeroday::initialize_database(v1Path).ready, "Future schema refused without downgrade");
     const auto files = root + "/files";
@@ -146,6 +148,88 @@ int main(int argc, char** argv) {
     history.exportReport(QUrl::fromLocalFile(root + "/report.json")); check(QFileInfo::exists(root + "/report.json"), "Report export");
     history.lookupHash(hash("synthetic sample"));
     check(history.contentHistory().value("observations").toInt() == 2, "Hash detail shows recurrence count");
+    {
+        // "Mark as safe": exact-content trust, published-indicator override, export/import, revoke.
+        const auto trustFiles = root + "/trust-files";
+        write(trustFiles + "/report.doc.exe", "benign heuristic fixture");
+        write(trustFiles + "/copy/report2.pdf.exe", "benign heuristic fixture");
+        write(trustFiles + "/Windows.Data.Pdf.dll", "dotted windows-style name");
+        write(trustFiles + "/invoice.pdf.exe", "synthetic sample");
+        auto scanTrustFixture = [&](const QString& id) {
+            QVariantList rows;
+            zeroday::FileScanWorker scan(dbPath, id, trustFiles, root + "/fixture.tsv");
+            QObject::connect(&scan, &zeroday::FileScanWorker::findingReady, [&](const QVariantMap& map) { rows.append(map); });
+            scan.run();
+            return rows;
+        };
+        const auto firstScan = uuid();
+        const auto first = scanTrustFixture(firstScan);
+        // Fixtures live under %TEMP%, so the DLL may still meet the separate temp-executable rule.
+        bool dottedDoubleExtension = false; int doubleExtension = 0, published = 0;
+        for (const auto& value : first) {
+            const auto row = value.toMap();
+            const bool isDouble = row.value("rule") == "double-extension-executable-or-script";
+            dottedDoubleExtension |= isDouble && row.value("path").toString().endsWith("Windows.Data.Pdf.dll");
+            doubleExtension += isDouble;
+            published += row.value("rule") == "published-sample-hash";
+        }
+        check(!dottedDoubleExtension, "Dotted Windows-style DLL name is not a double-extension finding");
+        check(doubleExtension == 2 && published == 1, "Two double-extension findings and one published match in trust fixture");
+        zeroday::InvestigationController trust(true, dbPath);
+        trust.loadScan(firstScan);
+        QString heuristicId, publishedId;
+        for (const auto& value : trust.report().value("findings").toList()) {
+            const auto row = value.toMap();
+            if (row.value("location").toString().endsWith("/report.doc.exe")) heuristicId = row.value("id").toString();
+            if (row.value("location").toString().endsWith("/invoice.pdf.exe")) publishedId = row.value("id").toString();
+        }
+        check(!heuristicId.isEmpty() && !publishedId.isEmpty(), "Trust fixture findings saved");
+        check(trust.trustFindings({heuristicId}, QString(501, 'x')).value("trusted").toInt() == 0, "Over-long trust note refused");
+        const auto result = trust.trustFindings({heuristicId, publishedId}, "Checked synthetic fixture");
+        check(result.value("trusted").toInt() == 1 && result.value("skipped").toList().size() == 1,
+              "Published indicator match cannot be marked safe");
+        check(trust.trustedContent().size() == 1, "One trusted content hash");
+        int trustedRows = 0; bool publishedTrusted = false;
+        for (const auto& value : trust.report().value("findings").toList()) {
+            const auto row = value.toMap();
+            trustedRows += row.value("trusted").toBool();
+            publishedTrusted |= row.value("verdict") == "known_malicious" && row.value("trusted").toBool();
+        }
+        check(trustedRows == 2 && !publishedTrusted, "Trust covers every path with the same bytes, never the indicator match");
+        const auto second = scanTrustFixture(uuid());
+        int trustedInRescan = 0; bool rescanPublishedTrusted = false;
+        for (const auto& value : second) {
+            const auto row = value.toMap();
+            trustedInRescan += row.value("trusted").toBool();
+            rescanPublishedTrusted |= row.value("verdict") == "known_malicious" && row.value("trusted").toBool();
+        }
+        check(second.size() == first.size() && trustedInRescan == 2 && !rescanPublishedTrusted, "Rescan records trusted findings as Trusted");
+        trust.exportTrust(QUrl::fromLocalFile(root + "/trusted.json"));
+        check(QFileInfo::exists(root + "/trusted.json"), "Trusted list export");
+        check(trust.revokeTrust(hash("benign heuristic fixture")) && trust.trustedContent().isEmpty(), "Trust revocable");
+        { Db db(dbPath); check(db.scalar("SELECT count(*) FROM trusted_content WHERE revoked_utc IS NOT NULL").toInt() == 1, "Revocation keeps history"); }
+        trust.importTrust(QUrl::fromLocalFile(root + "/trusted.json"));
+        check(trust.trustedContent().size() == 1, "Trusted list import round-trip");
+        write(root + "/bad-trust.json", R"({"format":"other","version":1,"entries":[]})");
+        trust.importTrust(QUrl::fromLocalFile(root + "/bad-trust.json"));
+        check(trust.trustedContent().size() == 1, "Foreign trust file refused without changes");
+        write(trustFiles + "/report.doc.exe", "benign heuristic fixture, changed");
+        bool changedTrusted = false;
+        for (const auto& value : scanTrustFixture(uuid())) {
+            const auto row = value.toMap();
+            if (row.value("path").toString().endsWith("/report.doc.exe")) changedTrusted = row.value("trusted").toBool();
+        }
+        check(!changedTrusted, "Changed content is not covered by earlier trust");
+    }
+#ifdef Q_OS_WIN
+    {
+        // Read-only signature checks; no system file is modified.
+        const auto kernel = zeroday::verifyFileSignature("C:/Windows/System32/kernel32.dll");
+        check(kernel.valid && zeroday::isMicrosoftSigned(kernel), "Microsoft signature (embedded or catalog): " + kernel.detail + " " + kernel.signer);
+        const auto unsignedFile = zeroday::verifyFileSignature(root + "/trusted.json");
+        check(!unsignedFile.valid && !zeroday::isMicrosoftSigned(unsignedFile), "Unsigned fixture is not trusted");
+    }
+#endif
     const auto profile = root + "/profile"; QDir().mkpath(profile + "/Network");
     { Db db(profile + "/History"); db.exec("CREATE TABLE urls(url TEXT,visit_count INTEGER,last_visit_time INTEGER)");
       db.exec("INSERT INTO urls VALUES('https://fixture.invalid/page',1,13300000000000000),('https://clean.invalid/fixture.invalid',1,13300000000000000),('https://notfixture.invalid/',1,0)"); }

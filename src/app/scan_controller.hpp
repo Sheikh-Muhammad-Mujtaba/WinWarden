@@ -98,7 +98,13 @@ public:
         VerdictRole,
         ExplanationRole,
         Sha256Role,
-        IgnoredRole
+        IgnoredRole,
+        TierRole,
+        ArtifactKindRole,
+        TrustedRole,
+        TrustedUtcRole,
+        TrustNoteRole,
+        TrustConflictRole
     };
 
     explicit FindingModel(QObject* parent = nullptr);
@@ -108,6 +114,8 @@ public:
 
     void appendFinding(const QVariantMap& row);
     [[nodiscard]] bool markIgnored(const QString& id, bool ignored = true);
+    // Updates every row with this content hash; returns newly trusted minus newly untrusted rows.
+    int markTrusted(const QString& sha256, bool trusted, const QString& trusted_utc, const QString& note);
     void clear();
 
 private:

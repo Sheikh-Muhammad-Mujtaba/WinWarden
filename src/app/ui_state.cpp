@@ -12,10 +12,13 @@ QVariantMap ReviewRows::normalize(QVariantMap row) {
     // Review priorities, not CVSS scores or claims that the artifact executed.
     const auto verdict = row.value("verdict").toString();
     const auto evidence = row.value("evidence").toString();
+    // "Trusted" is the user's disposition; it never outranks a published indicator match.
+    const bool trusted = row.value("trusted").toBool() && !row.value("trustConflict").toBool();
     const QString severity = verdict == "known_malicious" || evidence == "known_malicious_hash" ? "High"
-                           : verdict == "benign" ? "Info" : "Medium";
+                           : trusted ? "Trusted"
+                           : verdict == "benign" || row.value("tier") == "heuristic-info" ? "Info" : "Medium";
     row["severity"] = severity;
-    row["priority"] = severity == "High" ? 1 : severity == "Medium" ? 2 : 4;
+    row["priority"] = severity == "High" ? 1 : severity == "Medium" ? 2 : severity == "Info" ? 4 : 5;
     row["localFile"] = row.value("artifactKind") == "local_file" ||
         (!row.value("sha256").toString().isEmpty() && row.contains("path") && !row.contains("location"));
     return row;

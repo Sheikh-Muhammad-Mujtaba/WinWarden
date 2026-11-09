@@ -1186,6 +1186,13 @@ system files downgraded to informational for name-only heuristics, Mark as
 safe by SHA-256 with bulk trust, Trusted files management, IOC override
 warning, optional VirusTotal link, schema migration and tests.
 
+**Status 2026-11-09: implemented on `feat/m7-false-positive-trust`.** Core rule
+unit tests, schema tests, backend fixtures (trust across paths, IOC refusal,
+rescan, revoke, export/import, changed content, offline Microsoft signature on
+`kernel32.dll`) and the four UI layout runs pass. Not yet verified: the new
+dialogs and buttons by hand in the running app, and a real whole-drive rescan
+confirming the WinSxS false positives are gone.
+
 ### M8 — Navigation, Dashboard, Scan center, job runner
 
 Grouped sidebar, Dashboard tiles with empty states, Scan center cards, built-in

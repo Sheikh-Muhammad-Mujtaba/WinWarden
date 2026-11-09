@@ -108,6 +108,22 @@ ApplicationWindow {
 
     }
 
+    function markSafe(entries) { dialogs.trustFindings(entries) }
+
+    function revokeTrust(sha256) {
+
+        if (investigation.revokeTrust(sha256)) notify(qsTr("Trust removed; matching findings return to review"))
+
+        else notify(investigation.status)
+
+    }
+
+    function lookupVirusTotal(sha256) { dialogs.virusTotal(sha256) }
+
+    function exportTrust() { dialogs.exportTrust() }
+
+    function importTrust() { dialogs.importTrust() }
+
     function runCheck(module) {
 
         if (!canCollect) return

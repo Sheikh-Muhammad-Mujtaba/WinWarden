@@ -1,5 +1,7 @@
 #include "app/scan_controller.hpp"
 #include "platform/local_paths.hpp"
+#include "platform/file_signature.hpp"
+#include "core/file_rules.hpp"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -52,45 +54,13 @@ QString sha256Text(const QString& text) {
     return QString::fromLatin1(QCryptographicHash::hash(text.toUtf8(), QCryptographicHash::Sha256).toHex());
 }
 
-QString findingRuleFor(const QFileInfo& info, QString* evidence, QString* explanation) {
-    const auto path = info.absoluteFilePath();
-    const auto folded = QDir::fromNativeSeparators(path).toCaseFolded();
-    const auto ext = extensionForPath(path);
-    const auto name = info.fileName().toCaseFolded();
-    const bool executable = ext == QStringLiteral(".exe") || ext == QStringLiteral(".dll") ||
-                            ext == QStringLiteral(".sys") || ext == QStringLiteral(".scr");
-    const bool script = ext == QStringLiteral(".bat") || ext == QStringLiteral(".cmd") ||
-                        ext == QStringLiteral(".ps1") || ext == QStringLiteral(".vbs") ||
-                        ext == QStringLiteral(".js");
-    const bool macro_document = ext == QStringLiteral(".xlsm") || ext == QStringLiteral(".docm") ||
-                                ext == QStringLiteral(".pptm");
-    const bool temp_path = folded.contains(QStringLiteral("/temp/")) || folded.contains(QStringLiteral("/tmp/"));
-    const bool startup_path = folded.contains(QStringLiteral("/start menu/programs/startup/"));
-    const bool double_extension = name.contains(QStringLiteral(".pdf.")) || name.contains(QStringLiteral(".doc.")) ||
-                                  name.contains(QStringLiteral(".xls.")) || name.contains(QStringLiteral(".jpg.")) ||
-                                  name.contains(QStringLiteral(".png."));
-
-    if (startup_path && (executable || script)) {
-        *evidence = QStringLiteral("persistence");
-        *explanation = QStringLiteral("Executable or script is in a user startup location. Review whether this persistence is expected.");
-        return QStringLiteral("local-startup-executable-or-script");
-    }
-    if (double_extension && (executable || script)) {
-        *evidence = QStringLiteral("on-disk");
-        *explanation = QStringLiteral("Filename uses a document/image-looking double extension ending in executable or script content.");
-        return QStringLiteral("double-extension-executable-or-script");
-    }
-    if (temp_path && (executable || script)) {
-        *evidence = QStringLiteral("on-disk");
-        *explanation = QStringLiteral("Executable or script is located in a temporary directory. This can be legitimate, but deserves review.");
-        return QStringLiteral("temp-executable-or-script");
-    }
-    if (macro_document) {
-        *evidence = QStringLiteral("on-disk");
-        *explanation = QStringLiteral("Macro-enabled Office document. Review provenance before opening or enabling content.");
-        return QStringLiteral("macro-enabled-office-document");
-    }
-    return {};
+QString findingRuleFor(const QFileInfo& info, QString* evidence, QString* explanation, bool* name_only) {
+    const auto result = classify_local_file(info.absoluteFilePath().toStdString());
+    if (!result) return {};
+    *evidence = QString::fromStdString(result->evidence);
+    *explanation = QString::fromStdString(result->explanation);
+    *name_only = result->name_only;
+    return QString::fromStdString(result->rule_id);
 }
 
 bool execPrepared(QSqlQuery& query, const QString& sql, const QVariantList& values, QString* error) {
@@ -252,6 +222,12 @@ QVariant FindingModel::data(const QModelIndex& index, int role) const {
     case ExplanationRole: return row.value(QStringLiteral("explanation"));
     case Sha256Role: return row.value(QStringLiteral("sha256"));
     case IgnoredRole: return row.value(QStringLiteral("ignored"));
+    case TierRole: return row.value(QStringLiteral("tier"));
+    case ArtifactKindRole: return row.value(QStringLiteral("artifactKind"));
+    case TrustedRole: return row.value(QStringLiteral("trusted"));
+    case TrustedUtcRole: return row.value(QStringLiteral("trustedUtc"));
+    case TrustNoteRole: return row.value(QStringLiteral("trustNote"));
+    case TrustConflictRole: return row.value(QStringLiteral("trustConflict"));
     default: return {};
     }
 }
@@ -265,7 +241,13 @@ QHash<int, QByteArray> FindingModel::roleNames() const {
         {VerdictRole, "verdict"},
         {ExplanationRole, "explanation"},
         {Sha256Role, "sha256"},
-        {IgnoredRole, "ignored"}
+        {IgnoredRole, "ignored"},
+        {TierRole, "tier"},
+        {ArtifactKindRole, "artifactKind"},
+        {TrustedRole, "trusted"},
+        {TrustedUtcRole, "trustedUtc"},
+        {TrustNoteRole, "trustNote"},
+        {TrustConflictRole, "trustConflict"}
     };
 }
 
@@ -290,6 +272,26 @@ bool FindingModel::markIgnored(const QString& id, bool ignored) {
         }
     }
     return false;
+}
+
+int FindingModel::markTrusted(const QString& sha256, bool trusted, const QString& trusted_utc, const QString& note) {
+    int delta = 0;
+    for (int row = 0; row < rows_.size(); ++row) {
+        auto& entry = rows_[row];
+        if (entry.value(QStringLiteral("sha256")).toString() != sha256) continue;
+        const bool before = entry.value(QStringLiteral("trusted")).toBool();
+        // A published indicator match stays in review even when the user trusted the content.
+        const bool published = entry.value(QStringLiteral("verdict")).toString() == QStringLiteral("known_malicious") ||
+                               entry.value(QStringLiteral("tier")).toString() == QStringLiteral("vuln-driver");
+        entry[QStringLiteral("trusted")] = trusted && !published;
+        entry[QStringLiteral("trustConflict")] = trusted && published;
+        entry[QStringLiteral("trustedUtc")] = trusted ? trusted_utc : QString{};
+        entry[QStringLiteral("trustNote")] = trusted ? note : QString{};
+        const auto index = createIndex(row, 0);
+        emit dataChanged(index, index, {TrustedRole, TrustedUtcRole, TrustNoteRole, TrustConflictRole});
+        delta += static_cast<int>(entry.value(QStringLiteral("trusted")).toBool()) - static_cast<int>(before);
+    }
+    return delta;
 }
 
 void FindingModel::clear() {
@@ -664,10 +666,24 @@ bool FileScanWorker::persistHeuristicFinding(QSqlDatabase& db, const QFileInfo& 
                                              const QString& sha256, QVariantMap* finding, QString* error) {
     QString evidence;
     QString explanation;
-    auto rule = findingRuleFor(info, &evidence, &explanation);
+    bool name_only = false;
+    auto rule = findingRuleFor(info, &evidence, &explanation, &name_only);
     QString indicator = extensionForPath(info.absoluteFilePath()), tier = "heuristic-review",
-        source = "zeroday-scanner-local-heuristics", verdict = "needs_review", version = "2";
+        source = "zeroday-scanner-local-heuristics", verdict = "needs_review", version = "3";
+    bool published_match = false;
+    if (!rule.isEmpty() && name_only && is_windows_system_location(info.absoluteFilePath().toStdString())) {
+        // Name-only heuristics on Microsoft-signed system files are informational, not review items.
+        const auto signature = verifyFileSignature(info.absoluteFilePath());
+        explanation += QStringLiteral(" Signature: %1.").arg(signature.detail);
+        if (isMicrosoftSigned(signature)) {
+            verdict = QStringLiteral("unclassified");
+            tier = QStringLiteral("heuristic-info");
+            explanation += QStringLiteral(" Recorded as informational because Microsoft signed this Windows system file; "
+                                          "a signature is evidence about the publisher, not proof of safety.");
+        }
+    }
     if (const auto* match = indicators_.matchHash(sha256)) {
+        published_match = true;
         rule = match->tier == "vuln-driver" ? "published-vulnerable-driver-hash" : "published-sample-hash";
         evidence = "on-disk"; indicator = match->value; tier = match->tier; source = match->source; version = indicators_.asOf();
         verdict = match->tier == "vuln-driver" ? "needs_review" : "known_malicious";
@@ -675,6 +691,22 @@ bool FileScanWorker::persistHeuristicFinding(QSqlDatabase& db, const QFileInfo& 
             "Complete SHA-256 matches a published spyware sample indicator. The match identifies content, not whether it executed.";
     }
     if (rule.isEmpty()) return true;
+
+    // User trust ("Mark as safe") applies to exact content and never hides a published indicator.
+    QString trusted_utc, trust_note;
+    {
+        QSqlQuery trust(db);
+        if (!trust.prepare(QStringLiteral("SELECT created_utc, note FROM trusted_content WHERE sha256=? AND revoked_utc IS NULL"))) {
+            if (error) *error = trust.lastError().text();
+            return false;
+        }
+        trust.addBindValue(sha256);
+        if (!trust.exec()) { if (error) *error = trust.lastError().text(); return false; }
+        if (trust.next()) { trusted_utc = trust.value(0).toString(); trust_note = trust.value(1).toString(); }
+    }
+    const bool trust_conflict = published_match && !trusted_utc.isEmpty();
+    if (trust_conflict)
+        explanation += QStringLiteral(" You marked this content safe on %1, but it now matches a published indicator.").arg(trusted_utc);
 
     const auto id = stripBraces(QUuid::createUuid());
     const auto digest = sha256Text(sha256 + u'|' + rule + u'|' + info.absoluteFilePath());
@@ -696,7 +728,13 @@ bool FileScanWorker::persistHeuristicFinding(QSqlDatabase& db, const QFileInfo& 
         {QStringLiteral("verdict"), verdict},
         {QStringLiteral("explanation"), explanation},
         {QStringLiteral("sha256"), sha256},
-        {QStringLiteral("ignored"), false}
+        {QStringLiteral("tier"), tier},
+        {QStringLiteral("artifactKind"), QStringLiteral("local_file")},
+        {QStringLiteral("ignored"), false},
+        {QStringLiteral("trusted"), !trusted_utc.isEmpty() && !published_match},
+        {QStringLiteral("trustedUtc"), trusted_utc},
+        {QStringLiteral("trustNote"), trust_note},
+        {QStringLiteral("trustConflict"), trust_conflict}
     };
     return true;
 }
@@ -774,6 +812,13 @@ ScanController::ScanController(bool storage_ready, QString database_path, QObjec
     connect(&investigation_, &InvestigationController::dispositionChanged, this, [this](const QString& id, bool ignored) {
         const bool updated = finding_model_.markIgnored(id, ignored); Q_UNUSED(updated);
     });
+    connect(&investigation_, &InvestigationController::trustStateChanged, this,
+            [this](const QString& sha256, bool trusted, const QString& trusted_utc, const QString& note) {
+        const int delta = finding_model_.markTrusted(sha256, trusted, trusted_utc, note);
+        const auto adjusted = static_cast<qlonglong>(finding_count_) - delta;
+        finding_count_ = static_cast<qulonglong>(adjusted < 0 ? 0 : adjusted);
+        if (delta) emit findingCountChanged();
+    });
     setStatus(storage_ready_ ? QStringLiteral("Choose a folder to start a read-only inventory scan")
                              : QStringLiteral("Local database is unavailable; scanning is disabled"));
 }
@@ -836,6 +881,7 @@ void ScanController::startScan() {
     connect(worker, &FileScanWorker::observationReady, &observation_model_, &FileObservationModel::appendObservation);
     connect(worker, &FileScanWorker::findingReady, this, [this](const QVariantMap& finding) {
         finding_model_.appendFinding(finding);
+        if (finding.value(QStringLiteral("trusted")).toBool()) return;
         ++finding_count_;
         emit findingCountChanged();
     });

@@ -12,6 +12,9 @@ an observed communication-path view and optional offline geolocation map.
 Registry target hashes/offline trust, retained DNS events, known driver paths and
 optional pinned YARA-X research patterns are implemented. Windows file findings support explicit
 quarantine, verified restore and permanent deletion through a recovery journal.
+Findings can be marked safe by exact SHA-256 (reversible, never overriding a
+published indicator match), and name-only rules no longer flag Microsoft-signed
+Windows system files such as `Windows.Data.Pdf.dll` as needing review.
 
 This is not complete upstream parity or a production-security certification.
 Some browser decoding/registry heuristics, request telemetry, full upstream fixture

@@ -5,6 +5,7 @@ import unittest
 
 SCHEMA = Path(__file__).resolve().parents[1] / "src/storage/001_initial.sql"
 REPORTS = SCHEMA.with_name("002_reports.sql")
+TRUST = SCHEMA.with_name("003_trust.sql")
 DIGEST = "a" * 64
 NOW = "2026-11-07T00:00:00Z"
 
@@ -16,9 +17,10 @@ class SchemaTests(unittest.TestCase):
         self.db.execute("BEGIN")
         for statement in SCHEMA.read_text(encoding="utf-8").split("-- statement-break"):
             self.db.execute(statement)
-        for statement in REPORTS.read_text(encoding="utf-8").split("-- statement-break"):
-            self.db.execute(statement)
-        self.db.execute("PRAGMA user_version=2")
+        for migration in (REPORTS, TRUST):
+            for statement in migration.read_text(encoding="utf-8").split("-- statement-break"):
+                self.db.execute(statement)
+        self.db.execute("PRAGMA user_version=3")
         self.db.commit()
         self.db.execute("INSERT INTO scans(id, started_utc, platform, mode, state) VALUES(?,?,?,?,?)",
                         ("scan-1", NOW, "fixture", "custom", "running"))
@@ -43,7 +45,7 @@ class SchemaTests(unittest.TestCase):
              "needs_review", "fixture", "fixture-rule", "1", NOW, "Synthetic match"))
 
     def test_migration_version_and_integrity(self):
-        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 2)
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 3)
         self.assertEqual(self.db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
 
     def test_partial_hash_is_rejected(self):
@@ -132,6 +134,34 @@ class SchemaTests(unittest.TestCase):
                 (id,finding_id,action,state,requested_utc,updated_utc,confirmed_utc)
                 VALUES(?,?,?,?,?,?,?)""",
                 ("action-1", "finding-1", "permanent_delete", "prepared", NOW, NOW, NOW))
+
+    def trust(self, identifier, sha256=DIGEST, note="", created=NOW, revoked=None):
+        self.db.execute("INSERT INTO trusted_content(id,sha256,created_utc,revoked_utc,note) VALUES(?,?,?,?,?)",
+                        (identifier, sha256, created, revoked, note))
+
+    def test_trust_allows_one_active_entry_per_content(self):
+        self.trust("trust-1")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.trust("trust-2")
+        self.db.execute("UPDATE trusted_content SET revoked_utc=? WHERE id='trust-1'", ("2026-11-08T00:00:00Z",))
+        self.trust("trust-3", created="2026-11-09T00:00:00Z")
+        active = self.db.execute("SELECT id FROM trusted_content WHERE revoked_utc IS NULL").fetchall()
+        self.assertEqual(active, [("trust-3",)])
+
+    def test_trust_rejects_partial_hash_long_note_and_reversed_times(self):
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.trust("bad-hash", sha256="ABC")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.trust("bad-note", note="x" * 501)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.trust("bad-time", revoked="2000-01-01T00:00:00Z")
+
+    def test_trust_does_not_change_finding_verdict(self):
+        self.add_content()
+        self.add_observation()
+        self.add_finding()
+        self.trust("trust-1", note="Checked by user")
+        self.assertEqual(self.db.execute("SELECT verdict FROM findings").fetchone()[0], "needs_review")
 
     def test_hash_history_does_not_store_a_global_malicious_flag(self):
         columns = {row[1] for row in self.db.execute("PRAGMA table_info(file_contents)")}
