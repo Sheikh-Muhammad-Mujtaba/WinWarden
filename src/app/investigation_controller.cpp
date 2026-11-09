@@ -165,9 +165,13 @@ void InvestigationController::scanNetwork() { start("network"); }
 bool InvestigationController::patternsAvailable() const { return patternEngineAvailable(); }
 void InvestigationController::scanPatterns(const QString& root) { start("patterns", root); }
 void InvestigationController::cancel() { cancelled_ = true; status_ = "Cancelling; partial coverage will be recorded."; emit changed(); }
-void InvestigationController::start(const QString& module, const QString& root) {
-    if (busy_) return;
-    if (!ready_) { status_ = "Database unavailable"; emit changed(); return; }
+bool InvestigationController::startModule(const QString& module, const QString& root) {
+    static const QStringList kModules{"registry", "browser", "host", "network", "patterns"};
+    return kModules.contains(module) && start(module, root);
+}
+bool InvestigationController::start(const QString& module, const QString& root) {
+    if (busy_) return false;
+    if (!ready_) { status_ = "Database unavailable"; emit changed(); return false; }
     busy_ = true; cancelled_ = false; status_ = "Starting " + module + " checks"; emit changed();
     const auto started = now();
     auto* worker = QThread::create([this, module, started, root] {
@@ -194,8 +198,14 @@ void InvestigationController::start(const QString& module, const QString& root) 
         }, Qt::QueuedConnection);
     });
     thread_ = worker;
-    connect(worker, &QThread::finished, this, [this, worker] { thread_ = nullptr; busy_ = false; worker->deleteLater(); emit changed(); });
+    connect(worker, &QThread::finished, this, [this, worker, module] {
+        thread_ = nullptr; busy_ = false; worker->deleteLater(); emit changed();
+        const auto state = status_.startsWith("Scan/report error") ? QStringLiteral("failed")
+                         : report_.value("state").toString().isEmpty() ? QStringLiteral("failed") : report_.value("state").toString();
+        emit operationFinished(module, state, status_);
+    });
     worker->start();
+    return true;
 }
 void InvestigationController::reloadHistory() {
     if (!ready_) return;

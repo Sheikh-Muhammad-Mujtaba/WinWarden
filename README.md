@@ -42,6 +42,8 @@ See [PLAN.md](PLAN.md), [docs/UPSTREAM_PARITY.md](docs/UPSTREAM_PARITY.md),
   tuning, a regrouped dashboard, a final UI polish pass,
   HTML reports with system details, a "Mark as safe" option for trusted files,
   and installer upgrade detection (PLAN.md §8–24, roadmap M7–M24).
+- Implemented: Scan center with saved profiles and a check queue, and a Dashboard
+  built from saved results (M8).
 
 ## Build the portable core now (Windows)
 

@@ -1,5 +1,6 @@
 #include "core/domain.hpp"
 #include "core/file_rules.hpp"
+#include "core/scan_profiles.hpp"
 
 #include <iostream>
 #include <stdexcept>
@@ -90,7 +91,33 @@ int main() {
         require(!is_windows_system_location("C:/Users/x/Windows/System32Copy/a.dll"), "Lookalike folder is not system");
         require(!has_bidi_control("plain-name.exe"), "Plain ASCII has no direction controls");
         require(is_user_launchable_extension(".LNK") && !is_user_launchable_extension(".dll"), "Launchable set");
-        std::cout << "PASS: counting, hash-history semantics, response gates and file-name heuristics\n";
+        // Scan profiles and job planning (Scan center, M8).
+        require(built_in_profiles().size() == 4 && built_in_profiles().front().id == "quick", "Built-in profiles");
+        for (const auto& profile : built_in_profiles())
+            require(!profile.checks.empty() && profile.built_in, "Built-in profile has checks");
+        require(parse_check("network") == CheckKind::network && !parse_check("delete"), "Only known checks parse");
+        require(check_name(CheckKind::filesystem) == "filesystem", "Check names round-trip");
+        const auto valid = validate_profile("My checks", {"network", "registry", "registry"});
+        require(valid.ok && valid.checks.size() == 2 && valid.checks.front() == CheckKind::registry,
+                "Custom profile is de-duplicated and ordered");
+        require(!validate_profile("   ", {"registry"}).ok, "Blank profile name refused");
+        require(!validate_profile(std::string(61, 'n'), {"registry"}).ok, "Long profile name refused");
+        require(!validate_profile("bad\nname", {"registry"}).ok, "Control characters refused");
+        require(!validate_profile("Empty", {}).ok, "Profile needs a check");
+        require(!validate_profile("Unknown", {"format-disk"}).ok, "Unknown check refused");
+        const auto jobs = plan_jobs({{CheckKind::network, CheckKind::filesystem, CheckKind::registry, CheckKind::patterns},
+                                     {"C:/", "D:/"}, false});
+        require(jobs.size() == 6, "Target checks expand per target");
+        require(jobs.front().kind == CheckKind::registry && jobs.back().kind == CheckKind::network,
+                "Quick checks first, network last");
+        require(jobs[1].kind == CheckKind::filesystem && jobs[1].target == "C:/" && jobs[2].target == "D:/",
+                "Filesystem per drive");
+        require(!jobs[3].skip_reason.empty() && jobs[3].kind == CheckKind::patterns,
+                "Unavailable pattern engine is an explicit skip");
+        const auto missing = plan_jobs({{CheckKind::filesystem}, {}, true});
+        require(missing.size() == 1 && !missing.front().skip_reason.empty(),
+                "Missing target is recorded, not silently dropped");
+        std::cout << "PASS: counting, hash-history, response gates, file-name heuristics and scan planning\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';

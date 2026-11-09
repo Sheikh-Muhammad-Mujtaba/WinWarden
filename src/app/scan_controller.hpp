@@ -9,6 +9,7 @@
 #include "app/investigation_controller.hpp"
 #include "app/indicator_store.hpp"
 #include "app/response_controller.hpp"
+#include "app/job_runner.hpp"
 
 #include <QAbstractListModel>
 #include <QDateTime>
@@ -224,6 +225,7 @@ class ScanController final : public QObject {
     Q_PROPERTY(QObject* networkModel READ networkModel CONSTANT)
     Q_PROPERTY(QObject* investigation READ investigation CONSTANT)
     Q_PROPERTY(QObject* response READ response CONSTANT)
+    Q_PROPERTY(QObject* jobs READ jobs CONSTANT)
     Q_PROPERTY(bool darkTheme READ darkTheme WRITE setDarkTheme NOTIFY themeChanged)
 
 public:
@@ -255,18 +257,22 @@ public:
     [[nodiscard]] QObject* networkModel() { return &network_model_; }
     [[nodiscard]] QObject* investigation() { return &investigation_; }
     [[nodiscard]] QObject* response() { return &response_; }
+    [[nodiscard]] QObject* jobs() { return &jobs_; }
     bool darkTheme() const { return dark_theme_; }
     void setDarkTheme(bool value);
 
     Q_INVOKABLE void setRootFromUrl(const QUrl& url);
     Q_INVOKABLE void setDriveRoot(const QString& path) { setRootFromUrl(QUrl::fromLocalFile(path)); }
     Q_INVOKABLE void startScan();
+    // Sets the target and starts an inventory; false when it could not start.
+    bool startScanAt(const QString& root);
     Q_INVOKABLE void cancelScan();
     Q_INVOKABLE void ignoreFinding(const QString& finding_id, bool ignored = true);
     Q_INVOKABLE void refreshNetworkSnapshot();
 
 signals:
     void runningChanged();
+    void scanFinished(bool cancelled, bool failed, const QString& message);
     void selectedRootChanged();
     void statusChanged();
     void currentPathChanged();
@@ -305,6 +311,7 @@ private:
     InvestigationController investigation_;
     ResponseController response_;
     UiState ui_;
+    JobRunner jobs_;
     QPointer<QThread> scan_thread_;
     QPointer<FileScanWorker> worker_;
 };

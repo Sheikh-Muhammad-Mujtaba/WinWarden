@@ -13,7 +13,7 @@ Popup {
     readonly property var commands: app.pages.map((page,index) => ({text: page.title, icon: page.icon, page: index})).concat([
         {text: qsTr("Choose scan folder"), icon: "folder", action: "folder"},
         {text: qsTr("Toggle appearance"), icon: "sun", action: "theme"}
-    ])
+    ]).concat(app.scanner.jobs.profiles.map(profile => ({text: qsTr("Start %1").arg(profile.name), icon: "play", profile: profile.id})))
     readonly property var matches: commands.filter(c => c.text.toLowerCase().includes(search.text.toLowerCase()))
     function execute(index) {
         if (index < 0 || index >= matches.length) return
@@ -21,6 +21,7 @@ Popup {
         if (command.page !== undefined) app.currentPage = command.page
         else if (command.action === "folder") app.chooseFolder()
         else if (command.action === "theme") app.scanner.darkTheme = !app.scanner.darkTheme
+        else if (command.profile !== undefined) app.notify(app.scanner.jobs.startProfile(command.profile, app.scanner.selectedRoot).message)
         close()
     }
     onOpened: { search.clear(); list.currentIndex = 0; search.forceActiveFocus() }

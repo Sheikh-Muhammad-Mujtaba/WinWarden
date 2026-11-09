@@ -13,7 +13,7 @@ PageFrame {
     PageHeader { title: qsTr("Network"); description: qsTr("Passive local socket inventory, process attribution and offline indicator matches."); Layout.fillWidth: true }
     RowLayout {
         Layout.fillWidth: true
-        AppButton { text: qsTr("Refresh snapshot"); iconName: "refresh-cw"; variant: "primary"; enabled: page.app.canCollect; loading: page.app.investigation.busy; onClicked: page.app.runCheck("network") }
+        AppButton { text: qsTr("Refresh snapshot"); iconName: "refresh-cw"; variant: "primary"; enabled: page.app.storageReady; loading: page.app.investigation.busy; onClicked: page.app.runCheck("network") }
         AppButton { text: qsTr("Import locations"); iconName: "upload"; enabled: !page.app.busy; onClicked: page.app.importGeo() }
         AppButton { visible: page.app.investigation.busy; text: qsTr("Cancel"); variant: "danger"; onClicked: page.app.investigation.cancel() }
         Item { Layout.fillWidth: true }

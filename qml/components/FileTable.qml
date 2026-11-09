@@ -17,7 +17,7 @@ Panel {
     RowLayout {
         Layout.fillWidth: true
         UiText { text: qsTr("File inventory"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }
-        AppButton { visible: root.preview; text: qsTr("Open files"); size: "sm"; iconName: "chevron-right"; onClicked: root.app.currentPage = 1 }
+        AppButton { visible: root.preview; text: qsTr("Open files"); size: "sm"; iconName: "chevron-right"; onClicked: root.app.openPage("FilesPage") }
     }
     SearchField { objectName: "fileSearch"; Layout.fillWidth: true; label: qsTr("Filter displayed files by path, format, hash or result"); text: root.proxy.query; onTextEdited: root.proxy.query = text }
     UiText { text: qsTr("%1 displayed · bounded live preview; complete observations remain in the local database.").arg(Format.count(root.proxy.count)); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true }
@@ -64,7 +64,7 @@ Panel {
         UiText { text: [root.selected.hashState, root.selected.history, root.selected.reason].filter(Boolean).join(" · "); color: Theme.textSecondary; Layout.fillWidth: true }
         RowLayout {
             AppButton { text: qsTr("Copy SHA-256"); iconName: "copy"; size: "sm"; enabled: !!root.selected.sha256; onClicked: root.app.scanner.ui.copyText(root.selected.sha256) }
-            AppButton { text: qsTr("Hash history"); iconName: "clock"; size: "sm"; enabled: !!root.selected.sha256; onClicked: { root.app.investigation.lookupHash(root.selected.sha256); root.app.currentPage = 5 } }
+            AppButton { text: qsTr("Hash history"); iconName: "clock"; size: "sm"; enabled: !!root.selected.sha256; onClicked: { root.app.investigation.lookupHash(root.selected.sha256); root.app.openPage("HistoryPage") } }
             Item { Layout.fillWidth: true }
             IconButton { label: qsTr("Clear row selection"); iconName: "x"; size: "sm"; onClicked: root.selected = ({}) }
         }

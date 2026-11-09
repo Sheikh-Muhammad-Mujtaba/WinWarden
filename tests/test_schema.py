@@ -6,6 +6,7 @@ import unittest
 SCHEMA = Path(__file__).resolve().parents[1] / "src/storage/001_initial.sql"
 REPORTS = SCHEMA.with_name("002_reports.sql")
 TRUST = SCHEMA.with_name("003_trust.sql")
+JOBS = SCHEMA.with_name("004_jobs.sql")
 DIGEST = "a" * 64
 NOW = "2026-11-07T00:00:00Z"
 
@@ -17,10 +18,10 @@ class SchemaTests(unittest.TestCase):
         self.db.execute("BEGIN")
         for statement in SCHEMA.read_text(encoding="utf-8").split("-- statement-break"):
             self.db.execute(statement)
-        for migration in (REPORTS, TRUST):
+        for migration in (REPORTS, TRUST, JOBS):
             for statement in migration.read_text(encoding="utf-8").split("-- statement-break"):
                 self.db.execute(statement)
-        self.db.execute("PRAGMA user_version=3")
+        self.db.execute("PRAGMA user_version=4")
         self.db.commit()
         self.db.execute("INSERT INTO scans(id, started_utc, platform, mode, state) VALUES(?,?,?,?,?)",
                         ("scan-1", NOW, "fixture", "custom", "running"))
@@ -45,7 +46,7 @@ class SchemaTests(unittest.TestCase):
              "needs_review", "fixture", "fixture-rule", "1", NOW, "Synthetic match"))
 
     def test_migration_version_and_integrity(self):
-        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 3)
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 4)
         self.assertEqual(self.db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
 
     def test_partial_hash_is_rejected(self):
@@ -162,6 +163,31 @@ class SchemaTests(unittest.TestCase):
         self.add_finding()
         self.trust("trust-1", note="Checked by user")
         self.assertEqual(self.db.execute("SELECT verdict FROM findings").fetchone()[0], "needs_review")
+
+    def add_job(self, identifier, kind="registry", target=None, state="queued"):
+        self.db.execute("INSERT INTO jobs(id,batch_id,profile_name,kind,target,state,created_utc) VALUES(?,?,?,?,?,?,?)",
+                        (identifier, "batch-1", "Quick scan", kind, target, state, NOW))
+
+    def test_jobs_only_allow_read_only_check_kinds(self):
+        self.add_job("job-1")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.add_job("job-2", kind="permanent_delete")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.add_job("job-3", state="done")
+
+    def test_target_checks_need_a_target_unless_skipped(self):
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.add_job("job-1", kind="filesystem")
+        self.add_job("job-2", kind="filesystem", state="skipped")
+        self.add_job("job-3", kind="filesystem", target="C:/")
+        self.assertEqual(self.db.execute("SELECT count(*) FROM jobs").fetchone()[0], 2)
+
+    def test_profile_name_is_bounded(self):
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO scan_profiles VALUES(?,?,?,?,?)", ("p1", "   ", "[]", None, NOW))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO scan_profiles VALUES(?,?,?,?,?)", ("p2", "n" * 61, "[]", None, NOW))
+        self.db.execute("INSERT INTO scan_profiles VALUES(?,?,?,?,?)", ("p3", "Weekly", '["registry"]', None, NOW))
 
     def test_hash_history_does_not_store_a_global_malicious_flag(self):
         columns = {row[1] for row in self.db.execute("PRAGMA table_info(file_contents)")}

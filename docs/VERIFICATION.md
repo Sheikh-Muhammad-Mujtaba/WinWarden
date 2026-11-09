@@ -6,6 +6,28 @@ Verification results are recorded after execution below. An unexecuted check is
 not a pass. Qt 6.8.3 MSVC x64 is now installed locally and the desktop target
 has been built, linted, deployed, and startup-smoke tested.
 
+## M8 Scan center, Dashboard and job runner — 2026-11-09
+
+Branch `feat/m8-scan-center`. Results on this machine:
+
+- Core tests: built-in profiles, check parsing, profile validation (blank, long,
+  control characters, unknown checks), job planning order and explicit skips for
+  a missing target or unavailable pattern engine.
+- `python tests/test_schema.py`: 19 tests (schema version 4; jobs accept only
+  read-only check kinds and known states; target checks need a target unless
+  skipped; bounded profile names).
+- Desktop build without warnings; CTest 6/6. Backend: constructing the app queues
+  and runs nothing; bad/missing targets and unknown checks refused; a saved
+  profile runs one file-system job on a synthetic folder to completion and is
+  persisted; profile delete; a stale running job becomes `interrupted` on restart.
+  UI: eight pages at every size, theme and scale; launch starts no scan or job;
+  the file-system Start is disabled without a target.
+- Fixed during testing: an empty job message was bound as SQL NULL and the insert
+  failed; persistence failures are now logged.
+
+Not verified: clicking through the Scan center and Dashboard by hand, and a real
+Quick/Deep scan on this machine (tests use synthetic folders only).
+
 ## M7 false-positive fix and Mark as safe — 2026-11-09
 
 Branch `feat/m7-false-positive-trust`. Commands and results on this machine:

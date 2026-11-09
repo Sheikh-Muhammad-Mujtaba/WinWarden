@@ -28,14 +28,14 @@ PageFrame {
                 required property var modelData
                 width: history.width; implicitHeight: body.implicitHeight + Theme.spacing24
                 Accessible.name: Format.moduleName(modelData.configuration) + ", " + modelData.state
-                onClicked: { page.app.investigation.loadScan(modelData.id); page.app.currentPage = 2 }
+                onClicked: { page.app.investigation.loadScan(modelData.id); page.app.openPage("FindingsPage") }
                 contentItem: ColumnLayout {
                     id: body; spacing: Theme.spacing8
                     RowLayout {
                         Layout.fillWidth: true
                         UiText { text: Format.moduleName(row.modelData.configuration); Layout.fillWidth: true; font.weight: Theme.medium; elide: Text.ElideMiddle; wrapMode: Text.NoWrap }
                         Badge { text: row.modelData.state; kind: row.modelData.state === "completed" ? "success" : "warning" }
-                        AppButton { text: qsTr("Open"); size: "sm"; enabled: !page.app.busy; onClicked: { page.app.investigation.loadScan(row.modelData.id); page.app.currentPage = 2 } }
+                        AppButton { text: qsTr("Open"); size: "sm"; enabled: !page.app.busy; onClicked: { page.app.investigation.loadScan(row.modelData.id); page.app.openPage("FindingsPage") } }
                         IconButton { iconName: "trash-2"; label: qsTr("Forget this scan’s metadata"); enabled: !page.app.busy; onClicked: page.app.forgetScan(row.modelData.id) }
                     }
                     UiText { text: qsTr("%1 · %2 findings").arg(Format.date(row.modelData.started)).arg(row.modelData.findings); color: Theme.textSecondary; Layout.fillWidth: true }

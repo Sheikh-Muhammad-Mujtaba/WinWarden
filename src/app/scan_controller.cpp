@@ -793,7 +793,8 @@ QVariantList FileScanWorker::extensionRows(const ScanStatistics& stats) const {
 ScanController::ScanController(bool storage_ready, QString database_path, QObject* parent)
     : QObject(parent), storage_ready_(storage_ready), database_path_(std::move(database_path)),
       investigation_(storage_ready_, database_path_, this), response_(storage_ready_, database_path_, this),
-      ui_(storage_ready_, &observation_model_, &finding_model_, &investigation_, this) {
+      ui_(storage_ready_, &observation_model_, &finding_model_, &investigation_, this),
+      jobs_(storage_ready_, database_path_, this, &investigation_, &response_, this) {
     progress_timer_.setInterval(250);
     connect(&progress_timer_, &QTimer::timeout, this, &ScanController::progressChanged);
     if (storage_ready_) dark_theme_ = QSettings().value("appearance/dark", true).toBool();
@@ -888,14 +889,13 @@ void ScanController::startScan() {
     connect(worker, &FileScanWorker::finished, worker, &QObject::deleteLater);
     connect(worker, &FileScanWorker::finished, thread, &QThread::quit);
     connect(worker, &FileScanWorker::finished, this, [this, thread, worker](bool cancelled, bool failed, const QString& message) {
-        Q_UNUSED(cancelled);
-        Q_UNUSED(failed);
         Q_UNUSED(thread);
         Q_UNUSED(worker);
         setStatus(message);
         investigation_.reloadHistory();
         worker_ = nullptr;
         setRunning(false);
+        emit scanFinished(cancelled, failed, message);
     });
     connect(thread, &QThread::finished, this, [this, thread] { if (scan_thread_ == thread) scan_thread_ = nullptr; });
     connect(thread, &QThread::finished, thread, &QObject::deleteLater);
@@ -904,6 +904,13 @@ void ScanController::startScan() {
     if (ui_.startPaused()) setPaused(true);
     setStatus(QStringLiteral("Starting scan"));
     thread->start();
+}
+
+bool ScanController::startScanAt(const QString& root) {
+    if (running_ || scan_thread_) return false;
+    setRootFromUrl(QUrl::fromLocalFile(root));
+    startScan();
+    return running_;
 }
 
 void ScanController::cancelScan() {

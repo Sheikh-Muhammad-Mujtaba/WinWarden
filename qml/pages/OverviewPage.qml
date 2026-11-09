@@ -4,67 +4,73 @@ import QtQuick.Layouts
 import ".."
 import "../components"
 import "../components/Format.js" as Format
+// Dashboard: a truthful summary of what has been checked, built only from saved results.
 PageFrame {
     id: page
     required property var app
     compact: app.width < Theme.compact
     readonly property var scan: app.scanner
-    PageHeader { Layout.fillWidth: true; title: qsTr("Overview"); description: qsTr("Choose a target. Collect evidence. Review what was actually checked.") }
-    GridLayout {
-        Layout.fillWidth: true
-        columns: page.compact ? Theme.compactColumns : Theme.wideColumns
-        columnSpacing: Theme.spacing16; rowSpacing: Theme.spacing16
-        StatCard { Layout.fillWidth: true; Layout.preferredWidth: Theme.statMin; label: qsTr("Files discovered"); iconName: "files"; value: Format.count(page.scan.discovered); loading: page.scan.running && !page.scan.discovered; subtext: page.scan.scanId ? qsTr("%1 processed · %2 skipped · %3 failed").arg(Format.count(page.scan.completed)).arg(Format.count(page.scan.skipped)).arg(Format.count(page.scan.failed)) : qsTr("Ready for your first inventory") }
-        StatCard { Layout.fillWidth: true; Layout.preferredWidth: Theme.statMin; label: qsTr("Content hashed"); iconName: "hash"; value: Format.count(page.scan.hashed); loading: page.scan.running && !page.scan.discovered; subtext: qsTr("%1 read · SHA-256").arg(Format.bytes(page.scan.bytesRead)) }
-        StatCard { Layout.fillWidth: true; Layout.preferredWidth: Theme.statMin; Layout.columnSpan: page.compact ? Theme.compactColumns : Theme.singleColumn; label: qsTr("Findings in this inventory"); iconName: "shield"; value: Format.count(page.scan.findingCount); subtext: page.scan.scanId ? qsTr("Review evidence before taking action") : qsTr("No inventory has run yet") }
+    readonly property var runner: app.scanner.jobs
+    readonly property var history: app.investigation.history
+    readonly property var last: history.length > 0 ? history[0] : null
+    readonly property var quickProfiles: runner.profiles.filter(profile => profile.builtIn && profile.id !== "filesystem")
+    function lastSummary() {
+        if (!last) return qsTr("No scan has run yet. Start one below; nothing runs until you do.")
+        const findings = Number(last.findings || 0)
+        const state = last.state === "completed" ? qsTr("completed") : last.state === "partial" ? qsTr("finished with gaps")
+                    : last.state === "cancelled" ? qsTr("was cancelled") : last.state === "interrupted" ? qsTr("was interrupted") : last.state
+        return qsTr("Last scan %1 on %2 with %3 finding(s). %4")
+            .arg(state).arg(Format.date(last.started)).arg(Format.count(findings))
+            .arg(last.state === "completed" ? qsTr("Findings are prompts for review, not proof of compromise.")
+                                            : qsTr("Some areas were not checked; see coverage in History."))
     }
+    PageHeader { Layout.fillWidth: true; title: qsTr("Dashboard"); description: qsTr("What was checked, what needs review, and what is running.") }
     Panel {
+        objectName: "statusCard"
         Layout.fillWidth: true
-        UiText { text: qsTr("Scan setup"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }
-        DrivePicker { Layout.fillWidth: true; drives: page.app.investigation.drives; busy: page.app.investigation.drivesBusy; available: !page.app.busy; onRefresh: page.app.investigation.refreshDrives(); onSelected: path => page.scan.setDriveRoot(path) }
-        RowLayout {
-            visible: page.scan.selectedRoot !== ""; Layout.fillWidth: true
-            AppIcon { name: "folder"; color: Theme.accent }
-            UiText { text: page.scan.selectedRoot; mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
-            IconButton { iconName: "x"; label: qsTr("Clear scan target"); enabled: !page.app.busy; onClicked: page.scan.setRootFromUrl("") }
-        }
-        RowLayout {
-            Layout.fillWidth: true; spacing: Theme.spacing8
-            AppButton { text: qsTr("Choose folder"); iconName: "folder"; enabled: !page.app.busy; onClicked: page.app.chooseFolder() }
-            AppButton { id: startInventory; objectName: "startInventory"; text: qsTr("Start inventory"); iconName: "play"; variant: "primary"; enabled: page.app.storageReady && !page.app.busy && page.scan.selectedRoot !== ""; tip: !page.app.storageReady ? qsTr("Local storage is unavailable") : !page.scan.selectedRoot ? qsTr("Choose a folder or drive first") : page.app.busy ? qsTr("Wait for the current operation to finish") : qsTr("Inventory and hash the selected target"); onClicked: page.scan.startScan() }
-            Item { Layout.fillWidth: true }
-            HoverHandler { id: actionHover }
-            Hint { visible: !startInventory.enabled && actionHover.hovered && actionHover.point.position.x >= startInventory.x && actionHover.point.position.x <= startInventory.x + startInventory.width; text: startInventory.tip; x: startInventory.x; y: startInventory.height }
-        }
-        UiText { visible: !page.scan.selectedRoot && !page.scan.running; text: qsTr("Choose a folder or drive to enable Start inventory."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true }
-        RowLayout { Layout.fillWidth: true; spacing: Theme.spacing8
-            AppIcon { name: "shield-check"; color: Theme.textMuted; implicitWidth: Theme.iconSm; implicitHeight: Theme.iconSm }
-            UiText { text: qsTr("Scans are read-only. File actions always need your confirmation."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true }
-        }
-    }
-    Panel {
-        visible: page.scan.running || page.scan.scanId !== ""; Layout.fillWidth: true
-        ScanProgress { Layout.fillWidth: true; visible: page.scan.running; label: page.scan.paused ? qsTr("Inventory paused") : qsTr("Discovering and hashing"); paused: page.scan.paused; eta: qsTr("Percentage and ETA are unavailable while the target is being enumerated.") }
-        UiText { text: page.scan.status; Layout.fillWidth: true; font.weight: Theme.medium }
-        UiText { text: qsTr("%1 elapsed · %2 files/s average · %3 read").arg(Format.duration(page.scan.elapsedSeconds)).arg(Number(page.scan.filesPerSecond).toFixed(1)).arg(Format.bytes(page.scan.bytesRead)); color: Theme.textSecondary; Layout.fillWidth: true }
-        UiText { text: page.scan.currentPath; mono: true; visible: text !== ""; Layout.fillWidth: true; elide: Text.ElideMiddle; wrapMode: Text.NoWrap; HoverHandler { id: currentHover } Hint { text: page.scan.currentPath; visible: currentHover.hovered } }
-        RowLayout { visible: page.scan.running; spacing: Theme.spacing8
-            AppButton { text: page.scan.paused ? qsTr("Resume") : qsTr("Pause"); iconName: page.scan.paused ? "play" : "pause"; tip: qsTr("Pause takes effect at the next file-read boundary"); onClicked: page.scan.setPaused(!page.scan.paused) }
-            AppButton { text: qsTr("Cancel scan"); iconName: "square"; variant: "danger"; onClicked: page.scan.cancelScan() }
-        }
-    }
-    Panel {
-        Layout.fillWidth: true
-        UiText { text: qsTr("Additional checks"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }
-        UiText { text: qsTr("Inspect persistence, browser artifacts and running software using the installed offline indicators."); color: Theme.textSecondary; Layout.fillWidth: true }
+        UiText { text: page.lastSummary(); font.pixelSize: Theme.subtitle; Layout.fillWidth: true }
         Flow {
             Layout.fillWidth: true; spacing: Theme.spacing8
-            AppButton { text: qsTr("Windows registry"); iconName: "settings"; enabled: page.app.canCollect; onClicked: page.app.runCheck("registry") }
-            AppButton { text: qsTr("Browser artifacts"); iconName: "globe"; enabled: page.app.canCollect; onClicked: page.app.runCheck("browser") }
-            AppButton { text: qsTr("Processes & modules"); iconName: "activity"; enabled: page.app.canCollect; onClicked: page.app.runCheck("host") }
-            AppButton { text: qsTr("YARA patterns"); iconName: "shield"; enabled: page.app.canCollect && page.app.investigation.patternsAvailable && page.scan.selectedRoot !== ""; tip: qsTr("Requires the optional pattern engine and a selected local target"); onClicked: page.app.runCheck("patterns") }
+            Repeater {
+                model: page.quickProfiles
+                AppButton {
+                    required property var modelData
+                    objectName: "dashboard-" + modelData.id
+                    text: qsTr("Start %1").arg(modelData.name.toLowerCase()); iconName: "play"
+                    variant: modelData.id === "quick" ? "primary" : "secondary"
+                    enabled: page.app.storageReady
+                    onClicked: page.app.notify(page.runner.startProfile(modelData.id, "").message)
+                }
+            }
+            AppButton { text: qsTr("More scans…"); iconName: "chevron-right"; onClicked: page.app.openPage("ScanCenterPage") }
         }
     }
-    FileTable { Layout.fillWidth: true; app: page.app; preview: true }
+    GridLayout {
+        Layout.fillWidth: true
+        columns: page.compact ? Theme.compactColumns : Theme.wideColumns + 1
+        columnSpacing: Theme.spacing16; rowSpacing: Theme.spacing16
+        StatCard { Layout.fillWidth: true; Layout.preferredWidth: Theme.statMin; label: qsTr("Findings to review"); iconName: "shield"; value: page.last ? Format.count(page.last.findings) : "—"; subtext: page.last ? qsTr("In the last saved scan") : qsTr("No saved scan yet") }
+        StatCard { Layout.fillWidth: true; Layout.preferredWidth: Theme.statMin; label: qsTr("Saved scans"); iconName: "clock"; value: Format.count(page.history.length); subtext: qsTr("Kept on this device") }
+        StatCard { Layout.fillWidth: true; Layout.preferredWidth: Theme.statMin; label: qsTr("Trusted files"); iconName: "shield-check"; value: Format.count(page.app.investigation.trustedContent.length); subtext: qsTr("Marked safe by you") }
+        StatCard { Layout.fillWidth: true; Layout.preferredWidth: Theme.statMin; label: qsTr("Checks running"); iconName: "activity"; value: Format.count((page.runner.current.id ? 1 : 0) + page.runner.queued); subtext: page.runner.current.id ? page.runner.current.name : qsTr("Idle") }
+    }
+    ScanStatusPanel { Layout.fillWidth: true; app: page.app }
+    JobsPanel { Layout.fillWidth: true; app: page.app; limit: 5 }
+    Panel {
+        Layout.fillWidth: true
+        UiText { text: qsTr("Recent scans"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }
+        UiText { visible: page.history.length === 0; text: qsTr("Saved scans will be listed here."); color: Theme.textMuted; Layout.fillWidth: true }
+        Repeater {
+            model: page.history.slice(0, 5)
+            RowLayout {
+                required property var modelData
+                Layout.fillWidth: true; spacing: Theme.spacing12
+                Badge { text: modelData.state; kind: modelData.state === "completed" ? "success" : "warning" }
+                UiText { text: Format.nativePath(Format.moduleName(modelData.configuration)); mono: true; Layout.fillWidth: true; elide: Text.ElideMiddle; wrapMode: Text.NoWrap }
+                UiText { text: qsTr("%1 · %2 finding(s)").arg(Format.date(modelData.started)).arg(Format.count(modelData.findings)); color: Theme.textSecondary; font.pixelSize: Theme.caption }
+            }
+        }
+        AppButton { visible: page.history.length > 0; text: qsTr("Open history"); iconName: "clock"; size: "sm"; onClicked: page.app.openPage("HistoryPage") }
+    }
     UiText { objectName: "footer"; text: qsTr("Evidence stays on this device. A hash match identifies content, not whether it executed."); font.pixelSize: Theme.caption; color: Theme.textMuted; Layout.fillWidth: true; bottomPadding: Theme.spacing24 }
 }

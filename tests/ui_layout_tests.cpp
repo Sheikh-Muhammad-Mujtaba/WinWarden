@@ -7,6 +7,7 @@
 #include <QFontDatabase>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QJSValue>
 #include <QImage>
 #include <QKeyEvent>
 #include <QPluginLoader>
@@ -133,6 +134,14 @@ int main(int argc, char** argv) {
         return failures ? 1 : 0;
     }
 
+    // Launch must not start any scan, collector or queued check (M8 requirement).
+    settle();
+    {
+        auto* runner = qobject_cast<zeroday::JobRunner*>(scanner.jobs());
+        auto* investigationAtLaunch = qobject_cast<zeroday::InvestigationController*>(scanner.investigation());
+        check(!scanner.running() && investigationAtLaunch && !investigationAtLaunch->busy(), "Launch starts no scan or collector");
+        check(runner && !runner->active() && runner->queued() == 0, "Launch queues no checks");
+    }
     const QDir captures(QDir::current().filePath(QStringLiteral("redesign-%1pct").arg(qRound(window->devicePixelRatio()*100))));
     QDir().mkpath(captures.path());
     const QList<QSize> sizes{{840,640},{899,700},{900,700},{999,700},{1000,700},{1280,800},{1400,900},{1600,1000}};
@@ -169,7 +178,11 @@ int main(int argc, char** argv) {
             window->setProperty("darkMode", dark);
             for (const auto size : sizes) {
                 window->resize(size);
-                for (int page = 0; page < 7; ++page) {
+                const auto pagesValue = window->property("pages");
+                int pageCount = static_cast<int>(pagesValue.toList().size());
+                if (!pageCount) pageCount = pagesValue.value<QJSValue>().property("length").toInt();
+                check(pageCount == 8, "Eight navigation pages");
+                for (int page = 0; page < pageCount; ++page) {
                     window->setProperty("currentPage", page); settle(); ++scenarios;
                     if (populated && page == 2) {
                         if (auto* list = visualItem(window->contentItem(),"findingsTable")) {
@@ -197,9 +210,9 @@ int main(int argc, char** argv) {
                     check(scrollbar && qAbs(scrollbar->height()-viewport->property("availableHeight").toReal()) <= 1,scenario + " scrollbar fills viewport");
                     check(scrollbar && scrollbar->x() >= viewport->width()-scrollbar->width()-1,scenario + " scrollbar stays at trailing edge");
                     inspect(window->contentItem(), window, scenario);
-                    if (!populated && page == 0) {
-                        auto* start = window->findChild<QObject*>("startInventory");
-                        check(start && !start->property("enabled").toBool(), "Start must be disabled without a target");
+                    if (!populated && page == 1) {
+                        auto* start = visualItem(window->contentItem(), "startInventory");
+                        check(start && !start->property("enabled").toBool(), "File system Start must be disabled without a target");
                     }
                     auto* flickable = qvariant_cast<QObject*>(viewport->property("contentItem"));
                     if (flickable) {
@@ -223,19 +236,19 @@ int main(int argc, char** argv) {
         QKeyEvent press(QEvent::KeyPress, code, modifiers, text), release(QEvent::KeyRelease, code, modifiers, text);
         QCoreApplication::sendEvent(window,&press); QCoreApplication::sendEvent(window,&release); settle();
     };
-    auto* nav = window->contentItem()->findChild<QQuickItem*>("nav6");
+    auto* nav = window->contentItem()->findChild<QQuickItem*>("nav7");
     if (!nav) {
-        std::function<QQuickItem*(QQuickItem*)> findVisual = [&](QQuickItem* item) -> QQuickItem* { if (item->objectName()=="nav6") return item; for (auto* child:item->childItems()) if (auto* found=findVisual(child)) return found; return nullptr; };
+        std::function<QQuickItem*(QQuickItem*)> findVisual = [&](QQuickItem* item) -> QQuickItem* { if (item->objectName()=="nav7") return item; for (auto* child:item->childItems()) if (auto* found=findVisual(child)) return found; return nullptr; };
         nav = findVisual(window->contentItem());
     }
     check(nav, "Settings sidebar control exists");
-    if (nav) { nav->forceActiveFocus(Qt::TabFocusReason); key(Qt::Key_Space); check(window->property("currentPage").toInt()==6,"Keyboard sidebar activation"); }
+    if (nav) { nav->forceActiveFocus(Qt::TabFocusReason); key(Qt::Key_Space); check(window->property("currentPage").toInt()==7,"Keyboard sidebar activation"); }
     key(Qt::Key_K, Qt::ControlModifier);
     auto* palette = window->findChild<QObject*>("commandPalette");
     check(palette && palette->property("opened").toBool(), "Ctrl+K opens commands");
     auto* search = visualItem(window->contentItem(),"commandSearch");
     check(search,"Command search exists in visual tree");
-    if (search) { search->setProperty("text","Files"); key(Qt::Key_Return); check(window->property("currentPage").toInt()==1,"Enter opens matched command"); }
+    if (search) { search->setProperty("text","Files"); key(Qt::Key_Return); check(window->property("currentPage").toInt()==3,"Enter opens matched command"); }
     auto* fileSearch = visualItem(window->contentItem(),"fileSearch");
     check(fileSearch,"File search exists in visual tree");
     if (fileSearch) {

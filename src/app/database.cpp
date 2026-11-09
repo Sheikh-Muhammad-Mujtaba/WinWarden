@@ -26,8 +26,8 @@ DatabaseStatus initialize_database(const QString& test_path) {
             if (!query.exec("PRAGMA foreign_keys=ON")) return query.lastError().text();
             if (!query.exec("PRAGMA user_version") || !query.next()) return "Cannot read schema version";
             const int version = query.value(0).toInt(); query.finish();
-            if (version > 3) return "Database is newer than this application; migration refused";
-            const QStringList migrations{"001_initial.sql", "002_reports.sql", "003_trust.sql"};
+            if (version > 4) return "Database is newer than this application; migration refused";
+            const QStringList migrations{"001_initial.sql", "002_reports.sql", "003_trust.sql", "004_jobs.sql"};
             if (!db.transaction()) return db.lastError().text();
             for (int next = version; next < migrations.size(); ++next) {
                 QFile migration(":/storage/" + migrations[next]);
@@ -38,12 +38,15 @@ DatabaseStatus initialize_database(const QString& test_path) {
                 if (!query.exec(QString("PRAGMA user_version=%1").arg(next + 1))) { const auto error = query.lastError().text(); db.rollback(); return error; }
             }
             if (!query.exec("UPDATE scans SET state='interrupted' WHERE state='running'")) { const auto error = query.lastError().text(); db.rollback(); return error; }
+            // Jobs that were queued or running when the app last closed did not finish; say so.
+            if (!query.exec("UPDATE jobs SET state='interrupted', message='Application closed before this check finished' "
+                            "WHERE state IN ('queued','running')")) { const auto error = query.lastError().text(); db.rollback(); return error; }
             query.finish();
             if (!db.commit()) return db.lastError().text();
             return {};
         };
         result.message = migrate(); result.ready = result.message.isEmpty();
-        if (result.ready) result.message = "Local SQLite schema version 3 ready";
+        if (result.ready) result.message = "Local SQLite schema version 4 ready";
         db.close();
     }
     QSqlDatabase::removeDatabase(name);

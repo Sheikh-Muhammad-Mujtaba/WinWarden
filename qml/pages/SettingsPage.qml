@@ -27,7 +27,7 @@ PageFrame {
         UiText { text: page.app.storageMessage; color: Theme.textSecondary; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
         UiText { text: page.app.storagePath; mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
         UiText { text: qsTr("SQLite stores sensitive paths and findings locally; it is not encrypted. Quarantine objects use Windows user-bound encryption. Manage retained scan records in History."); color: Theme.textSecondary; Layout.fillWidth: true }
-        AppButton { text: qsTr("Manage history"); iconName: "clock"; onClicked: page.app.currentPage = 5 }
+        AppButton { text: qsTr("Manage history"); iconName: "clock"; onClicked: page.app.openPage("HistoryPage") }
     }
     Panel {
         Layout.fillWidth: true

@@ -9,3 +9,5 @@ function duration(seconds) { return Math.floor(seconds / 60) + ":" + ("0" + Math
 function date(value) { var d = new Date(value); return isNaN(d.getTime()) ? value || "" : d.toLocaleString(Qt.locale(), Locale.ShortFormat); }
 function moduleName(configuration) { try { var c = JSON.parse(configuration); return c.root || c.rootPath || c.collector || c.module || "filesystem"; } catch (_) { return configuration || ""; } }
 
+// Show Windows paths with backslashes (C:\Users) instead of Qt's internal forward slashes.
+function nativePath(path) { var text = String(path || ""); return Qt.platform.os === "windows" && /^[A-Za-z]:\//.test(text) ? text.replace(/\//g, "\\") : text; }

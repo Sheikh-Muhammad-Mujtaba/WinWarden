@@ -43,6 +43,8 @@ public:
     Q_INVOKABLE void scanNetwork();
     Q_INVOKABLE void scanPatterns(const QString& root);
     Q_INVOKABLE void cancel();
+    // Starts one collector; false when another check is running or storage is unavailable.
+    bool startModule(const QString& module, const QString& root = {});
     Q_INVOKABLE void reloadHistory();
     Q_INVOKABLE void loadScan(const QString& id);
     Q_INVOKABLE void exportReport(const QUrl& destination);
@@ -61,7 +63,7 @@ public:
     void setTestDrives(const QVariantList& drives) { drives_ = drives; emit drivesChanged(); }
     void setTestReport(const QVariantMap& report) { report_ = report; emit reportChanged(); emit changed(); }
 private:
-    void start(const QString& module, const QString& root = {});
+    bool start(const QString& module, const QString& root = {});
     QString database_, status_, indicator_info_;
     bool ready_ = false, busy_ = false;
     QVariantList drives_, history_;
@@ -77,6 +79,7 @@ signals:
     void dispositionChanged(const QString& finding, bool ignored);
     void trustStateChanged(const QString& sha256, bool trusted, const QString& trustedUtc, const QString& note);
     void trustChanged();
+    void operationFinished(const QString& module, const QString& state, const QString& message);
     void changed();
     void reportChanged();
     void drivesChanged();

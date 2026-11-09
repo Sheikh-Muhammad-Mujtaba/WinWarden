@@ -26,7 +26,7 @@ Rectangle {
             spacing: Theme.spacing8
             UiText { text: qsTr("Local workspace"); font.weight: Theme.semibold; Layout.fillWidth: true }
             UiText { text: qsTr("No cloud account or uploads"); color: Theme.textSecondary; font.pixelSize: Theme.caption; Layout.fillWidth: true }
-            AppButton { text: qsTr("Preferences"); iconName: "settings"; variant: "ghost"; Layout.fillWidth: true; onClicked: { root.app.currentPage = 6; menu.close() } }
+            AppButton { text: qsTr("Preferences"); iconName: "settings"; variant: "ghost"; Layout.fillWidth: true; onClicked: { root.app.openPage("SettingsPage"); menu.close() } }
             AppButton { text: qsTr("Copy database path"); iconName: "copy"; variant: "ghost"; Layout.fillWidth: true; onClicked: { root.app.scanner.ui.copyText(root.app.storagePath); menu.close() } }
         }
     }

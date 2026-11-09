@@ -1201,6 +1201,15 @@ jobs panel. Existing collectors move behind the job runner unchanged.
 Acceptance: launch runs no scan; each scan type starts only from its button;
 profiles validate; layout tests for every new page at all sizes and scales.
 
+**Status 2026-11-09: implemented on `feat/m8-scan-center`.** Portable
+`src/core/scan_profiles.*` (built-in Quick/File system/Deep/Network profiles,
+validation, job planning with explicit skips), schema version 4 (`scan_profiles`,
+`jobs`; unfinished jobs become `interrupted` on restart), `JobRunner` queue with
+cancel and persisted results, Scan center page, Dashboard built from saved data,
+grouped sidebar, profile commands in Ctrl+K, and every check (including Network
+refresh) routed through the queue. Pause applies to the file inventory only; the
+other collectors support cancel, not pause. Not yet checked by hand in the app.
+
 ### M9 — Administrator mode
 
 UAC relaunch at launch, limited mode when declined, "Restart as administrator",

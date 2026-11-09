@@ -9,6 +9,17 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ### Added
 
+- **Scan center** (M8): Quick, File system, Deep and Network scans plus custom
+  check selections that can be saved as profiles. Checks run one at a time from a
+  queue with cancel, and every result is stored (schema version 4). Nothing runs
+  until Start is pressed; checks left unfinished when the app closes are shown as
+  interrupted.
+- **Dashboard** replaces Overview: last-scan summary from saved data, one-click
+  Quick/Deep/Network scans, counts for findings, saved scans, trusted files and
+  running checks, recent scans, and the live check queue.
+- Grouped sidebar (Scan, Results, Records, Settings) and "Start …" scan commands
+  in the Ctrl+K palette. Pages are opened by name, not position.
+
 - **Mark as safe** (milestone M7): trust a finding's exact content (SHA-256)
   with an optional note. Later scans still record the file and the rule that
   fired, but list it as *Trusted* instead of needing review, on any path where

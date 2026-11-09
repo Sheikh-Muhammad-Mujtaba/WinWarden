@@ -7,6 +7,9 @@
 #include "platform/file_probe.hpp"
 #include "platform/file_signature.hpp"
 #include "app/investigation_controller.hpp"
+#include "app/job_runner.hpp"
+#include <QEventLoop>
+#include <QTimer>
 #include "app/report_store.hpp"
 #include "platform/patterns.hpp"
 #include <QRegularExpression>
@@ -81,7 +84,7 @@ int main(int argc, char** argv) {
     check(!zeroday::GeoStore::landPolygons().isEmpty(), "Bundled map outlines parse");
     const auto dbPath = root + "/database/test.sqlite";
     auto status = zeroday::initialize_database(dbPath); check(status.ready, "Schema: " + status.message);
-    { Db db(dbPath); check(db.scalar("PRAGMA user_version").toInt() == 3, "Version 3");
+    { Db db(dbPath); check(db.scalar("PRAGMA user_version").toInt() == 4, "Version 4");
       db.exec("INSERT INTO scans(id,started_utc,platform,mode,state,configuration_json) VALUES('old','2026-01-01','windows','custom','running','{}')"); }
     check(zeroday::initialize_database(dbPath).ready, "Migration idempotent");
     { Db db(dbPath); check(db.scalar("SELECT state FROM scans WHERE id='old'") == "interrupted", "Interrupted scan recovered"); }
@@ -90,7 +93,7 @@ int main(int argc, char** argv) {
       for (const auto& statement : QString::fromUtf8(schema.readAll()).split("-- statement-break", Qt::SkipEmptyParts)) db.exec(statement);
       db.exec("PRAGMA user_version=1");
       db.exec("INSERT INTO file_contents VALUES('" + hash("legacy bytes") + "',12,'2026-01-01','2026-01-01')"); }
-    check(zeroday::initialize_database(v1Path).ready, "Version 1 upgrades to 3");
+    check(zeroday::initialize_database(v1Path).ready, "Version 1 upgrades to 4");
     { Db db(v1Path); check(db.scalar("SELECT count(*) FROM file_contents").toInt() == 1, "Migration preserves content history"); db.exec("PRAGMA user_version=999"); }
     check(!zeroday::initialize_database(v1Path).ready, "Future schema refused without downgrade");
     const auto files = root + "/files";
@@ -591,6 +594,42 @@ int main(int argc, char** argv) {
         check(zeroday::ReviewRows::normalize({{"verdict","needs_review"}}).value("severity")=="Medium", "Heuristic remains review priority");
         ui->setReducedMotion(true); ui->setStartPaused(true); ui->resetPreferences();
         check(!ui->reducedMotion() && !ui->startPaused(), "Reset presentation preferences");
+        check(zeroday::ReviewRows::normalize({{"verdict","unclassified"},{"tier","heuristic-info"}}).value("severity")=="Info",
+              "Signed system-file note is informational");
+        check(zeroday::ReviewRows::normalize({{"verdict","needs_review"},{"trusted",true}}).value("severity")=="Trusted",
+              "Trusted content has its own priority");
+        check(zeroday::ReviewRows::normalize({{"verdict","known_malicious"},{"trusted",true},{"trustConflict",true}}).value("severity")=="High",
+              "Trust never outranks a published match");
+    }
+    {
+        // Job runner (Scan center): nothing at launch, validated targets, persisted results, synthetic folder only.
+        const auto jobFiles = root + "/job-files";
+        write(jobFiles + "/note.txt", "job runner fixture");
+        zeroday::ScanController controller(true, dbPath);
+        auto* runner = qobject_cast<zeroday::JobRunner*>(controller.jobs());
+        check(runner && !runner->active() && runner->queued() == 0 && !controller.running(), "Constructing the app queues and runs nothing");
+        check(runner->profiles().size() >= 4, "Built-in scan profiles listed");
+        check(!runner->startChecks({"filesystem"}, root + "/does-not-exist", "Bad target").value("ok").toBool(), "Missing target refused");
+        check(!runner->startChecks({"format-disk"}, jobFiles, "Unknown").value("ok").toBool(), "Unknown check refused");
+        check(!runner->startChecks({}, jobFiles, "Empty").value("ok").toBool(), "Empty check list refused");
+        const auto saved = runner->saveProfile("Synthetic folder", {"filesystem"}, jobFiles);
+        check(saved.value("ok").toBool() && runner->profiles().size() >= 5, "Custom profile saved");
+        QString savedId;
+        for (const auto& value : runner->profiles()) if (value.toMap().value("name") == "Synthetic folder") savedId = value.toMap().value("id").toString();
+        QEventLoop wait; bool batchDone = false;
+        QObject::connect(runner, &zeroday::JobRunner::batchFinished, &wait, [&] { batchDone = true; wait.quit(); });
+        QTimer::singleShot(60000, &wait, &QEventLoop::quit);
+        const auto started = runner->startProfile(savedId, {});
+        check(started.value("ok").toBool() && started.value("queued").toInt() == 1, "Saved profile queues one filesystem job");
+        wait.exec();
+        check(batchDone && !runner->active(), "Queued job ran to completion");
+        const auto last = runner->jobs().isEmpty() ? QVariantMap{} : runner->jobs().first().toMap();
+        check(last.value("kind") == "filesystem" && last.value("state") == "completed", "Job state recorded as completed: " + last.value("message").toString());
+        { Db db(dbPath); check(db.scalar("SELECT count(*) FROM jobs WHERE state='completed' AND kind='filesystem'").toInt() >= 1, "Job persisted"); }
+        check(runner->deleteProfile(savedId) && runner->profiles().size() == 4, "Custom profile deleted");
+        { Db db(dbPath); db.exec("INSERT INTO jobs(id,batch_id,profile_name,kind,state,created_utc) VALUES('stale','b','Quick scan','registry','running','2026-01-01')"); }
+        check(zeroday::initialize_database(dbPath).ready, "Reopen database");
+        { Db db(dbPath); check(db.scalar("SELECT state FROM jobs WHERE id='stale'") == "interrupted", "Unfinished job marked interrupted on restart"); }
     }
     std::cout << checks << " backend fixture assertions; " << failures << " failures.\n";
     return failures ? 1 : 0;
