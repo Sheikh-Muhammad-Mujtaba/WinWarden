@@ -9,6 +9,8 @@ $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 if (-not (Test-Path -LiteralPath $vswhere)) { throw 'Visual Studio Installer/vswhere was not found.' }
+# VsDevCmd.bat invokes vswhere.exe by name; make it resolvable for this process only.
+$env:PATH = (Split-Path -Parent $vswhere) + ';' + $env:PATH
 $vsInstall = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 if (-not $vsInstall) { throw 'An installed MSVC x64 toolchain is required.' }
 $developerCommand = Join-Path $vsInstall 'Common7\Tools\VsDevCmd.bat'
