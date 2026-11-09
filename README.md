@@ -59,6 +59,9 @@ See [PLAN.md](PLAN.md), [docs/UPSTREAM_PARITY.md](docs/UPSTREAM_PARITY.md),
 - Implemented: Storage & caches page with a validated rule catalog (caches, Recycle
   Bin size, AI history, old logs), running-app skip and per-tier selections;
   read-only, removal is not wired yet (M15).
+- Implemented: `node_modules` finder (plus optional build/tool caches) with
+  lockfile and package-manager checks, link-safe sizing and per-folder marks;
+  read-only, removal is not wired yet (M16).
 
 ## Build the portable core now (Windows)
 
