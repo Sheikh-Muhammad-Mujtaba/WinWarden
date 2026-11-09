@@ -2,6 +2,7 @@
 #include "core/file_rules.hpp"
 #include "core/scan_profiles.hpp"
 #include "core/resource_policy.hpp"
+#include "core/notification_policy.hpp"
 
 #include <iostream>
 #include <stdexcept>
@@ -138,7 +139,24 @@ int main() {
         SystemProfile single{1, 1, GiB, GiB / 2, false, false, DiskKind::unknown};
         require(plan_resources(single, WorkPriority::foreground).hash_workers == 1, "Single core still makes progress");
         require(!plan_resources(single, WorkPriority::foreground).reason.empty(), "Plan explains itself");
-        std::cout << "PASS: counting, hash-history, response gates, file-name heuristics, scan planning and resource policy\n";
+        // Notification pop-up policy (M11).
+        NoticePreferences prefs;
+        require(decide_popup(NoticeKind::findings, NoticeSeverity::warning, prefs, 12 * 60, -1).show, "Default prefs show a pop-up");
+        require(!decide_popup(NoticeKind::findings, NoticeSeverity::warning, prefs, 12 * 60, 2000).show, "Pop-ups within 10 s are folded");
+        require(decide_popup(NoticeKind::findings, NoticeSeverity::warning, prefs, 12 * 60, kMinPopupGapMs).show, "Gap boundary allows a pop-up");
+        prefs.popups[static_cast<std::size_t>(NoticeKind::scan_finished)] = false;
+        require(!decide_popup(NoticeKind::scan_finished, NoticeSeverity::info, prefs, 12 * 60, -1).show, "Disabled kind has no pop-up");
+        prefs.minimum = NoticeSeverity::high;
+        require(!decide_popup(NoticeKind::findings, NoticeSeverity::warning, prefs, 12 * 60, -1).show, "Below minimum severity");
+        require(decide_popup(NoticeKind::known_malicious, NoticeSeverity::high, prefs, 12 * 60, -1).show, "High severity passes");
+        prefs.quiet_hours = true;
+        require(!decide_popup(NoticeKind::known_malicious, NoticeSeverity::high, prefs, 23 * 60, -1).show, "Quiet hours at night");
+        require(!decide_popup(NoticeKind::known_malicious, NoticeSeverity::high, prefs, 3 * 60, -1).show, "Quiet hours wrap past midnight");
+        require(decide_popup(NoticeKind::known_malicious, NoticeSeverity::high, prefs, 7 * 60, -1).show, "Quiet hours end is exclusive");
+        require(in_quiet_hours(60, 0, 120) && !in_quiet_hours(120, 0, 120) && !in_quiet_hours(5, 10, 10), "Quiet-hour ranges");
+        require(parse_notice_kind("known_malicious") == NoticeKind::known_malicious && !parse_notice_kind("other"), "Notice kinds parse");
+        require(notice_kind_name(NoticeKind::check_failed) == "check_failed", "Notice kind names round-trip");
+        std::cout << "PASS: counting, hash-history, response gates, file-name heuristics, scan planning, resource and notification policy\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';

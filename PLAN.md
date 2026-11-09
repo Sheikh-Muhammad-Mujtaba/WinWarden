@@ -1265,6 +1265,19 @@ until schedules, M20), and HDD/cold-cache benchmarks.
 close-to-tray and start-with-Windows settings (off by default), coalesced toasts
 without paths, per-type settings and quiet hours.
 
+**Status 2026-11-09: implemented on `feat/m11-notifications`, except
+start-with-Windows** (an elevated app needs a Task Scheduler entry; moved to M20
+schedules). Portable pop-up policy (per-kind switches, minimum severity, quiet
+hours wrapping midnight, 10 s pop-up gap); schema 6 `notifications` (known kinds,
+bounded title/body, no path column; 500 rows kept); `NotificationCenter` fed by
+finished scans, items to review, published-indicator matches, failed checks and
+file-action results; header bell with unread dot and panel; Settings section;
+close-to-tray (off by default); `QSystemTrayIcon` with Open / Start quick scan /
+Stop all checks / Quit, status tooltip and clickable pop-ups that open the
+related page. Qt Widgets is linked into the executable only. Native Windows
+toast actions (AppUserModelID) are not used; Qt's tray balloon is. Not verified
+by hand: tray icon, pop-ups and hide-to-tray on this desktop.
+
 ### M12 — HTML reports
 
 §22: self-contained HTML report with header, system details (with redact

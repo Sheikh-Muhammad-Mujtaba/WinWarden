@@ -38,6 +38,63 @@ PageFrame {
         UiText { text: qsTr("No automatic uploads, active port scanning or request capture. Indicator matches are evidence for review, not proof of execution."); color: Theme.textMuted; Layout.fillWidth: true }
     }
     Panel {
+        id: noticePanel; objectName: "notificationSettings"
+        Layout.fillWidth: true
+        readonly property var center: page.app.scanner.notifications
+        readonly property var prefs: center.preferences
+        readonly property var kinds: [
+            {id: "known_malicious", name: qsTr("Published indicator matches")},
+            {id: "findings", name: qsTr("Items that need review")},
+            {id: "scan_finished", name: qsTr("Finished scans")},
+            {id: "check_failed", name: qsTr("Checks that could not finish")},
+            {id: "action_finished", name: qsTr("Quarantine and delete results")}
+        ]
+        readonly property var hours: Array.from({length: 24}, (_, hour) => ("0" + hour).slice(-2) + ":00")
+        UiText { text: qsTr("Notifications"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }
+        UiText { text: qsTr("Every event is kept under the bell. Choose which ones also show a Windows pop-up. Pop-ups show counts, never file paths."); color: Theme.textSecondary; Layout.fillWidth: true }
+        Repeater {
+            model: noticePanel.kinds
+            ToggleSwitch {
+                required property var modelData
+                Layout.fillWidth: true
+                text: qsTr("Pop-up: %1").arg(modelData.name)
+                checked: !!noticePanel.prefs.popups && noticePanel.prefs.popups[modelData.id] !== false
+                onToggled: noticePanel.center.setPopupEnabled(modelData.id, checked)
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true; spacing: Theme.spacing12
+            UiText { text: qsTr("Only pop up for"); Layout.fillWidth: true }
+            AppComboBox {
+                label: qsTr("Minimum pop-up severity"); Layout.preferredWidth: Theme.statMin
+                model: [qsTr("Everything"), qsTr("Warnings and above"), qsTr("Indicator matches only")]
+                currentIndex: Math.max(0, ["info", "warning", "high"].indexOf(noticePanel.prefs.minimum))
+                onActivated: noticePanel.center.setMinimumSeverity(["info", "warning", "high"][currentIndex])
+            }
+        }
+        ToggleSwitch {
+            id: quiet; text: qsTr("Quiet hours (no pop-ups)"); Layout.fillWidth: true
+            checked: !!noticePanel.prefs.quietHours
+            onToggled: noticePanel.center.setQuietHours(checked, quietStart.currentIndex, quietEnd.currentIndex)
+        }
+        RowLayout {
+            Layout.fillWidth: true; spacing: Theme.spacing12; visible: quiet.checked
+            UiText { text: qsTr("From"); }
+            AppComboBox { id: quietStart; label: qsTr("Quiet hours start"); model: noticePanel.hours; currentIndex: noticePanel.prefs.quietStartHour || 0; Layout.preferredWidth: Theme.statMin / 2; onActivated: noticePanel.center.setQuietHours(true, currentIndex, quietEnd.currentIndex) }
+            UiText { text: qsTr("to") }
+            AppComboBox { id: quietEnd; label: qsTr("Quiet hours end"); model: noticePanel.hours; currentIndex: noticePanel.prefs.quietEndHour || 0; Layout.preferredWidth: Theme.statMin / 2; onActivated: noticePanel.center.setQuietHours(true, quietStart.currentIndex, currentIndex) }
+            Item { Layout.fillWidth: true }
+        }
+        ToggleSwitch {
+            objectName: "closeToTray"; Layout.fillWidth: true
+            enabled: noticePanel.center.trayAvailable
+            text: noticePanel.center.trayAvailable ? qsTr("Keep running in the notification area when the window is closed") : qsTr("Keep running when closed (notification area unavailable)")
+            checked: noticePanel.center.closeToTray
+            onToggled: noticePanel.center.closeToTray = checked
+        }
+        UiText { text: qsTr("Starting with Windows arrives with scheduled scans (planned)."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true }
+    }
+    Panel {
         id: performancePanel; objectName: "performanceSettings"
         Layout.fillWidth: true
         readonly property var ui: page.app.scanner.ui

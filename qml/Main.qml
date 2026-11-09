@@ -74,6 +74,12 @@ ApplicationWindow {
         if (result.ok && module !== "network") openPage("FindingsPage")
     }
     Shortcut { sequence: "Ctrl+K"; onActivated: root.openCommands() }
+    // Close-to-tray (off by default): hide instead of quitting so checks keep running.
+    onClosing: close => {
+        if (!root.scanner.notifications.closeToTray) return
+        close.accepted = false
+        root.hide()
+    }
     Connections { target: root.scanner.ui; function onCopied() { root.notify(qsTr("Copied to clipboard")) } }
     Connections { target: root.scanner.jobs; function onBatchFinished(label, summary) { root.notify(summary) } }
     Connections {

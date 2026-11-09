@@ -11,6 +11,7 @@
 #include "app/response_controller.hpp"
 #include "app/job_runner.hpp"
 #include "app/elevation.hpp"
+#include "app/notifications.hpp"
 
 #include <QAbstractListModel>
 #include <QDateTime>
@@ -243,6 +244,7 @@ class ScanController final : public QObject {
     Q_PROPERTY(QObject* response READ response CONSTANT)
     Q_PROPERTY(QObject* jobs READ jobs CONSTANT)
     Q_PROPERTY(QObject* elevation READ elevation CONSTANT)
+    Q_PROPERTY(QObject* notifications READ notifications CONSTANT)
     Q_PROPERTY(bool darkTheme READ darkTheme WRITE setDarkTheme NOTIFY themeChanged)
 
 public:
@@ -277,6 +279,8 @@ public:
     [[nodiscard]] QObject* jobs() { return &jobs_; }
     [[nodiscard]] QObject* elevation() { return &elevation_; }
     ElevationState& elevationState() { return elevation_; }
+    [[nodiscard]] QObject* notifications() { return &notifications_; }
+    NotificationCenter& notificationCenter() { return notifications_; }
     bool darkTheme() const { return dark_theme_; }
     void setDarkTheme(bool value);
 
@@ -305,6 +309,7 @@ signals:
 private:
     void setStatus(QString status);
     void setRunning(bool running);
+    void notifyScanFindings(quint64 review, quint64 malicious);
     void resetMetrics();
     void stopWorkerThread();
 
@@ -332,6 +337,8 @@ private:
     UiState ui_;
     JobRunner jobs_;
     ElevationState elevation_;
+    NotificationCenter notifications_;
+    quint64 scan_review_findings_ = 0, scan_known_malicious_ = 0;
     QPointer<QThread> scan_thread_;
     QPointer<FileScanWorker> worker_;
     bool next_full_hash_ = false;

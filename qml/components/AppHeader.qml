@@ -22,8 +22,19 @@ Rectangle {
             tip: qsTr("Running without administrator rights. Click to restart as administrator (Windows will ask).")
             onClicked: root.app.scanner.elevation.restartElevated()
         }
+        IconButton {
+            id: bell; objectName: "notificationBell"; iconName: "bell"
+            label: root.app.scanner.notifications.unread > 0 ? qsTr("Notifications, %1 unread").arg(root.app.scanner.notifications.unread) : qsTr("Notifications")
+            onClicked: notifications.open()
+            Rectangle {
+                visible: root.app.scanner.notifications.unread > 0
+                anchors.right: parent.right; anchors.top: parent.top; anchors.margins: Theme.spacing4
+                width: Theme.spacing8; height: Theme.spacing8; radius: Theme.spacing4; color: Theme.accent
+            }
+        }
         IconButton { id: profile; iconName: "ellipsis"; label: qsTr("Workspace menu"); onClicked: menu.open() }
     }
+    NotificationPanel { id: notifications; app: root.app; x: root.width - width - Theme.spacing24; y: root.height - Theme.spacing8 }
     Popup {
         id: menu; x: root.width - width - Theme.spacing24; y: root.height - Theme.spacing8
         width: Theme.sidebar + Theme.spacing48; padding: Theme.spacing16

@@ -8,7 +8,7 @@ option(ZERODAY_BUILD_GUI "Build the Qt Quick desktop shell" ON)
 include(CTest)
 
 add_library(zeroday_core STATIC src/core/domain.cpp src/core/file_rules.cpp src/core/scan_profiles.cpp
-    src/core/resource_policy.cpp)
+    src/core/resource_policy.cpp src/core/notification_policy.cpp)
 target_include_directories(zeroday_core PUBLIC src)
 if(MSVC)
     target_compile_options(zeroday_core PRIVATE /W4 /permissive- /utf-8)
@@ -40,6 +40,8 @@ if(ZERODAY_BUILD_GUI)
         src/app/job_runner.hpp
         src/app/elevation.cpp
         src/app/elevation.hpp
+        src/app/notifications.cpp
+        src/app/notifications.hpp
         src/app/indicator_store.cpp
         src/app/geo_store.cpp
         src/platform/local_paths.cpp
@@ -76,7 +78,10 @@ if(ZERODAY_BUILD_GUI)
     if(MSVC)
         target_compile_options(zeroday_backend PRIVATE /W4 /permissive- /utf-8)
     endif()
-    qt_add_executable(zeroday_scanner src/app/main.cpp)
+    # Qt Widgets is linked into the executable only, for QSystemTrayIcon (Windows tray and
+    # pop-ups, PLAN.md §13). The backend and the test runners stay widget-free.
+    find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets)
+    qt_add_executable(zeroday_scanner src/app/main.cpp src/app/tray.cpp src/app/tray.hpp)
     set_source_files_properties(qml/Main.qml PROPERTIES QT_RESOURCE_ALIAS Main.qml)
     set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE QT_RESOURCE_ALIAS Theme.qml)
     file(GLOB_RECURSE zeroday_qml CONFIGURE_DEPENDS qml/*.qml qml/*.js)
@@ -94,7 +99,7 @@ if(ZERODAY_BUILD_GUI)
     qt_add_resources(zeroday_backend storage_resources
         PREFIX "/storage"
         BASE src/storage
-        FILES src/storage/001_initial.sql src/storage/002_reports.sql src/storage/003_trust.sql src/storage/004_jobs.sql src/storage/005_hash_cache.sql
+        FILES src/storage/001_initial.sql src/storage/002_reports.sql src/storage/003_trust.sql src/storage/004_jobs.sql src/storage/005_hash_cache.sql src/storage/006_notifications.sql
     )
     qt_add_resources(zeroday_backend indicator_resources PREFIX "/indicators"
         BASE assets/indicators FILES assets/indicators/adfection_iocs.txt)
@@ -115,7 +120,7 @@ if(ZERODAY_BUILD_GUI)
     qt_add_resources(zeroday_backend ui_assets PREFIX "/ui" BASE assets FILES assets/fonts/IBMPlexSans.ttf)
     target_include_directories(zeroday_scanner PRIVATE src)
     target_link_libraries(zeroday_scanner PRIVATE
-        zeroday_backend Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::QuickDialogs2 Qt6::Svg)
+        zeroday_backend Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::QuickDialogs2 Qt6::Svg Qt6::Widgets)
     set_target_properties(zeroday_scanner PROPERTIES WIN32_EXECUTABLE TRUE)
     if(WIN32)
         target_sources(zeroday_scanner PRIVATE assets/brand/zeroday.rc)

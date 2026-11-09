@@ -956,7 +956,8 @@ ScanController::ScanController(bool storage_ready, QString database_path, QObjec
       investigation_(storage_ready_, database_path_, this), response_(storage_ready_, database_path_, this),
       ui_(storage_ready_, &observation_model_, &finding_model_, &investigation_, this),
       jobs_(storage_ready_, database_path_, this, &investigation_, &response_, this),
-      elevation_(storage_ready_, this) {
+      elevation_(storage_ready_, this),
+      notifications_(storage_ready_, database_path_, this) {
     progress_timer_.setInterval(250);
     connect(&progress_timer_, &QTimer::timeout, this, &ScanController::progressChanged);
     if (storage_ready_) dark_theme_ = QSettings().value("appearance/dark", true).toBool();
@@ -974,6 +975,29 @@ ScanController::ScanController(bool storage_ready, QString database_path, QObjec
     });
     connect(&investigation_, &InvestigationController::dispositionChanged, this, [this](const QString& id, bool ignored) {
         const bool updated = finding_model_.markIgnored(id, ignored); Q_UNUSED(updated);
+    });
+    // Notifications (PLAN.md §13): counts only, never file paths.
+    connect(&jobs_, &JobRunner::batchFinished, this, [this](const QString& label, const QString& summary) {
+        Q_UNUSED(label);
+        notifications_.post(NoticeKind::scan_finished, NoticeSeverity::info, tr("Scan finished"), summary,
+                            QStringLiteral("ScanCenterPage"));
+    });
+    connect(&jobs_, &JobRunner::checkFailed, this, [this](const QString& name) {
+        notifications_.post(NoticeKind::check_failed, NoticeSeverity::warning, tr("A check could not finish"),
+                            tr("%1 did not complete. Open the Scan center for the reason.").arg(name), QStringLiteral("ScanCenterPage"));
+    });
+    connect(&investigation_, &InvestigationController::operationFinished, this, [this](const QString&, const QString&, const QString&) {
+        quint64 review = 0, malicious = 0;
+        for (const auto& value : investigation_.report().value(QStringLiteral("findings")).toList()) {
+            ++review;
+            malicious += value.toMap().value(QStringLiteral("verdict")).toString() == QStringLiteral("known_malicious");
+        }
+        notifyScanFindings(review, malicious);
+    });
+    connect(&response_, &ResponseController::operationFinished, this, [this](bool ok, const QString&) {
+        notifications_.post(NoticeKind::action_finished, ok ? NoticeSeverity::info : NoticeSeverity::warning,
+                            ok ? tr("File action finished") : tr("File action did not complete"),
+                            tr("Open Quarantine to see the result and the action log."), QStringLiteral("QuarantinePage"));
     });
     connect(&investigation_, &InvestigationController::trustStateChanged, this,
             [this](const QString& sha256, bool trusted, const QString& trusted_utc, const QString& note) {
@@ -1016,6 +1040,8 @@ void ScanController::startScan() {
     }
 
     resetMetrics();
+    scan_review_findings_ = 0;
+    scan_known_malicious_ = 0;
     paused_ = false; paused_ms_ = 0; pause_start_ms_ = 0; finished_ms_ = 0; elapsed_.start();
     scan_id_ = stripBraces(QUuid::createUuid());
     emit scanIdChanged();
@@ -1048,6 +1074,8 @@ void ScanController::startScan() {
         finding_model_.appendFinding(finding);
         if (finding.value(QStringLiteral("trusted")).toBool()) return;
         ++finding_count_;
+        ++scan_review_findings_;
+        if (finding.value(QStringLiteral("verdict")).toString() == QStringLiteral("known_malicious")) ++scan_known_malicious_;
         emit findingCountChanged();
     });
     connect(worker, &FileScanWorker::finished, worker, &QObject::deleteLater);
@@ -1059,6 +1087,7 @@ void ScanController::startScan() {
         investigation_.reloadHistory();
         worker_ = nullptr;
         setRunning(false);
+        notifyScanFindings(scan_review_findings_, scan_known_malicious_);
         emit scanFinished(cancelled, failed, message);
     });
     connect(thread, &QThread::finished, this, [this, thread] { if (scan_thread_ == thread) scan_thread_ = nullptr; });
@@ -1077,6 +1106,17 @@ bool ScanController::startScanAt(const QString& root, bool full_hash) {
     startScan();
     next_full_hash_ = false;
     return running_;
+}
+
+void ScanController::notifyScanFindings(quint64 review, quint64 malicious) {
+    if (malicious > 0)
+        notifications_.post(NoticeKind::known_malicious, NoticeSeverity::high, tr("Published indicator match"),
+                            tr("%1 item(s) match published spyware indicators. Review them now.").arg(malicious),
+                            QStringLiteral("FindingsPage"));
+    else if (review > 0)
+        notifications_.post(NoticeKind::findings, NoticeSeverity::warning, tr("Items need review"),
+                            tr("%1 item(s) need review. A finding is a prompt to check, not proof of compromise.").arg(review),
+                            QStringLiteral("FindingsPage"));
 }
 
 void ScanController::cancelScan() {

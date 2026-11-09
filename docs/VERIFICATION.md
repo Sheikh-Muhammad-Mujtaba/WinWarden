@@ -6,6 +6,25 @@ Verification results are recorded after execution below. An unexecuted check is
 not a pass. Qt 6.8.3 MSVC x64 is now installed locally and the desktop target
 has been built, linted, deployed, and startup-smoke tested.
 
+## M11 Notifications, tray and background mode — 2026-11-09
+
+Branch `feat/m11-notifications`. Desktop build without warnings, CTest 6/6; core
+1/1; schema tests (version 6: known kinds and severities only, bounded title and
+body, no path column). Core: pop-up policy for defaults, the 10 s gap and its
+boundary, disabled kinds, minimum severity, quiet hours including wrap past
+midnight and an exclusive end. Backend: notices stored and popped up, a second
+pop-up within 10 s folded into the bell, disabled kinds kept without a pop-up,
+text bounded to 120/500 characters, read state and preferences persisting across
+a reopen, clear, close-to-tray only when a tray exists. `--smoke-test` starts
+and exits with the new `QApplication`; `windeployqt` staged `Qt6Widgets.dll`.
+
+Fixed during testing: the backend tests now keep `QSettings` in an INI file in
+the fixture folder; before, preferences written by tests could not persist (no
+organisation name) and would otherwise have gone to the developer's registry.
+
+Not verified: the tray icon, its menu, Windows pop-ups and hide-to-tray on this
+desktop (interactive).
+
 ## M10 Fast scan engine and resource governor — 2026-11-09
 
 Branch `feat/m10-fast-engine`. Core build/tests and desktop build without

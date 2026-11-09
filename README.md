@@ -48,6 +48,8 @@ See [PLAN.md](PLAN.md), [docs/UPSTREAM_PARITY.md](docs/UPSTREAM_PARITY.md),
   before upgrades, and a per-machine installer that detects upgrades (M9).
 - Implemented: parallel hashing sized to the machine, faster folder listing,
   hash reuse for unchanged files and a lag-free findings list (M10, partial).
+- Implemented: notification bell, Windows pop-ups from a notification-area icon
+  and optional keep-running-when-closed (M11).
 
 ## Build the portable core now (Windows)
 

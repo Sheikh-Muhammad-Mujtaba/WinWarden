@@ -54,5 +54,8 @@ is inferred from the upload.
   geometry is unchanged. Runtime rendering uses Qt SVG and display-scale rasterization.
 - The portable package includes both asset licenses in `notices`, plus Qt module
   SBOMs. Qt SVG is now an explicit dynamically linked GUI dependency.
+- Qt Widgets (dynamically linked, same Qt licence terms as the other modules) is
+  used by the executable only, for `QSystemTrayIcon` (notification-area icon and
+  pop-ups, M11). The backend library and test runners do not link it.
 
 Bundled font SHA-256: `3b031aa4216174205bd8471f88a49b91f093169e9e87bd5262242bc5967fe2e3`.

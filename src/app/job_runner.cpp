@@ -232,6 +232,7 @@ void JobRunner::finishCurrent(const QString& state, const QString& message) {
     job.finished = now();
     persist(job, false);
     record(job);
+    if (state == QStringLiteral("failed")) emit checkFailed(checkLabel(job.kind));
     const bool batchDone = std::none_of(queue_.begin(), queue_.end(), [&](const Job& queued) { return queued.batch == job.batch; });
     if (batchDone) {
         int ok = 0, total = 0;

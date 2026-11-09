@@ -5,7 +5,7 @@ from pathlib import Path
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
-NAMES = 'layout-dashboard folder files shield globe archive clock settings play square pause x search chevron-down chevron-right arrow-up arrow-down refresh-cw hard-drive copy check circle-check circle-alert triangle-alert info moon sun user command ellipsis file-text hash activity external-link rotate-ccw trash-2 download upload filter panel-left menu lock shield-check loader-circle'.split()
+NAMES = 'layout-dashboard folder files shield globe archive clock settings play square pause x search chevron-down chevron-right arrow-up arrow-down refresh-cw hard-drive copy check circle-check circle-alert triangle-alert info moon sun user command ellipsis file-text hash activity external-link rotate-ccw trash-2 download upload filter panel-left menu lock shield-check loader-circle bell'.split()
 
 def fetch(name):
     url = f'https://raw.githubusercontent.com/lucide-icons/lucide/0.468.0/icons/{name}.svg'

@@ -10,6 +10,7 @@
 #include "app/job_runner.hpp"
 #include "app/elevation.hpp"
 #include <QEventLoop>
+#include <QSettings>
 #include <QTimer>
 #include "app/report_store.hpp"
 #include "platform/patterns.hpp"
@@ -60,6 +61,11 @@ int main(int argc, char** argv) {
     QCoreApplication::setLibraryPaths({QStringLiteral(ZERODAY_TEST_PLUGIN_DIR)});
     QCoreApplication app(argc, argv);
     QTemporaryDir temp; check(temp.isValid(), "Temporary fixture directory"); const auto root = temp.path();
+    // Keep preferences written by the tests in the fixture folder, never in the user's registry.
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, root + "/settings");
+    QCoreApplication::setOrganizationName("ZeroDayScannerTests");
+    QCoreApplication::setApplicationName("BackendFixtures");
     const auto feed = QByteArray("# as-of: 2026-11-07\nfixture.invalid\tcc\tprimary\tfixture-source\n203.0.113.42\tcandiru-ip\tsecondary\tfixture-source\n") +
         hash("synthetic sample").toUtf8() + "\tsample\tprimary\tfixture-source\n" +
         hash("synthetic driver").toUtf8() + "\tvuln-driver\tprimary\tfixture-source\n";
@@ -85,7 +91,7 @@ int main(int argc, char** argv) {
     check(!zeroday::GeoStore::landPolygons().isEmpty(), "Bundled map outlines parse");
     const auto dbPath = root + "/database/test.sqlite";
     auto status = zeroday::initialize_database(dbPath); check(status.ready, "Schema: " + status.message);
-    { Db db(dbPath); check(db.scalar("PRAGMA user_version").toInt() == 5, "Version 5");
+    { Db db(dbPath); check(db.scalar("PRAGMA user_version").toInt() == 6, "Version 6");
       db.exec("INSERT INTO scans(id,started_utc,platform,mode,state,configuration_json) VALUES('old','2026-01-01','windows','custom','running','{}')"); }
     check(zeroday::initialize_database(dbPath).ready, "Migration idempotent");
     { Db db(dbPath); check(db.scalar("SELECT state FROM scans WHERE id='old'") == "interrupted", "Interrupted scan recovered"); }
@@ -95,7 +101,7 @@ int main(int argc, char** argv) {
       db.exec("PRAGMA user_version=1");
       db.exec("INSERT INTO file_contents VALUES('" + hash("legacy bytes") + "',12,'2026-01-01','2026-01-01')"); }
     const auto upgraded = zeroday::initialize_database(v1Path);
-    check(upgraded.ready, "Version 1 upgrades to 5");
+    check(upgraded.ready, "Version 1 upgrades to 6");
     check(!upgraded.backup.isEmpty() && QFileInfo::exists(upgraded.backup), "Database backed up before migration");
     { Db backup(upgraded.backup); check(backup.scalar("PRAGMA user_version").toInt() == 1, "Backup keeps the old schema version"); }
     check(zeroday::initialize_database(v1Path).backup.isEmpty(), "No backup when no migration runs");
@@ -642,6 +648,46 @@ int main(int argc, char** argv) {
         { Db db(dbPath); db.exec("INSERT INTO jobs(id,batch_id,profile_name,kind,state,created_utc) VALUES('stale','b','Quick scan','registry','running','2026-01-01')"); }
         check(zeroday::initialize_database(dbPath).ready, "Reopen database");
         { Db db(dbPath); check(db.scalar("SELECT state FROM jobs WHERE id='stale'") == "interrupted", "Unfinished job marked interrupted on restart"); }
+    }
+    {
+        // Notification center (M11): history, unread state, pop-up policy, persistence.
+        zeroday::NotificationCenter center(true, dbPath);
+        center.clear();
+        int popups = 0; QString lastBody;
+        QObject::connect(&center, &zeroday::NotificationCenter::popupRequested,
+                         [&](const QString&, const QString& body, const QString&, const QString&) { ++popups; lastBody = body; });
+        center.setMinimumSeverity("info");
+        center.setQuietHours(false, 22, 7);
+        for (const auto* kind : {"scan_finished", "findings", "known_malicious", "check_failed", "action_finished"}) center.setPopupEnabled(kind, true);
+        center.resetPopupTimer();
+        center.post(zeroday::NoticeKind::findings, zeroday::NoticeSeverity::warning, "Items need review", "3 item(s) need review.", "FindingsPage");
+        check(center.items().size() == 1 && center.unread() == 1 && popups == 1 && lastBody == "3 item(s) need review.", "Notice stored and popped up");
+        center.post(zeroday::NoticeKind::scan_finished, zeroday::NoticeSeverity::info, "Scan finished", "Quick scan finished.");
+        check(center.items().size() == 2 && popups == 1, "Second pop-up within 10 s is folded into the bell");
+        center.resetPopupTimer();
+        center.setPopupEnabled("scan_finished", false);
+        center.post(zeroday::NoticeKind::scan_finished, zeroday::NoticeSeverity::info, "Scan finished", "Again.");
+        check(popups == 1 && center.items().size() == 3, "Disabled kind is kept but not popped up");
+        center.post(zeroday::NoticeKind::findings, zeroday::NoticeSeverity::warning, QString(300, 't'), QString(900, 'b'));
+        const auto newest = center.items().first().toMap();
+        check(newest.value("title").toString().size() == 120 && newest.value("body").toString().size() == 500, "Notice text is bounded");
+        center.markRead(center.items().first().toMap().value("id").toString());
+        check(center.unread() == 3, "Mark one read");
+        center.markAllRead();
+        check(center.unread() == 0, "Mark all read");
+        {
+            zeroday::NotificationCenter reopened(true, dbPath);
+            check(reopened.items().size() == 4 && reopened.unread() == 0, "Notifications persist with read state");
+            check(!reopened.preferences().value("popups").toMap().value("scan_finished").toBool(), "Pop-up preference persists");
+        }
+        center.setPopupEnabled("scan_finished", true);
+        center.clear();
+        check(center.items().isEmpty(), "Clear removes history");
+        check(!center.closeToTray(), "Close-to-tray is off without a tray");
+        center.setTrayAvailable(true);
+        center.setCloseToTray(true);
+        check(center.closeToTray(), "Close-to-tray can be turned on when a tray exists");
+        center.setCloseToTray(false);
     }
     {
         // Findings list (M10): new rows arrive in batches without resetting the whole list.

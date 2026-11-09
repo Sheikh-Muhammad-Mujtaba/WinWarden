@@ -9,6 +9,14 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ### Added
 
+- **Notifications** (M11): a bell in the header lists finished scans, items to
+  review, published-indicator matches, failed checks and file-action results
+  (schema version 6). Windows pop-ups come from a notification-area icon and can
+  be limited per event type, by severity and by quiet hours; pop-ups closer than
+  10 seconds are folded into the bell, and they show counts, never file paths.
+- Notification-area icon with Open, Start quick scan, Stop all checks and Quit,
+  and an optional "keep running when the window is closed" setting (off by default).
+
 - **Faster scanning** (M10): files are hashed by several readers in parallel,
   sized automatically from CPU cores, free memory, battery state and whether the
   target is an SSD or a spinning disk. Folder listings use `FindFirstFileExW`,

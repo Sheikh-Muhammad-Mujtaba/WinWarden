@@ -2,7 +2,9 @@
 #include "app/scan_controller.hpp"
 #include "app/elevation.hpp"
 #include <QSettings>
-#include <QGuiApplication>
+#include <QApplication>
+#include "app/tray.hpp"
+#include <memory>
 #include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
@@ -50,7 +52,8 @@ int main(int argc, char* argv[]) {
     if (requestsSoftwareRenderer(argc, argv)) {
         QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
     }
-    QGuiApplication application(argc, argv);
+    // QApplication (not QGuiApplication) because the tray icon uses Qt Widgets.
+    QApplication application(argc, argv);
     QCoreApplication::setOrganizationName(QStringLiteral("ZeroDayScanner"));
     QCoreApplication::setApplicationName(QStringLiteral("ZeroDayScanner"));
     QCoreApplication::setApplicationVersion(QStringLiteral("0.1.0-dev"));
@@ -77,7 +80,11 @@ int main(int argc, char* argv[]) {
     });
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed,
                      &application, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
+    scanner.notificationCenter().setTrayAvailable(!smokeTest && zeroday::TrayController::available());
     engine.loadFromModule(QStringLiteral("ZeroDayScanner"), QStringLiteral("Main"));
+    std::unique_ptr<zeroday::TrayController> tray;
+    if (!smokeTest && zeroday::TrayController::available() && !engine.rootObjects().isEmpty())
+        tray = std::make_unique<zeroday::TrayController>(scanner, engine.rootObjects().first());
     if (smokeTest) QTimer::singleShot(2500, &application, &QCoreApplication::quit);
     return application.exec();
 }

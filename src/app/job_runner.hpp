@@ -45,6 +45,7 @@ signals:
     void changed();
     void profilesChanged();
     void batchFinished(const QString& label, const QString& summary);
+    void checkFailed(const QString& checkName);
 
 private:
     struct Job {
