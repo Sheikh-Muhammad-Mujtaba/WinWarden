@@ -154,7 +154,7 @@ int main(int argc, char** argv) {
     check(!zeroday::GeoStore::landPolygons().isEmpty(), "Bundled map outlines parse");
     const auto dbPath = root + "/database/test.sqlite";
     auto status = zeroday::initialize_database(dbPath); check(status.ready, "Schema: " + status.message);
-    { Db db(dbPath); check(db.scalar("PRAGMA user_version").toInt() == 10, "Version 10");
+    { Db db(dbPath); check(db.scalar("PRAGMA user_version").toInt() == 11, "Version 11");
       db.exec("INSERT INTO scans(id,started_utc,platform,mode,state,configuration_json) VALUES('old','2026-01-01','windows','custom','running','{}')"); }
     check(zeroday::initialize_database(dbPath).ready, "Migration idempotent");
     { Db db(dbPath); check(db.scalar("SELECT state FROM scans WHERE id='old'") == "interrupted", "Interrupted scan recovered"); }
@@ -164,7 +164,7 @@ int main(int argc, char** argv) {
       db.exec("PRAGMA user_version=1");
       db.exec("INSERT INTO file_contents VALUES('" + hash("legacy bytes") + "',12,'2026-01-01','2026-01-01')"); }
     const auto upgraded = zeroday::initialize_database(v1Path);
-    check(upgraded.ready, "Version 1 upgrades to 10");
+    check(upgraded.ready, "Version 1 upgrades to 11");
     check(!upgraded.backup.isEmpty() && QFileInfo::exists(upgraded.backup), "Database backed up before migration");
     { Db backup(upgraded.backup); check(backup.scalar("PRAGMA user_version").toInt() == 1, "Backup keeps the old schema version"); }
     check(zeroday::initialize_database(v1Path).backup.isEmpty(), "No backup when no migration runs");
@@ -2556,6 +2556,250 @@ int main(int argc, char** argv) {
         }
         zeroday::MaintenanceController offline(false, {}, true);
         check(!offline.canRun() && !offline.run("sfc_verify_only").value("ok").toBool(), "No health checks without storage");
+        QDir(base).removeRecursively();
+    }
+    {   // System repairs and wizard (M23): fake launches only; the real DISM, sfc and chkdsk repairs are never run.
+        const auto base = root + "/repairs";
+        QDir().mkpath(base);
+        const auto dbFile = base + "/repairs.sqlite";
+        check(zeroday::initialize_database(dbFile).ready, "Repairs fixture database");
+        const QString helper = QDir::toNativeSeparators(QDir::fromNativeSeparators(QStringLiteral(ZERODAY_MAINTENANCE_HELPER)));
+        const auto waitUntil = [](const std::function<bool()>& done, int ms) {
+            QElapsedTimer clock; clock.start();
+            while (!done() && clock.elapsed() < ms) { QCoreApplication::processEvents(); QThread::msleep(5); }
+            return done();
+        };
+        QHash<QString, QStringList> plan;
+        int launches = 0;
+        QStringList launchedArgs;
+        zeroday::MaintenanceController health(true, dbFile, true);
+        health.setLogDirectoryForTest(base + "/logs");
+        health.setLaunchResolver([&](const zeroday::maintenance::ResolvedCommand& command, QString*) -> std::optional<zeroday::LaunchSpec> {
+            ++launches;
+            launchedArgs.clear();
+            for (const auto& a : command.arguments) launchedArgs << QString::fromStdString(a);
+            return zeroday::LaunchSpec{helper, plan.value(QString::fromStdString(command.key))};
+        });
+        health.setDriveProbe([](const QString& letter) { return letter == "C" || letter == "D"; });
+        health.setRunningProbe([] { return QStringList{}; });
+        health.setSystemDriveProbe([] { return QStringLiteral("C"); });
+        QString sourceVerdict;
+        health.setSourceProbe([&](const QString&, const QString&) { return sourceVerdict; });
+        const auto rowCount = [&] { Db db(dbFile); return db.scalar("SELECT count(*) FROM maintenance_runs").toInt(); };
+        const auto readLog = [&](const QString& path) { QFile file(path); return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString(); };
+        const auto request = [](const QString& id, const QString& drive = {}) { return QVariantMap{{"command", id}, {"drive", drive}, {"sourceKind", "none"}}; };
+        const auto confirmed = [&](QVariantMap r) {
+            const auto d = health.describeRepair(r);
+            r["confirmedCommand"] = d.value("command");
+            r["windowsUpdateAcknowledged"] = d.value("needsUpdateAck");
+            r["restartAcknowledged"] = d.value("needsRestartAck");
+            return r;
+        };
+        const auto repairToEnd = [&](const QVariantMap& r, const QStringList& args) {
+            plan[r.value("command").toString()] = args;
+            const auto started = health.runRepair(r);
+            check(started.value("ok").toBool(), "Repair starts: " + r.value("command").toString() + " " + started.value("message").toString());
+            check(waitUntil([&] { return !health.workerRunningForTest(); }, 30000), "Repair ends: " + r.value("command").toString());
+            return health.lastResult();
+        };
+
+        // Refusals: nothing is launched and nothing is recorded.
+        health.setElevatedForTest(false);
+        check(!health.runRepair(confirmed(request("sfc_scan_now"))).value("ok").toBool(), "Limited mode refuses repairs");
+        health.setElevatedForTest(true);
+        check(!health.run("sfc_scan_now").value("ok").toBool() && !health.run("chkdsk_fix", "C").value("ok").toBool() &&
+              !health.run("dism_restore_health").value("ok").toBool(), "The read-only entry point never starts a repair");
+        check(!health.runRepair(request("sfc_scan_now")).value("ok").toBool(), "A repair without confirmation is refused");
+        auto wrong = confirmed(request("chkdsk_fix", "C"));
+        wrong["confirmedCommand"] = "chkdsk.exe C: /r";
+        check(!health.runRepair(wrong).value("ok").toBool(), "A confirmation for another command is refused");
+        auto noRestart = confirmed(request("chkdsk_fix_bad_sectors", "D"));
+        noRestart["restartAcknowledged"] = false;
+        check(!health.runRepair(noRestart).value("ok").toBool(), "chkdsk without the restart acknowledgement is refused");
+        auto noUpdate = confirmed(request("dism_restore_health"));
+        noUpdate["windowsUpdateAcknowledged"] = false;
+        check(!health.runRepair(noUpdate).value("ok").toBool(), "RestoreHealth without the Windows Update acknowledgement is refused");
+        const QList<QVariantMap> badRequests{request("sfc_verify_only"), request("chkdsk_read_only", "C"), request("cmd"), request(""),
+                                             request("chkdsk_fix", "Z"), request("chkdsk_fix", "C:"), request("chkdsk_fix", "C /x"), request("sfc_scan_now", "C"),
+                                             QVariantMap{{"command", "dism_restore_health"}, {"sourceKind", "http"}},
+                                             QVariantMap{{"command", "dism_restore_health"}, {"sourceKind", "wim"}, {"sourcePath", "D:\\my images\\install.wim"}, {"sourceIndex", 1}},
+                                             QVariantMap{{"command", "dism_restore_health"}, {"sourceKind", "wim"}, {"sourcePath", "\\\\server\\share\\install.wim"}, {"sourceIndex", 1}},
+                                             QVariantMap{{"command", "sfc_scan_now"}, {"sourceKind", "wim"}, {"sourcePath", "D:\\install.wim"}, {"sourceIndex", 1}}};
+        for (const auto& bad : badRequests) {
+            check(!health.describeRepair(bad).value("ok").toBool(), "Not describable: " + bad.value("command").toString() + " " + bad.value("drive").toString() + " " + bad.value("sourcePath").toString());
+            auto forced = bad;
+            forced["confirmedCommand"] = "x";
+            forced["windowsUpdateAcknowledged"] = true;
+            forced["restartAcknowledged"] = true;
+            check(!health.runRepair(forced).value("ok").toBool(), "Refused repair: " + bad.value("command").toString());
+        }
+        sourceVerdict = "The install image file does not exist.";
+        const QVariantMap missingSource{{"command", "dism_restore_health"}, {"sourceKind", "wim"}, {"sourcePath", "D:\\sources\\install.wim"}, {"sourceIndex", 1}};
+        check(!health.describeRepair(missingSource).value("ok").toBool() && health.describeRepair(missingSource).value("message").toString().contains("does not exist"),
+              "A source the platform cannot find is refused");
+        sourceVerdict.clear();
+        check(launches == 0 && rowCount() == 0, "Refused repairs launch nothing and record nothing");
+
+        // The confirmation dialog's facts come from the core disclosure.
+        const auto restoreInfo = health.describeRepair(request("dism_restore_health"));
+        check(restoreInfo.value("ok").toBool() && restoreInfo.value("command") == "dism.exe /Online /Cleanup-Image /RestoreHealth" &&
+              restoreInfo.value("needsUpdateAck").toBool() && restoreInfo.value("network").toString().contains("Windows Update") &&
+              !restoreInfo.value("duration").toString().isEmpty() && restoreInfo.value("stopping").toString().contains("Cannot be safely stopped"), "RestoreHealth description");
+        const auto sysInfo = health.describeRepair(request("chkdsk_fix", "c"));
+        check(sysInfo.value("systemVolume").toBool() && sysInfo.value("schedulesAtRestart").toBool() && sysInfo.value("restart").toString().contains("chkntfs /x C:") &&
+              sysInfo.value("command") == "chkdsk.exe C: /f", "chkdsk on the Windows drive is described as scheduled for restart");
+        const auto dataInfo = health.describeRepair(request("chkdsk_fix_bad_sectors", "D"));
+        check(!dataInfo.value("systemVolume").toBool() && dataInfo.value("maySchedule").toBool() && dataInfo.value("answers").toString().contains("N (no)"), "chkdsk /r on another drive");
+        check(health.repairs().size() == 4 && health.commands().size() == 4, "Four repairs listed separately from the four checks");
+
+        // RestoreHealth with Windows Update (acknowledged), recorded with a repair outcome.
+        auto result = repairToEnd(confirmed(request("dism_restore_health")), {"restore", "0"});
+        check(result.value("outcome") == "repairs_reported" && result.value("outcomeLabel") == "Repairs reported" &&
+              result.value("text").toString().contains("corruption was repaired"), "RestoreHealth result worded as DISM stated it");
+        { Db db(dbFile); check(db.scalar("SELECT outcome_kind FROM maintenance_runs WHERE command_id='dism_restore_health'").toString() == "repairs_reported" &&
+                               db.scalar("SELECT state FROM maintenance_runs WHERE command_id='dism_restore_health'").toString() == "finished", "Repair outcome stored (schema 11)"); }
+        auto logText = readLog(health.currentLogPath());
+        check(logText.contains("system repair (changes Windows)") && logText.contains("Command: dism.exe /Online /Cleanup-Image /RestoreHealth") &&
+              logText.contains("Windows Update contact: yes, acknowledged") && logText.contains("Exit code: 0"), "Repair log names the command and the acknowledgement");
+        check(health.lastInputForTest().empty(), "DISM gets no stdin answers");
+
+        // RestoreHealth from a validated local image: /Source and /LimitAccess, no Windows Update acknowledgement needed.
+        QVariantMap local{{"command", "dism_restore_health"}, {"sourceKind", "wim"}, {"sourcePath", "d:/sources/install.wim"}, {"sourceIndex", 3}};
+        const auto localInfo = health.describeRepair(local);
+        check(localInfo.value("ok").toBool() && !localInfo.value("needsUpdateAck").toBool() &&
+              localInfo.value("command") == "dism.exe /Online /Cleanup-Image /RestoreHealth /Source:WIM:D:\\sources\\install.wim:3 /LimitAccess", "Local source command");
+        result = repairToEnd(confirmed(local), {"restore", "0"});
+        check(launchedArgs.contains("/LimitAccess") && launchedArgs.contains("/Source:WIM:D:\\sources\\install.wim:3"), "The launched vector has the source and /LimitAccess");
+
+        // sfc /scannow cannot be stopped; the stop request is refused and the run finishes.
+        plan["sfc_scan_now"] = {"sleep", "0"};
+        check(health.runRepair(confirmed(request("sfc_scan_now"))).value("ok").toBool(), "sfc /scannow starts");
+        check(health.running() && health.repairRunning() && !health.canStop() && health.stopNote().contains("Cannot be safely stopped"), "A running repair offers no Stop");
+        check(!health.runRepair(confirmed(request("sfc_scan_now"))).value("ok").toBool() && !health.run("dism_check_health").value("ok").toBool(), "One tool at a time");
+        health.cancel();
+        check(health.status().contains("Cannot be safely stopped"), "Stop is refused with the reason");
+        check(waitUntil([&] { return !health.workerRunningForTest(); }, 30000) && health.lastResult().value("outcome") == "no_problems_reported", "The repair ran to the end");
+        result = repairToEnd(confirmed(request("sfc_scan_now")), {"scannow", "0"});
+        check(result.value("outcome") == "repairs_reported" && health.progress() == 100, "sfc repaired, UTF-16 output read");
+
+        // chkdsk on the Windows drive: answers Y to scheduling; never a forced dismount.
+        result = repairToEnd(confirmed(request("chkdsk_fix", "C")), {"chkdsk_prompts", "0"});
+        check(health.lastInputForTest() == "Y\r\n" && health.logLines().contains("Answer 1: Y") && result.value("outcome") == "scheduled_at_restart" &&
+              result.value("text").toString().contains("chkntfs /x"), "Windows drive: the check is scheduled for restart, as chkdsk said");
+        check(readLog(health.currentLogPath()).contains("Answers given to the tool's questions"), "The answers are logged");
+        // chkdsk on another drive: N to dismount, then Y to scheduling.
+        result = repairToEnd(confirmed(request("chkdsk_fix_bad_sectors", "D")), {"chkdsk_prompts", "0"});
+        check(health.lastInputForTest() == "N\r\nY\r\n" && health.logLines().contains("Answer 1: N") && health.logLines().contains("Answer 2: Y") &&
+              result.value("outcome") == "scheduled_at_restart", "Other drive: no forced dismount, then scheduled");
+        check(readLog(health.currentLogPath()).contains("Command: chkdsk.exe D: /r"), "chkdsk /r command logged");
+
+        // chkdsk can be stopped before it starts working...
+        plan["chkdsk_fix"] = {"hang", "0"};
+        check(health.runRepair(confirmed(request("chkdsk_fix", "D"))).value("ok").toBool() && health.canStop(), "chkdsk can be stopped before it works");
+        check(waitUntil([&] { return health.logLines().contains("Started and waiting"); }, 15000), "chkdsk output arrives");
+        health.cancel();
+        check(waitUntil([&] { return !health.workerRunningForTest(); }, 30000) && health.lastResult().value("outcome") == "cancelled" &&
+              health.lastResult().value("text").toString().contains("nothing was repaired"), "Stopped chkdsk: nothing repaired, no result");
+        // ...but not once it prints a percentage.
+        plan["chkdsk_fix"] = {"chkdsk_work", "0"};
+        check(health.runRepair(confirmed(request("chkdsk_fix", "D"))).value("ok").toBool(), "Working chkdsk starts");
+        check(waitUntil([&] { return !health.canStop(); }, 15000) && health.running() && health.stopNote().contains("started checking"), "After its first percentage chkdsk has no Stop");
+        health.cancel();
+        check(health.status().contains("cannot be safely stopped"), "Stop is refused once chkdsk works");
+        check(waitUntil([&] { return !health.workerRunningForTest(); }, 30000) && health.lastResult().value("outcome") == "no_problems_reported", "A refused stop lets chkdsk finish");
+
+        // The guided wizard: every step is an explicit call; results move it on.
+        const int launchesBefore = launches;
+        health.wizardStart();
+        auto w = health.wizard();
+        check(w.value("active").toBool() && w.value("current") == "check_health" && !health.running() && launches == launchesBefore, "Starting the wizard runs nothing");
+        check(!health.runRepair(confirmed(QVariantMap{{"command", "sfc_scan_now"}, {"sourceKind", "none"}, {"wizard", true}})).value("ok").toBool(), "A repair that is not the current step is refused");
+        plan["dism_check_health"] = {"utf8", "0"};
+        check(health.wizardRunCheck().value("ok").toBool() && waitUntil([&] { return !health.workerRunningForTest(); }, 30000), "Wizard step 1 runs on click");
+        w = health.wizard();
+        check(w.value("current") == "scan_health" && w.value("currentState") == "ready" && !health.running(), "The next step waits for a click");
+        plan["dism_scan_health"] = {"repairable", "0"};
+        health.wizardRunCheck();
+        waitUntil([&] { return !health.workerRunningForTest(); }, 30000);
+        w = health.wizard();
+        check(w.value("current") == "restore_health" && w.value("currentIsRepair").toBool() && !health.wizardRunCheck().value("ok").toBool(),
+              "Corruption reported: RestoreHealth is next and needs the repair confirmation");
+        auto step = confirmed(request("dism_restore_health"));
+        step["wizard"] = true;
+        repairToEnd(step, {"restore", "0"});
+        w = health.wizard();
+        check(w.value("current") == "sfc_scan_now" && health.wizardSkip() && health.wizard().value("current") == "recheck", "Repair recorded; sfc skipped explicitly");
+        plan["sfc_verify_only"] = {"utf16bom", "0"};
+        health.wizardRunCheck();
+        waitUntil([&] { return !health.workerRunningForTest(); }, 30000);
+        w = health.wizard();
+        check(w.value("finished").toBool() && w.value("restartSuggested").toBool() && w.value("summary").toStringList().size() == 6 &&
+              w.value("summary").toStringList().at(3).contains("skipped"), "Summary with the skipped step and a restart suggestion");
+        health.wizardClose();
+        check(!health.wizard().value("active").toBool(), "The wizard closes");
+
+        // Production resolver for repairs: absolute System32 path, fixed vector; nothing is run here.
+        {
+            const QList<QStringList> production{{"dism_restore_health", "", "dism.exe"}, {"sfc_scan_now", "", "sfc.exe"}, {"chkdsk_fix", "C", "chkdsk.exe"}, {"chkdsk_fix_bad_sectors", "C", "chkdsk.exe"}};
+            for (const auto& entry : production) {
+                const auto resolved = zeroday::maintenance::resolve_repair(entry[0].toStdString(), entry[1].toStdString());
+                QString problem;
+                const auto spec = zeroday::systemLaunchSpec(*resolved.command, &problem);
+#ifdef Q_OS_WIN
+                const auto system = QDir::fromNativeSeparators(qEnvironmentVariable("SystemRoot")) + "/System32/" + entry[2];
+                check(spec && QDir::fromNativeSeparators(spec->executable).compare(system, Qt::CaseInsensitive) == 0, "Repair launch uses the System32 path: " + entry[0] + " " + problem);
+#else
+                check(!spec, "Not available off Windows");
+#endif
+            }
+            auto tampered = *zeroday::maintenance::resolve_repair("chkdsk_fix", "C").command;
+            tampered.arguments.push_back("/x");
+            QString why;
+            check(!zeroday::systemLaunchSpec(tampered, &why), "A tampered repair (chkdsk /f /x) is never turned into a launch");
+            auto spaced = *zeroday::maintenance::resolve_repair("dism_restore_health", "").command;
+            spaced.arguments.push_back("/Source:WIM:C:\\a b\\x.wim:1");
+            check(!zeroday::systemLaunchSpec(spaced, &why), "An unvalidated /Source is never turned into a launch");
+            // A non-killable run ignores a stop request it is not allowed to honour.
+            std::atomic<bool> stopNow{true};
+            zeroday::RunOptions options;
+            options.killable = false;
+            options.may_stop = [] { return false; };
+            const auto kept = zeroday::runProcess(zeroday::LaunchSpec{helper, {"sleep", "0"}}, stopNow, {}, options);
+            check(kept.started && !kept.cancelled && kept.stop_refused && kept.exit_code == 0, "The runner never kills a repair it may not stop");
+#ifdef Q_OS_WIN
+            check(zeroday::systemDriveLetter().size() == 1, "The Windows drive letter is known");
+#endif
+        }
+
+        // Closing the app during a repair leaves the tool running and the row open (marked interrupted at the next start).
+        {
+            QElapsedTimer clock;
+            QString openLog;
+            {
+                zeroday::MaintenanceController closing(true, dbFile, true);
+                closing.setLogDirectoryForTest(base + "/logs");
+                closing.setLaunchResolver([&](const zeroday::maintenance::ResolvedCommand&, QString*) -> std::optional<zeroday::LaunchSpec> {
+                    return zeroday::LaunchSpec{helper, {"sleep", "0"}};
+                });
+                closing.setRunningProbe([] { return QStringList{}; });
+                auto r = request("sfc_scan_now");
+                r["confirmedCommand"] = "sfc.exe /scannow";
+                check(closing.runRepair(r).value("ok").toBool() && closing.repairRunning(), "A repair runs in a controller about to close");
+                openLog = closing.currentLogPath();
+                waitUntil([&] { return closing.logLines().contains("Repair in progress"); }, 15000);
+                clock.start();
+            }
+            check(clock.elapsed() < 1400, "Closing does not wait for or kill the repair");
+            check(readLog(openLog).contains("closed") && readLog(openLog).contains("was not stopped"), "The log says the app closed while the repair kept running");
+            { Db db(dbFile); check(db.scalar("SELECT count(*) FROM maintenance_runs WHERE state='running'").toInt() == 1, "The unfinished repair row is left open"); }
+            QThread::msleep(1600);  // let the helper finish before the fixture folder is removed
+            check(zeroday::initialize_database(dbFile).ready, "Reopening after the close");
+            { Db db(dbFile); check(db.scalar("SELECT count(*) FROM maintenance_runs WHERE state='interrupted'").toInt() == 1, "It is marked interrupted at the next start"); }
+        }
+        { Db db(dbFile);
+          QSqlQuery q(db.db);
+          check(q.exec("INSERT INTO maintenance_runs(id,command_id,started_utc,state,outcome_kind) VALUES('ok','chkdsk_fix','2026-11-10','finished','scheduled_at_restart')"), "The schema accepts repair outcomes");
+          check(!q.exec("INSERT INTO maintenance_runs(id,command_id,started_utc,state,outcome_kind) VALUES('bad','sfc_scan_now','2026-11-10','finished','fixed')"), "The schema still refuses 'fixed'"); }
         QDir(base).removeRecursively();
     }
     std::cout << checks << " backend fixture assertions; " << failures << " failures.\n";

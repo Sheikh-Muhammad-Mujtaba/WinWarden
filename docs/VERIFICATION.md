@@ -6,6 +6,65 @@ Verification results are recorded after execution below. An unexecuted check is
 not a pass. Qt 6.8.3 MSVC x64 is now installed locally and the desktop target
 has been built, linted, deployed, and startup-smoke tested.
 
+## M23 System repairs and guided wizard — 2026-11-10
+
+Branch `feat/m23-repairs`. No compiler warnings in the changed files (the touched sources
+were recompiled in the full run). Full run `build.ps1 -Preset desktop-release -QtRoot
+C:/Qt/6.8.3/msvc2022_64` (no filter, with deploy): CTest 16/16 passed, including the new
+core_repair_policy (346 checks, 0 failures), core_maintenance_policy (222 checks, 0
+failures, unchanged), backend_synthetic_fixtures (25,259 assertions, 0 failures; about
+43 s) and the four responsive QML runs (layout, high DPI, 125 %, 200 %; about 135-152 s
+each). `python tests/test_schema.py`: 27 tests OK (new: repair result kinds accepted,
+"fixed"/"healthy"/"repaired" refused, a version 10 table keeps its rows and index when 011
+rebuilds it). Backend "Version 1 upgrades to 11" passes. `zeroday_scanner.exe --smoke-test`
+after the deploying build exited 0.
+
+Core (`tests/core_repair_tests.cpp`): checks and repairs are separate lists and resolvers
+(neither resolves the other's ids); exact vectors for RestoreHealth (none, WIM, ESD,
+folder source, always with `/LimitAccess`), `sfc /scannow`, `chkdsk X: /f` and `/r`;
+rejected repair ids (near misses, case, whitespace, `&`, `|`, `;`, paths, `cmd`, `chkntfs`,
+`bcdedit`, `shutdown`, embedded NUL); rejected drives for both chkdsk repairs; no drive for
+DISM/sfc; a source only for RestoreHealth; 36 rejected sources (relative, UNC, `\\?\`,
+forward slashes, spaces, quotes, `.`/`..`, `:` suffixes, shell characters, empty
+components, wrong extension, non-ASCII, over 200 characters, index 0/-1/1000, folder with
+index); tampered repairs (extra switches, other drive, check/repair flag swap, changed or
+dropped `/Source`/`/LimitAccess`, other executable or id) are not plain; disclosures
+(command, change, time, Windows Update, restart with `chkntfs /x X:`, stopping, power,
+chkdsk answers); confirmation must match the exact command text and carry the Windows Update
+or restart acknowledgement; fixed chkdsk answers (`Y` on the Windows drive, `N` then `Y`
+elsewhere, none for other tools); stop policy per tool and the percentage rule; results on
+recorded sample text (DISM repaired / completed / 0x800F081F / cannot repair, sfc repaired /
+could not fix / clean / pending reboot, chkdsk scheduled / in use / codes 0-3); wizard state
+machine (clean path skips RestoreHealth, corruption path offers it, failed steps stay
+current, abort, explicit skips never counted clean, unknown DISM result leaves the choice to
+the user, restart suggested only after a repair ran, nothing starts without `begin`).
+
+Backend (a new block at the end of `tests/backend_tests.cpp`, test-only helper program; no
+real DISM, sfc or chkdsk repair was run): limited mode, `run()` with repair ids, missing or
+mismatched confirmation, missing acknowledgements, 12 malformed requests and a source the
+platform cannot find are refused with nothing launched or recorded; RestoreHealth with
+Windows Update and with a local WIM (`/Source:WIM:D:\sources\install.wim:3 /LimitAccess`
+in the launched vector) recorded as `repairs_reported`; the repair log names the command
+and acknowledgements; `sfc /scannow` has no Stop, refuses a stop request and runs to the
+end; chkdsk on the Windows drive receives `Y` and is reported as scheduled; on another drive
+`N` then `Y`; chkdsk can be stopped while waiting but not after its first percentage; the
+wizard runs only on calls, refuses a repair that is not the current step, moves on after
+results and skips, and ends with a summary and restart suggestion; production resolution
+uses the absolute System32 path and refuses tampered repairs; the runner never kills a
+non-stoppable run; destroying the controller during a repair returns at once, leaves the
+tool running, logs it and the row is marked interrupted at the next start.
+
+UI (`tests/ui_layout_tests.cpp`): the Repairs section is separate from the checks, lists four
+repairs, disabled in limited mode; a prepared wizard (RestoreHealth with no result) shows six
+steps and a disabled "Repair…" and "Skip step" for the current step only; no overflow at
+840-1600 px, 100-200 % scale, light and dark.
+
+Not verified: any real `DISM /RestoreHealth`, `sfc /scannow`, `chkdsk /f` or `/r` run — the
+owner must run these on a disposable VM (Windows Update contact, a real install image
+source, chkdsk's real prompts on English and other display languages, scheduling at restart
+and cancelling with `chkntfs /x`, the window/tray close refusal during a repair); the
+confirmation dialog and page by hand; an elevated run.
+
 ## M22 System health checks (read-only) — 2026-11-10
 
 Branch `feat/m22-health-checks`. No compiler warnings in the new files. Quick run

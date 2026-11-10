@@ -1032,7 +1032,8 @@ ScanController::ScanController(bool storage_ready, QString database_path, QObjec
     // System health checks (M22): started only by a click; the notice carries the tool's result text, never a path.
     connect(&maintenance_, &MaintenanceController::finished, this, [this](const QString& title, int outcome, const QString& summary) {
         const auto kind = static_cast<zeroday::maintenance::Outcome>(outcome);
-        const bool good = kind == zeroday::maintenance::Outcome::no_problems_reported;
+        const bool good = kind == zeroday::maintenance::Outcome::no_problems_reported || kind == zeroday::maintenance::Outcome::repairs_reported ||
+                          kind == zeroday::maintenance::Outcome::scheduled_at_restart;
         const bool failed = kind == zeroday::maintenance::Outcome::failed || kind == zeroday::maintenance::Outcome::not_started;
         notifications_.post(failed ? NoticeKind::check_failed : NoticeKind::scan_finished,
                             good || kind == zeroday::maintenance::Outcome::inconclusive ? NoticeSeverity::info : NoticeSeverity::warning,

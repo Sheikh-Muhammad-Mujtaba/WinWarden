@@ -9,6 +9,16 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ### Added
 
+- **System repairs and guided repair** (M23): a separate Repairs section on the
+  System health page with four allow-listed repairs (DISM `/RestoreHealth`, with an
+  optional validated local `/Source` plus `/LimitAccess`; `sfc /scannow`; `chkdsk X: /f`
+  and `/r`), each behind a confirmation that states the exact command, what it changes,
+  time, Windows Update contact, restart scheduling with the `chkntfs /x` cancel
+  instruction and whether it can be stopped. Repairs have no Stop (chkdsk only before
+  it starts checking), no time limit, and the window and tray Quit stay open while one
+  runs. A guided wizard runs CheckHealth, ScanHealth, RestoreHealth only if needed,
+  `sfc /scannow` and a re-check, one click per step, with a summary. Migration 011
+  adds the repair result kinds (schema version 11). Real repairs are not yet run on a VM.
 - **System health checks** (M22): a System health page (new System group) that
   runs four read-only Windows checks from a fixed allow-list: DISM
   `/CheckHealth` and `/ScanHealth`, `sfc /verifyonly`, and `chkdsk X:` with no

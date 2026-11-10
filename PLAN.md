@@ -1689,6 +1689,46 @@ RestoreHealth (with Windows Update disclosure and optional local source),
 `sfc /scannow`, `chkdsk /f` and `/r` with restart scheduling and cancel
 instructions, guided wizard. Manual acceptance on a disposable VM.
 
+**Status 2026-11-10: implemented on `feat/m23-repairs`; real repairs not yet run (owner, disposable VM).**
+`core/maintenance.*` gains a second, separate allow-list of four repairs
+(`dism_restore_health`, `sfc_scan_now`, `chkdsk_fix`, `chkdsk_fix_bad_sectors`) resolved only
+by `resolve_repair`; the M22 `resolve_command`/`run()` still resolve the four checks only, so
+the read-only entry point cannot reach a repair. Vectors: `/Online /Cleanup-Image
+/RestoreHealth` (optionally `/Source:WIM:X:\...\install.wim:N`, `/Source:ESD:...:N` or
+`/Source:X:\mount\Windows`, always with `/LimitAccess`), `sfc /scannow`, `chkdsk X: /f`,
+`chkdsk X: /r`. A source path must be an `X:\` local path of ASCII letters, digits, `\ . _ -`
+only (no spaces, quotes, `..`, UNC or device forms), with the right extension and an index
+1-999; the platform then checks it exists on a local (fixed, removable or optical) drive with
+no reparse point, and a folder must contain `WinSxS`. `describe_repair` produces what the
+confirmation dialog states (exact command, what changes, time estimate, network/Windows Update,
+restart and `chkntfs /x X:` cancel instructions, stopping, AC power, answers to chkdsk's
+questions); `confirmation_problem` requires the confirmed text to equal the command that will
+run, a Windows Update acknowledgement for RestoreHealth without a source and a restart
+acknowledgement for chkdsk. chkdsk gets fixed stdin answers: Windows drive `Y` (schedule at
+restart); other drives `N` (never force a dismount) then `Y` (schedule if in use). New result
+kinds worded as the tool stated them: `repairs_reported`, `not_repaired`,
+`scheduled_at_restart` (migration 011 rebuilds `maintenance_runs` to allow them, schema
+version 11; no "fixed"/"healthy" kind). Stop rules: checks always; RestoreHealth and
+`sfc /scannow` never (no Stop button; the window and tray Quit refuse to close while a repair
+runs); chkdsk only until it prints its first percentage. Repairs run outside the kill-on-close
+job, with no time limit, and the 32 MiB output limit only stops recording. If the app is
+forced to close anyway, the runner stops watching without killing the tool and the row is
+marked interrupted at the next start. `core/repair_wizard.*` is the guided wizard state
+machine (CheckHealth, ScanHealth, RestoreHealth only if DISM reported corruption or gave no
+clear answer, `sfc /scannow`, `sfc /verifyonly` re-check, summary and restart suggestion);
+every step needs a click, a repair step needs its confirmation, a step without a result stays
+current until run again or explicitly skipped, and a skipped step is never counted as clean.
+The System health page replaces "Coming next" with a **Repairs** section (warning-bordered,
+"Changes Windows" badge) and a **Guided repair** section; one `RepairConfirmDialog` serves
+both, including the RestoreHealth source picker. Differences from the plan: still one page
+rather than Check/Repair tabs (separate sections); paths with spaces cannot be used as a
+source; chkdsk answers are English `Y`/`N` (on other display languages chkdsk may not accept
+them, and then it does not schedule and the result says so); a repair's log is flushed line by
+line. Not verified: any real RestoreHealth, `sfc /scannow`, `chkdsk /f` or `/r` run (tests
+use a helper program; the owner must run them on a disposable VM), Windows Update contact,
+chkdsk's real prompts and scheduling, `chkntfs /x`, a real install image source, the page and
+dialog by hand, and an elevated run.
+
 ### M24 — UI polish
 
 §21: themed Linux-style title bar with native snap/resize behaviour, search-box

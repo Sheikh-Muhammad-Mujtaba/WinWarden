@@ -21,7 +21,16 @@ TrayController::TrayController(ScanController& scanner, QObject* rootWindow, QOb
     });
     menu_.addAction(tr("Stop all checks"), this, [jobs] { if (jobs) jobs->cancelAll(); });
     menu_.addSeparator();
-    menu_.addAction(tr("Quit"), qApp, &QCoreApplication::quit);
+    menu_.addAction(tr("Quit"), this, [this] {
+        // A running Windows repair cannot be safely stopped, so the app does not quit under it.
+        if (scanner_.maintenanceController().repairRunning()) {
+            icon_.showMessage(tr("A repair is running"),
+                              tr("ZeroDay Scanner stays open until the Windows repair finishes, because it cannot be safely stopped."),
+                              QSystemTrayIcon::Warning);
+            return;
+        }
+        QCoreApplication::quit();
+    });
     icon_.setContextMenu(&menu_);
     connect(&icon_, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
         if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick) showWindow();

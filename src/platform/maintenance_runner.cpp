@@ -1,5 +1,7 @@
 #include "platform/maintenance_runner.hpp"
 
+#include "platform/local_paths.hpp"
+
 #include <QDir>
 #include <QFileInfo>
 
@@ -78,6 +80,19 @@ std::optional<LaunchSpec> systemLaunchSpec(const maintenance::ResolvedCommand& c
 
 ProcessRun runProcess(const LaunchSpec& spec, const std::atomic<bool>& cancel, const ProcessSinks& sinks,
                       std::chrono::milliseconds limit) {
+    RunOptions options;
+    options.limit = limit;
+    return runProcess(spec, cancel, sinks, options);
+}
+
+QString systemDriveLetter() {
+    wchar_t buffer[MAX_PATH]{};
+    const auto length = GetWindowsDirectoryW(buffer, MAX_PATH);
+    if (length < 2 || length >= MAX_PATH || buffer[1] != L':') return {};
+    return QString(QChar(buffer[0])).toUpper();
+}
+
+ProcessRun runProcess(const LaunchSpec& spec, const std::atomic<bool>& cancel, const ProcessSinks& sinks, const RunOptions& options) {
     ProcessRun run;
     const auto fail = [&](const QString& why) { run.start_error = why; return run; };
     if (spec.executable.isEmpty() || !QFileInfo(spec.executable).isAbsolute()) return fail(QStringLiteral("The program path must be absolute."));
@@ -119,7 +134,9 @@ ProcessRun runProcess(const LaunchSpec& spec, const std::atomic<bool>& cancel, c
     const auto application = QDir::toNativeSeparators(spec.executable).toStdWString();
     const auto directory = systemDirectory().toStdWString();
 
-    Handle job(CreateJobObjectW(nullptr, nullptr));
+    // Checks run in a kill-on-close job so Stop (or the app closing) ends DISM's helper processes too.
+    // Repairs never do: closing a handle must not end a repair part-way.
+    Handle job(options.killable ? CreateJobObjectW(nullptr, nullptr) : nullptr);
     if (job.h) {
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
         limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
@@ -137,7 +154,12 @@ ProcessRun runProcess(const LaunchSpec& spec, const std::atomic<bool>& cancel, c
     ResumeThread(thread.h);
     outWrite.reset();
     inRead.reset();
-    inWrite.reset();  // the child sees end-of-input immediately
+    if (!options.input.empty()) {
+        // Fixed answers from the allow-list (chkdsk questions); a few bytes, far below the pipe buffer.
+        DWORD written = 0;
+        WriteFile(inWrite.h, options.input.data(), static_cast<DWORD>(options.input.size()), &written, nullptr);
+    }
+    inWrite.reset();  // the child sees end-of-input after the fixed answers (or immediately)
     run.started = true;
 
     maintenance::OutputDecoder decoder(oemToUtf8);
@@ -162,26 +184,58 @@ ProcessRun runProcess(const LaunchSpec& spec, const std::atomic<bool>& cancel, c
             DWORD got = 0;
             if (!ReadFile(outRead.h, buffer.data(), static_cast<DWORD>(std::min<std::size_t>(buffer.size(), available)), &got, nullptr) || got == 0) break;
             run.bytes += got;
-            decoder.feed(std::string_view(buffer.data(), got), sink);
+            // A repair is never ended for printing too much; past the limit its output is drained, not kept.
+            if (!run.output_limit) decoder.feed(std::string_view(buffer.data(), got), sink);
             any = true;
-            if (run.bytes > kMaxOutputBytes) break;
+            if (run.bytes > kMaxOutputBytes && options.killable) break;
         }
         return any;
     };
     for (;;) {
         const bool any = pump();
-        if (run.bytes > kMaxOutputBytes) { run.output_limit = true; stop(); break; }
-        if (cancel.load()) { run.cancelled = true; stop(); break; }
-        if (std::chrono::steady_clock::now() - started > limit) { run.timed_out = true; stop(); break; }
+        if (run.bytes > kMaxOutputBytes) {
+            if (options.killable) { run.output_limit = true; stop(); break; }
+            run.output_limit = true;
+        }
+        if (!options.killable && options.abandon && options.abandon->load()) { run.abandoned = true; break; }
+        if (cancel.load()) {
+            if (options.killable) { run.cancelled = true; stop(); break; }
+            if (options.may_stop && options.may_stop()) {
+                run.cancelled = true;
+                TerminateProcess(process.h, 1);
+                break;
+            }
+            run.stop_refused = true;
+        }
+        if (options.killable && std::chrono::steady_clock::now() - started > options.limit) { run.timed_out = true; stop(); break; }
         if (WaitForSingleObject(process.h, any ? 0 : 40) == WAIT_OBJECT_0) break;
     }
+    if (run.abandoned) {
+        decoder.finish(sink);
+        run.utf16 = decoder.utf16();
+        return run;  // the tool keeps running on its own; no exit code is known
+    }
     WaitForSingleObject(process.h, 5000);
-    if (!run.cancelled && !run.timed_out && !run.output_limit) pump();
+    if (!run.cancelled && !run.timed_out && !(run.output_limit && options.killable)) pump();
     decoder.finish(sink);
     run.utf16 = decoder.utf16();
     DWORD code = 0;
     if (GetExitCodeProcess(process.h, &code)) run.exit_code = code;
     return run;
+}
+
+QString repairSourceProblem(const QString& kind, const QString& path) {
+    if (const auto problem = localPathProblem(path); !problem.isEmpty()) return problem;
+    const QFileInfo info(path);
+    if (kind == QLatin1String("folder")) {
+        if (!info.isDir()) return QStringLiteral("The source folder does not exist.");
+        if (!QFileInfo(QDir(path).filePath(QStringLiteral("WinSxS"))).isDir())
+            return QStringLiteral("That folder has no WinSxS folder. Choose the Windows folder of a mounted image, such as C:\\mount\\Windows.");
+        return {};
+    }
+    if (!info.isFile()) return QStringLiteral("The install image file does not exist.");
+    if (info.size() < 1024 * 1024) return QStringLiteral("That file is too small to be a Windows install image.");
+    return {};
 }
 
 QStringList runningMaintenanceTools() {
@@ -215,13 +269,18 @@ std::optional<LaunchSpec> systemLaunchSpec(const maintenance::ResolvedCommand&, 
     if (problem) *problem = QStringLiteral("Windows system health tools are only available on Windows.");
     return std::nullopt;
 }
-ProcessRun runProcess(const LaunchSpec&, const std::atomic<bool>&, const ProcessSinks&, std::chrono::milliseconds) {
+ProcessRun runProcess(const LaunchSpec&, const std::atomic<bool>&, const ProcessSinks&, const RunOptions&) {
     ProcessRun run;
     run.start_error = QStringLiteral("Windows system health tools are only available on Windows.");
     return run;
 }
+ProcessRun runProcess(const LaunchSpec& spec, const std::atomic<bool>& cancel, const ProcessSinks& sinks, std::chrono::milliseconds) {
+    return runProcess(spec, cancel, sinks, RunOptions{});
+}
 QStringList runningMaintenanceTools() { return {}; }
 QStringList fixedLocalDrives() { return {}; }
+QString systemDriveLetter() { return {}; }
+QString repairSourceProblem(const QString&, const QString&) { return QStringLiteral("Windows repair sources are only available on Windows."); }
 
 #endif
 

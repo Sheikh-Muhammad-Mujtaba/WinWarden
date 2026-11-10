@@ -91,9 +91,16 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+K"; onActivated: root.openCommands() }
     // Close-to-tray (off by default): hide instead of quitting so checks keep running.
     onClosing: close => {
-        if (!root.scanner.notifications.closeToTray) return
-        close.accepted = false
-        root.hide()
+        if (root.scanner.notifications.closeToTray) {
+            close.accepted = false
+            root.hide()
+            return
+        }
+        // A running Windows repair cannot be safely stopped, so the window does not close under it.
+        if (root.scanner.maintenance.repairRunning) {
+            close.accepted = false
+            root.notify(qsTr("A Windows repair is running and cannot be safely stopped. The app closes after it finishes."))
+        }
     }
     Connections { target: root.scanner.ui; function onCopied() { root.notify(qsTr("Copied to clipboard")) } }
     Connections { target: root.scanner.jobs; function onBatchFinished(label, summary) { root.notify(summary) } }

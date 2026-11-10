@@ -347,6 +347,16 @@ int main(int argc, char** argv) {
                                  QVariantMap{{"title", "Component store quick check"}, {"started", "Tue 10 Nov 2026, 09:00:00"}, {"outcome", "failed"},
                                              {"outcomeLabel", "Did not finish"}, {"exitCode", 740}, {"text", "DISM did not finish: exit code 740."}, {"logPath", ""}}},
                     47, false);
+                // Guided repair (M23): a prepared wizard state; nothing is run.
+                zeroday::maintenance::RepairWizard wizard;
+                wizard.start();
+                wizard.begin(zeroday::maintenance::CommandId::dism_check_health);
+                wizard.record(zeroday::maintenance::Outcome::problems_reported);
+                wizard.begin(zeroday::maintenance::CommandId::dism_scan_health);
+                wizard.record(zeroday::maintenance::Outcome::problems_reported);
+                wizard.begin(zeroday::maintenance::CommandId::dism_restore_health);
+                wizard.record(zeroday::maintenance::Outcome::failed);
+                qobject_cast<zeroday::MaintenanceController*>(scanner.maintenance())->adoptWizardForTest(wizard);
             }
             // Schedules: prepared rows with long names, a waiting run and a finished run; nothing is read or started.
             qobject_cast<zeroday::ScheduleController*>(scanner.schedules())->adoptForTest({
@@ -442,7 +452,18 @@ int main(int argc, char** argv) {
                     if (populated && page == pageOf("SystemHealthPage")) {
                         auto* log = visualItem(window->contentItem(), "healthLog");
                         check(log && log->property("count").toInt() == 61, scenario + " health output listed");
-                        check(visualItem(window->contentItem(), "healthRepairsNote") != nullptr, scenario + " repairs shown as coming next");
+                        check(visualItem(window->contentItem(), "healthRepairs") != nullptr && visualItem(window->contentItem(), "healthChecks") != nullptr &&
+                              visualItem(window->contentItem(), "healthRepairs") != visualItem(window->contentItem(), "healthChecks"), scenario + " repairs in their own section");
+                        auto* repairs = visualItem(window->contentItem(), "healthRepairList");
+                        check(repairs && repairs->property("count").toInt() == 4, scenario + " four repairs listed");
+                        auto* repair = visualItem(window->contentItem(), "runRepair_sfc_scan_now");
+                        check(repair && !repair->property("enabled").toBool(), scenario + " repairs are disabled without administrator mode");
+                        auto* steps = visualItem(window->contentItem(), "wizardSteps");
+                        check(steps && steps->property("count").toInt() == 6, scenario + " wizard steps listed");
+                        auto* again = visualItem(window->contentItem(), "wizardRun");
+                        check(again && again->isVisible() && again->property("text").toString() == QStringLiteral("Repair…") && !again->property("enabled").toBool(),
+                              scenario + " wizard waits for a click on the current repair step");
+                        check(visualItem(window->contentItem(), "wizardSkip") != nullptr, scenario + " wizard step can be skipped");
                         check(visualItem(window->contentItem(), "healthResult") != nullptr, scenario + " health result shown");
                         auto* history = visualItem(window->contentItem(), "healthHistory");
                         check(history && history->property("count").toInt() == 2, scenario + " health history listed");

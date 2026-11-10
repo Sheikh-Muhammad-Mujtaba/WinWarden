@@ -10,19 +10,34 @@ PageFrame {
     compact: app.width < Theme.compact
     readonly property var health: app.scanner.maintenance
     property string selectedDrive: health.drives.length > 0 ? health.drives[0] : ""
+    property string repairDrive: health.drives.length > 0 ? health.drives[0] : ""
     property bool followLog: true
+    readonly property var wizard: health.wizard
     function badgeKind(outcome) {
-        return outcome === "no_problems_reported" ? "success" : outcome === "problems_reported" ? "warning"
+        return outcome === "no_problems_reported" || outcome === "repairs_reported" ? "success"
+             : outcome === "problems_reported" || outcome === "not_repaired" ? "warning"
              : outcome === "failed" || outcome === "not_started" ? "danger" : "info"
+    }
+    function stepBadge(state) {
+        return state === "done" ? "success" : state === "needs_attention" ? "warning" : "info"
+    }
+    function stepLabel(state) {
+        return state === "ready" ? qsTr("Ready") : state === "running" ? qsTr("Running") : state === "done" ? qsTr("Done")
+             : state === "needs_attention" ? qsTr("No result") : state === "skipped" ? qsTr("Skipped") : qsTr("Waiting")
     }
     function run(id, needsDrive) {
         const result = health.run(id, needsDrive ? selectedDrive : "")
         if (!result.ok) app.notify(result.message)
     }
+    function runWizardStep() {
+        if (wizard.currentIsRepair) { repairDialog.openFor(wizard.currentCommand, "", true); return }
+        const result = health.wizardRunCheck()
+        if (!result.ok) app.notify(result.message)
+    }
 
     PageHeader {
         Layout.fillWidth: true; title: qsTr("System health")
-        description: qsTr("Run Windows' own read-only health checks and watch their output as it happens.")
+        description: qsTr("Run Windows' own read-only checks and, separately, its repair tools, and watch their output as it happens.")
     }
     Panel {
         objectName: "healthBlocked"
@@ -91,11 +106,17 @@ PageFrame {
             UiText { text: page.health.running ? page.health.currentTitle : qsTr("Latest run"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true; wrapMode: Text.WordWrap }
             AppButton {
                 objectName: "cancelCheck"
-                visible: page.health.running
-                text: qsTr("Stop check"); iconName: "x"; size: "sm"
-                tip: qsTr("Safe: these checks are read-only, so stopping one does not change Windows. You can run it again.")
+                visible: page.health.running && page.health.canStop
+                text: qsTr("Stop"); iconName: "x"; size: "sm"
+                tip: page.health.stopNote
                 onClicked: page.health.cancel()
             }
+        }
+        InlineBanner {
+            objectName: "healthNoStop"
+            visible: page.health.running && !page.health.canStop
+            Layout.fillWidth: true; kind: "warning"
+            text: page.health.stopNote
         }
         UiText { visible: page.health.running; text: page.health.currentCommand; mono: true; font.pixelSize: Theme.caption; color: Theme.textSecondary; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
         ProgressBar {
@@ -169,13 +190,141 @@ PageFrame {
         }
     }
     Panel {
-        objectName: "healthRepairsNote"
+        objectName: "healthRepairs"
         Layout.fillWidth: true
-        UiText { text: qsTr("Repairs"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }
-        Badge { text: qsTr("Coming next"); kind: "info" }
+        RowLayout {
+            Layout.fillWidth: true; spacing: Theme.spacing8
+            UiText { text: qsTr("Repairs"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }
+            Badge { text: qsTr("Changes Windows"); kind: "warning" }
+        }
         UiText {
-            text: qsTr("Repair tools are not part of this version. They will be added later as a separate section, each with its own confirmation. Nothing on this page repairs or changes Windows.")
+            text: qsTr("These tools change Windows, so they are kept apart from the read-only checks above. Run a check first. Each repair starts only after a confirmation that shows the exact command, what it changes, how long it takes, whether it contacts Windows Update and what happens at restart. Repairs never run from schedules, the tray or watched folders, and ZeroDay Scanner never restarts the PC.")
             color: Theme.textSecondary; Layout.fillWidth: true
+        }
+        Repeater {
+            objectName: "healthRepairList"
+            model: page.health.repairs
+            Rectangle {
+                id: repairRow
+                required property var modelData
+                Layout.fillWidth: true
+                implicitHeight: repairBody.implicitHeight + Theme.spacing24
+                radius: Theme.radiusSm; color: Theme.surfaceRaised; border.color: Theme.warning
+                ColumnLayout {
+                    id: repairBody
+                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: Theme.spacing12 }
+                    spacing: Theme.spacing8
+                    UiText { text: repairRow.modelData.title; font.weight: Theme.semibold; Layout.fillWidth: true }
+                    UiText { text: repairRow.modelData.description; color: Theme.textSecondary; Layout.fillWidth: true }
+                    UiText { text: repairRow.modelData.stopNote; color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true }
+                    Flow {
+                        Layout.fillWidth: true; spacing: Theme.spacing12
+                        AppComboBox {
+                            visible: repairRow.modelData.needsDrive
+                            objectName: "repairDrive"
+                            label: qsTr("Drive")
+                            width: Theme.buttonLg * 3
+                            model: page.health.drives.map(d => d + ":")
+                            enabled: page.health.drives.length > 0 && !page.health.running
+                            onActivated: page.repairDrive = page.health.drives[currentIndex]
+                            Accessible.description: qsTr("Local fixed drive to repair")
+                        }
+                        AppButton {
+                            objectName: "runRepair_" + repairRow.modelData.id
+                            text: qsTr("Repair…"); iconName: "shield-check"; size: "sm"
+                            enabled: page.health.canRun && (!repairRow.modelData.needsDrive || page.repairDrive !== "")
+                            tip: page.health.canRun ? qsTr("Shows what this repair does and asks you to confirm") : (page.health.blockedReason || qsTr("Another tool is running"))
+                            onClicked: repairDialog.openFor(repairRow.modelData.id, repairRow.modelData.needsDrive ? page.repairDrive : "", false)
+                        }
+                    }
+                }
+            }
+        }
+        UiText {
+            text: qsTr("A disk repair scheduled for the next restart can be cancelled before restarting with chkntfs /x followed by the drive letter, in an administrator command prompt.")
+            color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true
+        }
+    }
+    Panel {
+        objectName: "healthWizard"
+        Layout.fillWidth: true
+        UiText { text: qsTr("Guided repair"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }
+        UiText {
+            text: qsTr("Walks through the usual order: component store quick check, full scan, component store repair only if DISM reported a problem, system file repair, then a read-only re-check and a summary. Nothing runs on its own: you click Run for every step, and each repair asks for confirmation first.")
+            color: Theme.textSecondary; Layout.fillWidth: true
+        }
+        AppButton {
+            visible: !page.wizard.active
+            objectName: "wizardStart"
+            text: qsTr("Start guided repair"); iconName: "play"; variant: "primary"
+            enabled: page.health.blockedReason === ""
+            onClicked: page.health.wizardStart()
+        }
+        Repeater {
+            objectName: "wizardSteps"
+            model: page.wizard.active ? page.wizard.steps : []
+            Rectangle {
+                id: stepRow
+                required property var modelData
+                required property int index
+                readonly property bool current: page.wizard.current === modelData.id
+                visible: modelData.id !== "summary"
+                Layout.fillWidth: true
+                implicitHeight: visible ? stepBody.implicitHeight + Theme.spacing24 : 0
+                radius: Theme.radiusSm; color: Theme.surfaceRaised
+                border.color: current ? Theme.accent : Theme.border; border.width: current ? Theme.focusWidth : Theme.hairline
+                ColumnLayout {
+                    id: stepBody
+                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: Theme.spacing12 }
+                    spacing: Theme.spacing8
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: Theme.spacing8
+                        UiText { text: qsTr("%1. %2").arg(stepRow.index + 1).arg(stepRow.modelData.title); font.weight: Theme.semibold; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                        Badge { visible: stepRow.modelData.repair; text: qsTr("Repair"); kind: "warning" }
+                        Badge { text: stepRow.modelData.outcomeLabel !== "" && stepRow.modelData.state === "done" ? stepRow.modelData.outcomeLabel : page.stepLabel(stepRow.modelData.state)
+                                kind: stepRow.modelData.state === "done" ? page.badgeKind(stepRow.modelData.outcome) : page.stepBadge(stepRow.modelData.state) }
+                    }
+                    UiText { text: stepRow.modelData.commandText; mono: true; font.pixelSize: Theme.caption; color: Theme.textSecondary; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
+                    UiText { visible: stepRow.modelData.note !== ""; text: stepRow.modelData.note; color: Theme.textSecondary; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                    Flow {
+                        visible: stepRow.current && (stepRow.modelData.state === "ready" || stepRow.modelData.state === "needs_attention")
+                        Layout.fillWidth: true; spacing: Theme.spacing8
+                        AppButton {
+                            objectName: stepRow.current ? "wizardRun" : ""
+                            text: stepRow.modelData.repair ? qsTr("Repair…") : (stepRow.modelData.state === "needs_attention" ? qsTr("Run again") : qsTr("Run"))
+                            iconName: "play"; variant: "primary"; size: "sm"
+                            enabled: page.health.canRun
+                            tip: page.health.canRun ? (stepRow.modelData.repair ? qsTr("Shows what this repair does and asks you to confirm") : qsTr("Runs this read-only check")) : (page.health.blockedReason || qsTr("Another tool is running"))
+                            onClicked: page.runWizardStep()
+                        }
+                        AppButton {
+                            objectName: stepRow.current ? "wizardSkip" : ""
+                            text: qsTr("Skip step"); size: "sm"
+                            enabled: page.wizard.canSkip && !page.health.running
+                            tip: qsTr("A skipped step has no result and is not counted as clean")
+                            onClicked: page.health.wizardSkip()
+                        }
+                    }
+                }
+            }
+        }
+        ColumnLayout {
+            objectName: "wizardSummary"
+            visible: page.wizard.finished === true
+            Layout.fillWidth: true; spacing: Theme.spacing8
+            UiText { text: qsTr("Summary"); font.weight: Theme.semibold; Layout.fillWidth: true }
+            Repeater {
+                model: page.wizard.finished ? page.wizard.summary : []
+                UiText { required property string modelData; text: "• " + modelData; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+            }
+            UiText { text: qsTr("Each result is what the tool stated, not a verdict from ZeroDay Scanner."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true }
+        }
+        AppButton {
+            visible: page.wizard.active
+            objectName: "wizardClose"
+            text: page.wizard.finished ? qsTr("Close guided repair") : qsTr("Leave guided repair"); size: "sm"
+            enabled: !(page.health.running && page.wizard.currentState === "running")
+            onClicked: page.health.wizardClose()
         }
     }
     Panel {
@@ -212,5 +361,10 @@ PageFrame {
             }
         }
     }
-    UiText { text: qsTr("Requires administrator mode. Run checks with the computer on AC power. Notifications show the result only, never paths."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true; bottomPadding: Theme.spacing24; wrapMode: Text.WordWrap }
+    UiText { text: qsTr("Requires administrator mode. Run checks and repairs with the computer on AC power. Notifications show the result only, never paths."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true; bottomPadding: Theme.spacing24; wrapMode: Text.WordWrap }
+    RepairConfirmDialog {
+        id: repairDialog
+        health: page.health
+        onStarted: message => page.app.notify(message)
+    }
 }

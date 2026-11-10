@@ -13,6 +13,7 @@ CLEANUP = SCHEMA.with_name("007_cleanup_journal.sql")
 SCHEDULES = SCHEMA.with_name("008_schedules.sql")
 WATCHED = SCHEMA.with_name("009_watched_folders.sql")
 MAINTENANCE = SCHEMA.with_name("010_maintenance_runs.sql")
+REPAIRS = SCHEMA.with_name("011_maintenance_repairs.sql")
 DIGEST = "a" * 64
 NOW = "2026-11-07T00:00:00Z"
 
@@ -24,10 +25,10 @@ class SchemaTests(unittest.TestCase):
         self.db.execute("BEGIN")
         for statement in SCHEMA.read_text(encoding="utf-8").split("-- statement-break"):
             self.db.execute(statement)
-        for migration in (REPORTS, TRUST, JOBS, CACHE, NOTICES, CLEANUP, SCHEDULES, WATCHED, MAINTENANCE):
+        for migration in (REPORTS, TRUST, JOBS, CACHE, NOTICES, CLEANUP, SCHEDULES, WATCHED, MAINTENANCE, REPAIRS):
             for statement in migration.read_text(encoding="utf-8").split("-- statement-break"):
                 self.db.execute(statement)
-        self.db.execute("PRAGMA user_version=10")
+        self.db.execute("PRAGMA user_version=11")
         self.db.commit()
         self.db.execute("INSERT INTO scans(id, started_utc, platform, mode, state) VALUES(?,?,?,?,?)",
                         ("scan-1", NOW, "fixture", "custom", "running"))
@@ -52,7 +53,7 @@ class SchemaTests(unittest.TestCase):
              "needs_review", "fixture", "fixture-rule", "1", NOW, "Synthetic match"))
 
     def test_migration_version_and_integrity(self):
-        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 10)
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 11)
         self.assertEqual(self.db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
 
     def test_partial_hash_is_rejected(self):
@@ -301,6 +302,26 @@ class SchemaTests(unittest.TestCase):
         for row in bad_rows:
             with self.subTest(row=row), self.assertRaises(sqlite3.IntegrityError):
                 self.db.execute(insert, row)
+
+    def test_repair_outcomes_and_rebuild_keeps_rows(self):
+        insert = "INSERT INTO maintenance_runs(id,command_id,drive,started_utc,state,outcome_kind,outcome) VALUES(?,?,?,?,?,?,?)"
+        for index, kind in enumerate(("repairs_reported", "not_repaired", "scheduled_at_restart")):
+            self.db.execute(insert, (f"r{index}", "chkdsk_fix", "C", NOW, "finished", kind, "as the tool said"))
+        for kind in ("fixed", "healthy", "repaired"):
+            with self.subTest(kind=kind), self.assertRaises(sqlite3.IntegrityError):
+                self.db.execute(insert, ("bad-" + kind, "sfc_scan_now", None, NOW, "finished", kind, ""))
+        # A version 10 database keeps its rows when 011 rebuilds the table.
+        old = sqlite3.connect(":memory:")
+        for migration in (SCHEMA, REPORTS, TRUST, JOBS, CACHE, NOTICES, CLEANUP, SCHEDULES, WATCHED, MAINTENANCE):
+            for statement in migration.read_text(encoding="utf-8").split("-- statement-break"):
+                old.execute(statement)
+        old.execute(insert, ("kept", "chkdsk_read_only", "D", NOW, "finished", "problems_reported", "kept text"))
+        for statement in REPAIRS.read_text(encoding="utf-8").split("-- statement-break"):
+            old.execute(statement)
+        self.assertEqual(old.execute("SELECT drive, outcome_kind, outcome FROM maintenance_runs WHERE id='kept'").fetchone(),
+                         ("D", "problems_reported", "kept text"))
+        self.assertEqual(old.execute("SELECT count(*) FROM sqlite_master WHERE name='maintenance_runs_by_started'").fetchone()[0], 1)
+        old.close()
 
     def test_hash_history_does_not_store_a_global_malicious_flag(self):
         columns = {row[1] for row in self.db.execute("PRAGMA table_info(file_contents)")}

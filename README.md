@@ -95,6 +95,13 @@ See [PLAN.md](PLAN.md), [docs/UPSTREAM_PARITY.md](docs/UPSTREAM_PARITY.md),
   ScanHealth, `sfc /verifyonly`, read-only `chkdsk` on one local drive) run from
   the System32 folder with live output, parsed progress, Stop, a log file per run
   and a history. Results are worded as the tool states them. No repairs yet (M22).
+- Implemented: Repairs and guided repair on the System health page, kept apart
+  from the checks: DISM RestoreHealth (Windows Update, disclosed, or a local
+  WIM/ESD/mounted-image source with `/LimitAccess`), `sfc /scannow`, `chkdsk X: /f`
+  and `/r` (scheduled for the next restart when the drive is in use, with the
+  `chkntfs /x` cancel instruction; the app never restarts the PC). Each repair needs
+  a confirmation naming the exact command; repairs cannot be stopped (chkdsk only
+  before it starts checking). Real repairs are not yet tested on a VM (M23).
 
 ## Build the portable core now (Windows)
 
