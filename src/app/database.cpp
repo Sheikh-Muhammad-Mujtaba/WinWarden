@@ -27,9 +27,9 @@ DatabaseStatus initialize_database(const QString& test_path) {
             if (!query.exec("PRAGMA foreign_keys=ON")) return query.lastError().text();
             if (!query.exec("PRAGMA user_version") || !query.next()) return "Cannot read schema version";
             const int version = query.value(0).toInt(); query.finish();
-            if (version > 9) return "Database is newer than this application; migration refused";
+            if (version > 10) return "Database is newer than this application; migration refused";
             const QStringList migrations{"001_initial.sql", "002_reports.sql", "003_trust.sql", "004_jobs.sql", "005_hash_cache.sql",
-                                         "006_notifications.sql", "007_cleanup_journal.sql", "008_schedules.sql", "009_watched_folders.sql"};
+                                         "006_notifications.sql", "007_cleanup_journal.sql", "008_schedules.sql", "009_watched_folders.sql", "010_maintenance_runs.sql"};
             if (version > 0 && version < migrations.size()) {
                 // Keep a copy of the old schema before upgrading; refuse to migrate without one.
                 const auto backup = QString("%1.v%2-%3.bak").arg(path).arg(version)
@@ -50,13 +50,16 @@ DatabaseStatus initialize_database(const QString& test_path) {
             // Jobs that were queued or running when the app last closed did not finish; say so.
             if (!query.exec("UPDATE jobs SET state='interrupted', message='Application closed before this check finished' "
                             "WHERE state IN ('queued','running')")) { const auto error = query.lastError().text(); db.rollback(); return error; }
+            // A health check that was running when the app closed did not finish; say so.
+            if (!query.exec("UPDATE maintenance_runs SET state='interrupted', finished_utc=strftime('%Y-%m-%dT%H:%M:%fZ','now'), "
+                            "outcome='Application closed before this check finished' WHERE state='running'")) { const auto error = query.lastError().text(); db.rollback(); return error; }
             query.finish();
             if (!db.commit()) return db.lastError().text();
             return {};
         };
         result.message = migrate(); result.ready = result.message.isEmpty();
-        if (result.ready) result.message = result.backup.isEmpty() ? QString("Local SQLite schema version 9 ready")
-            : QString("Local SQLite schema upgraded to version 8; previous copy kept at %1").arg(result.backup);
+        if (result.ready) result.message = result.backup.isEmpty() ? QString("Local SQLite schema version 10 ready")
+            : QString("Local SQLite schema upgraded to version 10; previous copy kept at %1").arg(result.backup);
         db.close();
     }
     QSqlDatabase::removeDatabase(name);

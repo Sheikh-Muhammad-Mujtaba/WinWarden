@@ -12,6 +12,7 @@ NOTICES = SCHEMA.with_name("006_notifications.sql")
 CLEANUP = SCHEMA.with_name("007_cleanup_journal.sql")
 SCHEDULES = SCHEMA.with_name("008_schedules.sql")
 WATCHED = SCHEMA.with_name("009_watched_folders.sql")
+MAINTENANCE = SCHEMA.with_name("010_maintenance_runs.sql")
 DIGEST = "a" * 64
 NOW = "2026-11-07T00:00:00Z"
 
@@ -23,10 +24,10 @@ class SchemaTests(unittest.TestCase):
         self.db.execute("BEGIN")
         for statement in SCHEMA.read_text(encoding="utf-8").split("-- statement-break"):
             self.db.execute(statement)
-        for migration in (REPORTS, TRUST, JOBS, CACHE, NOTICES, CLEANUP, SCHEDULES, WATCHED):
+        for migration in (REPORTS, TRUST, JOBS, CACHE, NOTICES, CLEANUP, SCHEDULES, WATCHED, MAINTENANCE):
             for statement in migration.read_text(encoding="utf-8").split("-- statement-break"):
                 self.db.execute(statement)
-        self.db.execute("PRAGMA user_version=9")
+        self.db.execute("PRAGMA user_version=10")
         self.db.commit()
         self.db.execute("INSERT INTO scans(id, started_utc, platform, mode, state) VALUES(?,?,?,?,?)",
                         ("scan-1", NOW, "fixture", "custom", "running"))
@@ -51,7 +52,7 @@ class SchemaTests(unittest.TestCase):
              "needs_review", "fixture", "fixture-rule", "1", NOW, "Synthetic match"))
 
     def test_migration_version_and_integrity(self):
-        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 9)
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 10)
         self.assertEqual(self.db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
 
     def test_partial_hash_is_rejected(self):
@@ -280,6 +281,26 @@ class SchemaTests(unittest.TestCase):
         for row in (("w2", "C:/Users/x/Downloads", 0), ("w3", "C:/y", 2), ("w4", "C", 0), ("w5", "C:/" + "x" * 1030, 0)):
             with self.subTest(row=row), self.assertRaises(sqlite3.IntegrityError):
                 self.db.execute("INSERT INTO watched_folders(id,path,enabled,created_utc) VALUES(?,?,?,?)", row + (NOW,))
+
+    def test_maintenance_runs_accept_only_bounded_values(self):
+        insert = "INSERT INTO maintenance_runs(id,command_id,drive,started_utc,state,outcome_kind,outcome) VALUES(?,?,?,?,?,?,?)"
+        self.db.execute(insert, ("m1", "chkdsk_read_only", "C", NOW, "finished", "no_problems_reported", "ok"))
+        self.db.execute(insert, ("m2", "sfc_verify_only", None, NOW, "running", None, ""))
+        self.db.execute(insert, ("m3", "dism_scan_health", None, NOW, "cancelled", "cancelled", ""))
+        bad_rows = (
+            ("m4", "chkdsk_read_only", "C:", NOW, "running", None, ""),        # not one letter
+            ("m5", "chkdsk_read_only", "c", NOW, "running", None, ""),         # lower case
+            ("m6", "chkdsk_read_only", "1", NOW, "running", None, ""),         # not a letter
+            ("m7", "x; DROP TABLE y", None, NOW, "running", None, ""),         # odd command id
+            ("m8", "", None, NOW, "running", None, ""),                        # empty command id
+            ("m9", "sfc_verify_only", None, NOW, "done", None, ""),            # unknown state
+            ("m10", "sfc_verify_only", None, NOW, "finished", "fixed", ""),    # unknown outcome kind
+            ("m11", "sfc_verify_only", None, NOW, "finished", None, "x" * 1001),
+            ("m1", "sfc_verify_only", None, NOW, "running", None, ""),         # ids are unique
+        )
+        for row in bad_rows:
+            with self.subTest(row=row), self.assertRaises(sqlite3.IntegrityError):
+                self.db.execute(insert, row)
 
     def test_hash_history_does_not_store_a_global_malicious_flag(self):
         columns = {row[1] for row in self.db.execute("PRAGMA table_info(file_contents)")}

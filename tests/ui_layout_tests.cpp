@@ -154,7 +154,7 @@ int main(int argc, char** argv) {
         }
     }
     const auto pageOf = [&pageFiles](const char* file) { return static_cast<int>(pageFiles.indexOf(QString::fromLatin1(file))); };
-    for (const auto* file : {"OverviewPage", "ScanCenterPage", "FindingsPage", "FilesPage", "StoragePage", "DuplicatesPage", "CleanupPage", "DependenciesPage", "LeftoversPage", "PackagesPage", "SchedulesPage", "WatchedFoldersPage", "SettingsPage"})
+    for (const auto* file : {"OverviewPage", "ScanCenterPage", "FindingsPage", "FilesPage", "StoragePage", "DuplicatesPage", "CleanupPage", "DependenciesPage", "LeftoversPage", "PackagesPage", "SchedulesPage", "WatchedFoldersPage", "SystemHealthPage", "SettingsPage"})
         check(pageOf(file) >= 0, QStringLiteral("Navigation lists %1").arg(QString::fromLatin1(file)));
     const QDir captures(QDir::current().filePath(QStringLiteral("redesign-%1pct").arg(qRound(window->devicePixelRatio()*100))));
     QDir().mkpath(captures.path());
@@ -332,6 +332,22 @@ int main(int argc, char** argv) {
                 QVariantMap{{"path", "C:/Synthetic/Downloads"}, {"enabled", true}, {"state", "error"}, {"message", "Cannot watch this folder (Windows error 5)"}},
                 QVariantMap{{"path", "C:/Synthetic/Paused"}, {"enabled", true}, {"state", "paused"}, {"scanning", true}},
                 QVariantMap{{"path", "C:/Synthetic/Off"}, {"enabled", false}}});
+            qobject_cast<zeroday::MaintenanceController*>(scanner.maintenance())->setElevatedForTest(false);
+            // System health: prepared output (long lines, UTF-16-style sfc text), a result and history; nothing is run.
+            {
+                QStringList lines;
+                for (int i = 0; i < 60; ++i) lines << QStringLiteral("Synthetic output line %1 ").arg(i) + QString(120, QChar('o'));
+                lines << QStringLiteral("Windows Resource Protection did not find any integrity violations.");
+                qobject_cast<zeroday::MaintenanceController*>(scanner.maintenance())->adoptForTest(lines,
+                    QVariantMap{{"title", "System file check (verify only)"}, {"outcome", "no_problems_reported"}, {"outcomeLabel", "No problems reported"},
+                                {"text", "sfc reported that it did not find any integrity violations."}, {"logPath", "C:/Synthetic/" + QString(100, QChar('l')) + ".log"}},
+                    QVariantList{QVariantMap{{"title", "Disk check (read-only) (C:)"}, {"started", "Tue 10 Nov 2026, 10:00:00"}, {"outcome", "problems_reported"},
+                                             {"outcomeLabel", "Problems reported"}, {"exitCode", 3}, {"text", "chkdsk reported problems on this drive (exit code 3)."},
+                                             {"logPath", "C:/Synthetic/" + QString(100, QChar('h')) + ".log"}},
+                                 QVariantMap{{"title", "Component store quick check"}, {"started", "Tue 10 Nov 2026, 09:00:00"}, {"outcome", "failed"},
+                                             {"outcomeLabel", "Did not finish"}, {"exitCode", 740}, {"text", "DISM did not finish: exit code 740."}, {"logPath", ""}}},
+                    47, false);
+            }
             // Schedules: prepared rows with long names, a waiting run and a finished run; nothing is read or started.
             qobject_cast<zeroday::ScheduleController*>(scanner.schedules())->adoptForTest({
                 QVariantMap{{"name", QString(70, 'N')}, {"profileId", "filesystem"}, {"target", "C:/Synthetic/" + QString(90, QChar('x'))},
@@ -422,6 +438,17 @@ int main(int argc, char** argv) {
                         check(rows && rows->property("count").toInt() == 4, scenario + " watched folders listed");
                         check(visualItem(window->contentItem(), "watchRules") != nullptr, scenario + " states that this is not real-time protection");
                         check(visualItem(window->contentItem(), "watchGap") != nullptr, scenario + " coverage gap shown");
+                    }
+                    if (populated && page == pageOf("SystemHealthPage")) {
+                        auto* log = visualItem(window->contentItem(), "healthLog");
+                        check(log && log->property("count").toInt() == 61, scenario + " health output listed");
+                        check(visualItem(window->contentItem(), "healthRepairsNote") != nullptr, scenario + " repairs shown as coming next");
+                        check(visualItem(window->contentItem(), "healthResult") != nullptr, scenario + " health result shown");
+                        auto* history = visualItem(window->contentItem(), "healthHistory");
+                        check(history && history->property("count").toInt() == 2, scenario + " health history listed");
+                        auto* run = visualItem(window->contentItem(), "runCheck_sfc_verify_only");
+                        check(run && !run->property("enabled").toBool(), scenario + " checks are disabled without administrator mode");
+                        check(visualItem(window->contentItem(), "healthBlocked") != nullptr && visualItem(window->contentItem(), "healthBlocked")->isVisible(), scenario + " limited-mode explanation shown");
                     }
                     if (populated && page == pageOf("LeftoversPage")) {
                         auto* list = visualItem(window->contentItem(), "leftoverItems");

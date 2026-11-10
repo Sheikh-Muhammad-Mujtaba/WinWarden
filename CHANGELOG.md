@@ -9,6 +9,16 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ### Added
 
+- **System health checks** (M22): a System health page (new System group) that
+  runs four read-only Windows checks from a fixed allow-list: DISM
+  `/CheckHealth` and `/ScanHealth`, `sfc /verifyonly`, and `chkdsk X:` with no
+  repair switches. Needs administrator mode; in limited mode the buttons are
+  disabled with a "Restart as administrator" option. Programs start by absolute
+  System32 path with no shell; output (UTF-16 or code page) streams live with
+  parsed progress, can be copied, and is saved to an app-owned log file per run.
+  Stop is offered because the checks are read-only. Results are worded as the
+  tool states them and exit codes are read as documented. Runs are listed in
+  history (migration 010, schema version 10). Repairs are not included yet.
 - **Watched folders** (M21): an optional Watched folders page (off by default;
   migration 009, schema version 9). `ReadDirectoryChangesW` feeds a bounded,
   de-duplicated, debounced queue that ignores partial downloads and temporary

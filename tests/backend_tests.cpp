@@ -20,6 +20,8 @@
 #include "app/elevation.hpp"
 #include "app/schedule_controller.hpp"
 #include "app/watch_controller.hpp"
+#include "app/maintenance_controller.hpp"
+#include <QHash>
 #include <QDirIterator>
 #include "app/startup_entry.hpp"
 #include <memory>
@@ -152,7 +154,7 @@ int main(int argc, char** argv) {
     check(!zeroday::GeoStore::landPolygons().isEmpty(), "Bundled map outlines parse");
     const auto dbPath = root + "/database/test.sqlite";
     auto status = zeroday::initialize_database(dbPath); check(status.ready, "Schema: " + status.message);
-    { Db db(dbPath); check(db.scalar("PRAGMA user_version").toInt() == 9, "Version 9");
+    { Db db(dbPath); check(db.scalar("PRAGMA user_version").toInt() == 10, "Version 10");
       db.exec("INSERT INTO scans(id,started_utc,platform,mode,state,configuration_json) VALUES('old','2026-01-01','windows','custom','running','{}')"); }
     check(zeroday::initialize_database(dbPath).ready, "Migration idempotent");
     { Db db(dbPath); check(db.scalar("SELECT state FROM scans WHERE id='old'") == "interrupted", "Interrupted scan recovered"); }
@@ -162,7 +164,7 @@ int main(int argc, char** argv) {
       db.exec("PRAGMA user_version=1");
       db.exec("INSERT INTO file_contents VALUES('" + hash("legacy bytes") + "',12,'2026-01-01','2026-01-01')"); }
     const auto upgraded = zeroday::initialize_database(v1Path);
-    check(upgraded.ready, "Version 1 upgrades to 9");
+    check(upgraded.ready, "Version 1 upgrades to 10");
     check(!upgraded.backup.isEmpty() && QFileInfo::exists(upgraded.backup), "Database backed up before migration");
     { Db backup(upgraded.backup); check(backup.scalar("PRAGMA user_version").toInt() == 1, "Backup keeps the old schema version"); }
     check(zeroday::initialize_database(v1Path).backup.isEmpty(), "No backup when no migration runs");
@@ -2382,6 +2384,178 @@ int main(int argc, char** argv) {
         check(QFileInfo::exists(watched + "/invoice.pdf.exe"), "Removing a folder from the list leaves its files alone");
         zeroday::WatchController offline(false, {});
         check(!offline.addFolder(watched).value("ok").toBool() && !offline.available(), "No watched folders without storage");
+        QDir(base).removeRecursively();
+    }
+    {   // System health checks (M22): the allow-listed runner with a fake launch; the real DISM, sfc and chkdsk are never run.
+        const auto base = root + "/maintenance";
+        QDir().mkpath(base);
+        const auto dbFile = base + "/maintenance.sqlite";
+        check(zeroday::initialize_database(dbFile).ready, "Maintenance fixture database");
+        const QString helper = QDir::fromNativeSeparators(QStringLiteral(ZERODAY_MAINTENANCE_HELPER));
+        check(QFileInfo::exists(helper), "Test helper program is built");
+        const auto waitUntil = [](const std::function<bool()>& done, int ms) {
+            QElapsedTimer clock; clock.start();
+            while (!done() && clock.elapsed() < ms) { QCoreApplication::processEvents(); QThread::msleep(5); }
+            return done();
+        };
+        QHash<QString, QStringList> plan;   // command id -> helper arguments
+        int launches = 0;
+        zeroday::MaintenanceController health(true, dbFile, true);
+        health.setLogDirectoryForTest(base + "/logs");
+        health.setLaunchResolver([&](const zeroday::maintenance::ResolvedCommand& command, QString*) -> std::optional<zeroday::LaunchSpec> {
+            ++launches;
+            return zeroday::LaunchSpec{QDir::toNativeSeparators(helper), plan.value(QString::fromStdString(command.key))};
+        });
+        health.setDriveProbe([](const QString& letter) { return letter == "C" || letter == "D"; });
+        QStringList busyTools;
+        health.setRunningProbe([&] { return busyTools; });
+        int notices = 0;
+        QString lastNotice;
+        QObject::connect(&health, &zeroday::MaintenanceController::finished, [&](const QString&, int, const QString& text) { ++notices; lastNotice = text; });
+        const auto runToEnd = [&](const QString& id, const QString& drive, const QStringList& args) {
+            plan[id] = args;
+            const auto started = health.run(id, drive);
+            check(started.value("ok").toBool(), "Check starts: " + id + " " + started.value("message").toString());
+            check(waitUntil([&] { return !health.workerRunningForTest(); }, 30000), "Check ends: " + id);
+            return health.lastResult();
+        };
+        const auto rowCount = [&] { Db db(dbFile); return db.scalar("SELECT count(*) FROM maintenance_runs").toInt(); };
+        const auto readLog = [&](const QString& path) { QFile file(path); return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString(); };
+
+        // Refusals: nothing is launched and nothing is recorded.
+        health.setElevatedForTest(false);
+        check(!health.canRun() && !health.blockedReason().isEmpty() && !health.run("sfc_verify_only").value("ok").toBool(), "Limited mode refuses to run a check");
+        health.setElevatedForTest(true);
+        check(health.canRun(), "Administrator mode can run checks");
+        const QList<QStringList> refused{{"dism_restore_health", ""}, {"sfc_scannow", ""}, {"chkdsk_fix", "C"}, {"cmd", ""}, {"", ""},
+                                {"sfc_verify_only", "C"}, {"dism_check_health", "C:"}, {"chkdsk_read_only", ""}, {"chkdsk_read_only", "C:"},
+                                {"chkdsk_read_only", "C /f"}, {"chkdsk_read_only", "CD"}, {"chkdsk_read_only", "\\\\server\\share"}, {"chkdsk_read_only", "Z"}};
+        for (const auto& bad : refused) {
+            check(!health.run(bad[0], bad[1]).value("ok").toBool(), "Refused: [" + bad.join("|") + "]");
+        }
+        check(launches == 0 && rowCount() == 0, "Refused requests launch nothing and record nothing");
+        busyTools = {"dism.exe"};
+        const auto busy = health.run("dism_check_health");
+        check(!busy.value("ok").toBool() && busy.value("message").toString().contains("dism.exe") && launches == 0, "An already running DISM is reported, not started over");
+        busyTools.clear();
+
+        // DISM style output (UTF-8 / OEM), exit code 0.
+        auto result = runToEnd("dism_check_health", "", {"utf8", "0"});
+        check(result.value("outcome") == "no_problems_reported" && result.value("text").toString().contains("no component store corruption"), "DISM clean result worded as the tool said");
+        check(health.logLines().contains("No component store corruption detected.") && health.logLines().size() == 3, "Live lines were streamed and blank lines dropped");
+        check(notices == 1 && !lastNotice.contains(base) && !lastNotice.contains("logs"), "One finished notice, without a path");
+        check(rowCount() == 1, "The run is recorded");
+        { Db db(dbFile);
+          check(db.scalar("SELECT state FROM maintenance_runs").toString() == "finished" && db.scalar("SELECT exit_code FROM maintenance_runs").toInt() == 0 &&
+                db.scalar("SELECT command_id FROM maintenance_runs").toString() == "dism_check_health" && db.scalar("SELECT drive IS NULL FROM maintenance_runs").toInt() == 1 &&
+                db.scalar("SELECT outcome_kind FROM maintenance_runs").toString() == "no_problems_reported" && !db.scalar("SELECT finished_utc FROM maintenance_runs").toString().isEmpty(), "Run row: command, exit code, state, outcome"); }
+        const auto logPath = health.currentLogPath();
+        const auto logText = readLog(logPath);
+        check(logText.contains("Command: dism.exe /Online /Cleanup-Image /CheckHealth") && logText.contains("No component store corruption detected.") &&
+              logText.contains("Exit code: 0") && logText.contains("Administrator: yes"), "App-owned log file holds the command, output and exit code");
+        check(logPath.startsWith(base + "/logs/") && QFileInfo(logPath).size() > 0, "The log lives in the app's log folder");
+        check(!health.revealLog(base + "/not-a-log.txt") && !health.revealLog(base + "/logs/../maintenance.sqlite"), "Only files in the log folder can be revealed");
+
+        // sfc writes UTF-16: with a byte-order mark, and without one.
+        result = runToEnd("sfc_verify_only", "", {"utf16bom", "0"});
+        check(health.logLines().contains("Beginning system scan.  This process will take some time.") && result.value("outcome") == "no_problems_reported", "UTF-16 output with a BOM is decoded");
+        result = runToEnd("sfc_verify_only", "", {"utf16", "0"});
+        check(health.logLines().contains("Details are included in the CBS.Log") && result.value("outcome") == "problems_reported" &&
+              result.value("text").toString().contains("Nothing was repaired"), "UTF-16 output without a BOM is decoded; problems reported as the tool stated");
+        result = runToEnd("sfc_verify_only", "", {"utf16progress", "0"});
+        check(health.progress() == 100 && !health.logLines().join("\n").contains("% complete"), "sfc progress is parsed and kept out of the log view");
+        check(readLog(health.currentLogPath()).contains("Verification 100% complete."), "Progress milestones are kept in the log file");
+        // DISM progress bars redraw with bare CR.
+        result = runToEnd("dism_scan_health", "", {"progress", "0"});
+        check(health.progress() == 100 && health.logLines().size() == 2 && !health.logLines().join("\n").contains("====="), "DISM progress bar parsed; no bar lines in the view");
+        // OEM code page bytes (0x82 is e-acute in the common OEM pages).
+        result = runToEnd("chkdsk_read_only", "c", {"oem", "0"});
+        check(health.logLines().first().startsWith("Caf") && !health.logLines().first().contains(QChar(0xFFFD)) && health.logLines().first().size() > 4 && result.value("outcome") == "no_problems_reported", "OEM output is decoded and chkdsk exit 0 is read as documented");
+        { Db db(dbFile); check(db.scalar("SELECT drive FROM maintenance_runs WHERE command_id='chkdsk_read_only'").toString() == "C", "chkdsk drive stored as an upper-case letter"); }
+        check(readLog(health.currentLogPath()).contains("Command: chkdsk.exe C:") && !readLog(health.currentLogPath()).contains("chkdsk.exe C: /"), "chkdsk runs with the drive only");
+        // Exit codes are reported as the tool documents them.
+        result = runToEnd("chkdsk_read_only", "D", {"blank", "3"});
+        check(result.value("outcome") == "failed" && result.value("text").toString().contains("exit code 3"), "chkdsk 3 without a message is not called clean");
+        result = runToEnd("dism_scan_health", "", {"utf8", "740"});
+        check(result.value("outcome") == "failed" && result.value("text").toString().contains("740") && notices == 8, "A non-zero DISM exit code is a failure");
+        { Db db(dbFile); check(db.scalar("SELECT state FROM maintenance_runs ORDER BY started_utc DESC, rowid DESC LIMIT 1").toString() == "failed" &&
+                               db.scalar("SELECT exit_code FROM maintenance_runs ORDER BY rowid DESC LIMIT 1").toInt() == 740, "Failed run recorded with its exit code"); }
+
+        // Bounded live view; the file keeps everything.
+        runToEnd("dism_check_health", "", {"flood", "0"});
+        check(health.logLines().size() == 2000 && health.droppedLines() == 3000 && health.logLines().last() == "line 4999", "The live view is bounded and says how many lines were dropped");
+        check(readLog(health.currentLogPath()).contains("line 0\n") && readLog(health.currentLogPath()).contains("line 4999\n"), "The log file keeps every line");
+
+        // Cancel: a hanging tool is stopped; no result and no finished notice.
+        plan["sfc_verify_only"] = {"hang", "0"};
+        const int noticesBefore = notices;
+        check(health.run("sfc_verify_only").value("ok").toBool() && health.running(), "A long check starts");
+        check(!health.run("dism_check_health").value("ok").toBool() && !health.run("sfc_verify_only").value("ok").toBool(), "Only one check runs at a time");
+        check(waitUntil([&] { return health.logLines().contains("Started and waiting"); }, 15000), "Output arrives while the check runs");
+        health.cancel();
+        check(waitUntil([&] { return !health.workerRunningForTest(); }, 30000), "A cancelled check ends");
+        check(health.lastResult().value("outcome") == "cancelled" && health.lastResult().value("text").toString().contains("no result") && notices == noticesBefore, "Cancel gives no result and no finished notice");
+        { Db db(dbFile); check(db.scalar("SELECT state FROM maintenance_runs ORDER BY rowid DESC LIMIT 1").toString() == "cancelled", "Cancelled run recorded as cancelled"); }
+        check(readLog(health.currentLogPath()).contains("Started and waiting"), "A cancelled run keeps its partial log");
+
+        // A tool that cannot start is reported as not started, never as clean.
+        health.setLaunchResolver([&](const zeroday::maintenance::ResolvedCommand&, QString*) -> std::optional<zeroday::LaunchSpec> {
+            return zeroday::LaunchSpec{QDir::toNativeSeparators(base + "/missing-tool.exe"), {}};
+        });
+        check(health.run("dism_check_health").value("ok").toBool(), "A missing program is attempted");
+        check(waitUntil([&] { return !health.workerRunningForTest(); }, 15000) && health.lastResult().value("outcome") == "not_started", "A tool that cannot start is reported as not started");
+        health.setLaunchResolver([&](const zeroday::maintenance::ResolvedCommand&, QString* problem) -> std::optional<zeroday::LaunchSpec> {
+            if (problem) *problem = "Tool missing";
+            return std::nullopt;
+        });
+        const int rowsBeforeMissing = rowCount();
+        check(!health.run("dism_check_health").value("ok").toBool() && rowCount() == rowsBeforeMissing, "A tool that cannot be located is refused and not recorded");
+
+        // History and restart recovery.
+        health.reloadHistory();
+        check(health.history().size() == rowCount() && health.history().first().toMap().value("title").toString().contains("Component store"), "History lists runs, newest first");
+        {   Db db(dbFile);
+            db.exec("INSERT INTO maintenance_runs(id,command_id,started_utc,state) VALUES('stuck','sfc_verify_only','2026-11-10T00:00:00Z','running')"); }
+        check(zeroday::initialize_database(dbFile).ready, "Reopening the database");
+        { Db db(dbFile);
+          check(db.scalar("SELECT state FROM maintenance_runs WHERE id='stuck'").toString() == "interrupted" && !db.scalar("SELECT finished_utc FROM maintenance_runs WHERE id='stuck'").toString().isEmpty(), "A run left open by a closed app is marked interrupted");
+          QSqlQuery q(db.db);
+          check(!q.exec("INSERT INTO maintenance_runs(id,command_id,drive,started_utc,state) VALUES('bad','chkdsk_read_only','C:','2026-11-10','running')"), "The schema refuses a drive that is not one letter");
+          check(!q.exec("INSERT INTO maintenance_runs(id,command_id,started_utc,state) VALUES('bad2','x; DROP TABLE y','2026-11-10','running')"), "The schema refuses odd command ids");
+          check(!q.exec("INSERT INTO maintenance_runs(id,command_id,started_utc,state) VALUES('bad3','sfc_verify_only','2026-11-10','done')"), "The schema refuses unknown states"); }
+
+        // Production resolver: absolute System32 file, fixed arguments; nothing is run here.
+        {
+            const QList<QStringList> production{{"dism_check_health", "", "dism.exe"}, {"dism_scan_health", "", "dism.exe"}, {"sfc_verify_only", "", "sfc.exe"}, {"chkdsk_read_only", "C", "chkdsk.exe"}};
+            for (const auto& entry : production) {
+                const auto resolved = zeroday::maintenance::resolve_command(entry[0].toStdString(), entry[1].toStdString());
+                QString problem;
+                const auto spec = zeroday::systemLaunchSpec(*resolved.command, &problem);
+#ifdef Q_OS_WIN
+                const auto system = QDir::fromNativeSeparators(qEnvironmentVariable("SystemRoot")) + "/System32/" + entry[2];
+                check(spec && QDir::fromNativeSeparators(spec->executable).compare(system, Qt::CaseInsensitive) == 0 && QFileInfo(spec->executable).isAbsolute(), "Production launch uses the absolute System32 path: " + entry[0] + " " + problem);
+                check(spec && spec->arguments == (entry[0] == "dism_check_health" ? QStringList{"/Online", "/Cleanup-Image", "/CheckHealth"} : entry[0] == "dism_scan_health" ? QStringList{"/Online", "/Cleanup-Image", "/ScanHealth"} : entry[0] == "sfc_verify_only" ? QStringList{"/verifyonly"} : QStringList{"C:"}), "Production arguments are the fixed vector: " + entry[0]);
+#else
+                check(!spec, "Not available off Windows");
+#endif
+            }
+            auto tampered = *zeroday::maintenance::resolve_command("chkdsk_read_only", "C").command;
+            tampered.arguments = {"C:", "/f"};
+            QString why;
+            check(!zeroday::systemLaunchSpec(tampered, &why) && !why.isEmpty(), "A tampered command (chkdsk /f) is never turned into a launch");
+            auto restore = *zeroday::maintenance::resolve_command("dism_check_health", "").command;
+            restore.arguments = {"/Online", "/Cleanup-Image", "/RestoreHealth"};
+            check(!zeroday::systemLaunchSpec(restore, &why), "DISM /RestoreHealth is never turned into a launch");
+            zeroday::LaunchSpec relative{"dism.exe", {}};
+            std::atomic<bool> noCancel{false};
+            check(!zeroday::runProcess(relative, noCancel, {}).started, "A non-absolute program path is refused by the runner");
+            zeroday::LaunchSpec injected{QDir::toNativeSeparators(helper), {"utf8 & calc"}};
+            check(!zeroday::runProcess(injected, noCancel, {}).started, "An argument with a space or shell text is refused by the runner");
+            check(zeroday::fixedLocalDrives().isEmpty() || zeroday::isFixedLocalDrive(zeroday::fixedLocalDrives().first()), "Fixed drive listing is consistent");
+            check(!zeroday::isFixedLocalDrive("C:") && !zeroday::isFixedLocalDrive("") && !zeroday::isFixedLocalDrive("CC"), "Only a single letter names a drive");
+        }
+        zeroday::MaintenanceController offline(false, {}, true);
+        check(!offline.canRun() && !offline.run("sfc_verify_only").value("ok").toBool(), "No health checks without storage");
         QDir(base).removeRecursively();
     }
     std::cout << checks << " backend fixture assertions; " << failures << " failures.\n";

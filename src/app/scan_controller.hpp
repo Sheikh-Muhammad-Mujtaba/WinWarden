@@ -21,6 +21,7 @@
 #include "app/removal_controller.hpp"
 #include "app/schedule_controller.hpp"
 #include "app/watch_controller.hpp"
+#include "app/maintenance_controller.hpp"
 #include "app/startup_entry.hpp"
 
 #include <QAbstractListModel>
@@ -271,6 +272,7 @@ class ScanController final : public QObject {
     Q_PROPERTY(QObject* removal READ removal CONSTANT)
     Q_PROPERTY(QObject* schedules READ schedules CONSTANT)
     Q_PROPERTY(QObject* watch READ watch CONSTANT)
+    Q_PROPERTY(QObject* maintenance READ maintenance CONSTANT)
     Q_PROPERTY(QObject* startup READ startup CONSTANT)
     Q_PROPERTY(bool darkTheme READ darkTheme WRITE setDarkTheme NOTIFY themeChanged)
 
@@ -317,6 +319,8 @@ public:
     [[nodiscard]] QObject* schedules() { return &schedules_; }
     [[nodiscard]] QObject* startup() { return &startup_; }
     [[nodiscard]] QObject* watch() { return &watch_; }
+    [[nodiscard]] QObject* maintenance() { return &maintenance_; }
+    MaintenanceController& maintenanceController() { return maintenance_; }
     WatchController& watchController() { return watch_; }
     ScheduleController& scheduleController() { return schedules_; }
     [[nodiscard]] QObject* removal() { return &removal_; }
@@ -388,6 +392,7 @@ private:
     ScheduleController schedules_;
     StartupController startup_;
     WatchController watch_;
+    MaintenanceController maintenance_;
     quint64 scan_review_findings_ = 0, scan_known_malicious_ = 0;
     QPointer<QThread> scan_thread_;
     QPointer<FileScanWorker> worker_;

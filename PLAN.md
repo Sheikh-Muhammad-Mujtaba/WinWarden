@@ -1648,6 +1648,41 @@ Allow-listed runner, CheckHealth, ScanHealth, `sfc /verifyonly`, read-only
 `chkdsk`, live streamed log and parsed progress, `maintenance_runs`.
 Acceptance: the runner rejects anything off the allow-list.
 
+**Status 2026-11-10: implemented on `feat/m22-health-checks` (read-only checks only).**
+`core/maintenance.*` is the portable allow-list: four command ids
+(`dism_check_health`, `dism_scan_health`, `sfc_verify_only`, `chkdsk_read_only`), each
+mapped to a fixed argument vector (`/Online /Cleanup-Image /CheckHealth`, `/ScanHealth`,
+`/verifyonly`, `X:`); a drive is exactly one ASCII letter (never `C:`, a path, UNC name,
+switch or anything else) and the platform then checks it is a local fixed volume. It also
+holds the exit-code and message reading (worded only as the tool states it; "no problems
+reported", "problems reported", "no clear result", "did not finish", "stopped", "did not
+start"; chkdsk codes 0-3 as chkdsk documents them), the progress parser (DISM bar, sfc
+"Verification N% complete", chkdsk "Total: N%") and a streaming output decoder (UTF-16LE
+with or without a BOM, UTF-8, OEM code page fallback, bare CR redraws, bounded lines).
+`platform/maintenance_runner.*` starts the process with `CreateProcessW` on the absolute
+`GetSystemDirectory()` file (no PATH, no `cmd.exe`, no shell), `CREATE_NO_WINDOW`, stdin
+closed, only the two pipe ends inherited (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`), in a
+kill-on-close job object so Stop also ends DISM's helper processes; it streams decoded
+lines, with a 6 hour and 32 MiB ceiling. `MaintenanceController` (member of
+`ScanController`) refuses anything unless administrator mode is on, one check is running
+at most, an already running dism/sfc/chkdsk process is reported, and the drive is a fixed
+local volume. Each run writes an app-owned log under `<app data>/maintenance-logs/`
+(progress lines kept every 10 percent) and a `maintenance_runs` row (migration 010,
+schema version 10; unfinished rows become `interrupted` at startup). A **System health**
+page in a new **System** sidebar group (after Clean up, before Records) shows the four
+read-only checks, a drive picker for chkdsk, a progress bar (indeterminate until the tool
+prints a percentage), a bounded live view (2,000 lines, copy button, dropped-line notice),
+the result as the tool stated it, the log file and the Windows `CBS.log`/`dism.log`
+paths, history, and Repairs as "Coming next" text without buttons. In limited mode the
+Run buttons are disabled with an explanation and a "Restart as administrator" button.
+Stop is offered for all four checks: they are read-only, so ending the process does not
+change Windows, and a stopped run reports no result. A finished check posts one
+counts-only notification. Differences from the plan: no repairs, wizard or `/Source`
+(M23); no separate Check/Repair tabs yet (Repairs is a text panel on the same page);
+the progress bar is for the running check only; no log rotation (each run adds one file);
+the tool binaries are not signature-checked before launch. Not verified: the real DISM,
+sfc and chkdsk (tests use a helper program), the page by hand, and an elevated run.
+
 ### M23 — System repairs
 
 RestoreHealth (with Windows Update disclosure and optional local source),

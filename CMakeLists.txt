@@ -10,7 +10,7 @@ include(CTest)
 add_library(zeroday_core STATIC src/core/domain.cpp src/core/file_rules.cpp src/core/scan_profiles.cpp
     src/core/resource_policy.cpp src/core/notification_policy.cpp src/core/html_report.cpp
     src/core/storage_usage.cpp src/core/duplicates.cpp src/core/cleanup_policy.cpp
-    src/core/dependency_folders.cpp src/core/leftovers.cpp src/core/package_rules.cpp src/core/removal_policy.cpp src/core/schedule.cpp src/core/watch_policy.cpp)
+    src/core/dependency_folders.cpp src/core/leftovers.cpp src/core/package_rules.cpp src/core/removal_policy.cpp src/core/schedule.cpp src/core/watch_policy.cpp src/core/maintenance.cpp)
 target_include_directories(zeroday_core PUBLIC src)
 if(MSVC)
     target_compile_options(zeroday_core PRIVATE /W4 /permissive- /utf-8)
@@ -71,6 +71,12 @@ if(BUILD_TESTING)
         target_compile_options(zeroday_watch_tests PRIVATE /W4 /permissive- /utf-8)
     endif()
     add_test(NAME core_watch_policy COMMAND zeroday_watch_tests)
+    add_executable(zeroday_maintenance_tests tests/core_maintenance_tests.cpp)
+    target_link_libraries(zeroday_maintenance_tests PRIVATE zeroday_core)
+    if(MSVC)
+        target_compile_options(zeroday_maintenance_tests PRIVATE /W4 /permissive- /utf-8)
+    endif()
+    add_test(NAME core_maintenance_policy COMMAND zeroday_maintenance_tests)
 endif()
 
 if(ZERODAY_BUILD_GUI)
@@ -127,6 +133,10 @@ if(ZERODAY_BUILD_GUI)
         src/app/startup_entry.hpp
         src/app/watch_controller.cpp
         src/app/watch_controller.hpp
+        src/app/maintenance_controller.cpp
+        src/app/maintenance_controller.hpp
+        src/platform/maintenance_runner.cpp
+        src/platform/maintenance_runner.hpp
         src/app/indicator_store.cpp
         src/app/geo_store.cpp
         src/platform/local_paths.cpp
@@ -195,7 +205,7 @@ if(ZERODAY_BUILD_GUI)
     qt_add_resources(zeroday_backend storage_resources
         PREFIX "/storage"
         BASE src/storage
-        FILES src/storage/001_initial.sql src/storage/002_reports.sql src/storage/003_trust.sql src/storage/004_jobs.sql src/storage/005_hash_cache.sql src/storage/006_notifications.sql src/storage/007_cleanup_journal.sql src/storage/008_schedules.sql src/storage/009_watched_folders.sql
+        FILES src/storage/001_initial.sql src/storage/002_reports.sql src/storage/003_trust.sql src/storage/004_jobs.sql src/storage/005_hash_cache.sql src/storage/006_notifications.sql src/storage/007_cleanup_journal.sql src/storage/008_schedules.sql src/storage/009_watched_folders.sql src/storage/010_maintenance_runs.sql
     )
     qt_add_resources(zeroday_backend indicator_resources PREFIX "/indicators"
         BASE assets/indicators FILES assets/indicators/adfection_iocs.txt assets/indicators/package_iocs.txt)
@@ -239,6 +249,13 @@ if(ZERODAY_BUILD_GUI)
         qt_add_executable(zeroday_backend_tests tests/backend_tests.cpp)
         target_link_libraries(zeroday_backend_tests PRIVATE zeroday_backend)
         target_compile_definitions(zeroday_backend_tests PRIVATE ZERODAY_TEST_PLUGIN_DIR="${zeroday_test_plugins}")
+        # Test-only stand-in for DISM/sfc/chkdsk (the real tools are never run by tests).
+        add_executable(zeroday_maintenance_helper tests/maintenance_helper.cpp)
+        if(MSVC)
+            target_compile_options(zeroday_maintenance_helper PRIVATE /W4 /permissive- /utf-8)
+        endif()
+        add_dependencies(zeroday_backend_tests zeroday_maintenance_helper)
+        target_compile_definitions(zeroday_backend_tests PRIVATE ZERODAY_MAINTENANCE_HELPER="$<TARGET_FILE:zeroday_maintenance_helper>")
         if(MSVC)
             target_compile_options(zeroday_backend_tests PRIVATE /utf-8)
         endif()

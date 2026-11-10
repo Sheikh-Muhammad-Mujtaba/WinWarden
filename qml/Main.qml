@@ -30,6 +30,7 @@ ApplicationWindow {
         {title: qsTr("Storage & caches"), icon: "trash-2", file: "CleanupPage", group: qsTr("Clean up")},
         {title: qsTr("node_modules"), icon: "folder", file: "DependenciesPage", group: qsTr("Clean up")},
         {title: qsTr("Leftovers"), icon: "trash-2", file: "LeftoversPage", group: qsTr("Clean up")},
+        {title: qsTr("System health"), icon: "activity", file: "SystemHealthPage", group: qsTr("System")},
         {title: qsTr("Quarantine"), icon: "archive", file: "QuarantinePage", group: qsTr("Records")},
         {title: qsTr("History"), icon: "clock", file: "HistoryPage", group: qsTr("Records")},
         {title: qsTr("Settings"), icon: "settings", file: "SettingsPage", group: qsTr("Settings")}

@@ -980,7 +980,8 @@ ScanController::ScanController(bool storage_ready, QString database_path, QObjec
       removal_(storage_ready_, storage_ready_ ? database_path_ : QString(), storage_ready_ ? QFileInfo(database_path_).absolutePath() : QString(), this),
       schedule_jobs_(&jobs_, this), schedules_(storage_ready_, database_path_, nullptr, &schedule_jobs_, this),
       startup_(makeRunKeyBackend(), QCoreApplication::applicationFilePath(), this),
-      watch_(storage_ready_, storage_ready_ ? database_path_ : QString(), this) {
+      watch_(storage_ready_, storage_ready_ ? database_path_ : QString(), this),
+      maintenance_(storage_ready_, storage_ready_ ? database_path_ : QString(), elevation_.elevated(), this) {
     removal_.setSources(&storage_, &duplicates_, &cleanup_, &dependencies_, &leftovers_);
     // Removal results: counts only, never paths.
     connect(&removal_, &RemovalController::finished, this, [this](const QString& page, int removed, int skipped, int failed) {
@@ -1027,6 +1028,15 @@ ScanController::ScanController(bool storage_ready, QString database_path, QObjec
         notifications_.post(NoticeKind::scan_finished, complete ? NoticeSeverity::info : NoticeSeverity::warning,
                             complete ? tr("Duplicate search finished") : tr("Duplicate search partly finished"), summary,
                             QStringLiteral("DuplicatesPage"));
+    });
+    // System health checks (M22): started only by a click; the notice carries the tool's result text, never a path.
+    connect(&maintenance_, &MaintenanceController::finished, this, [this](const QString& title, int outcome, const QString& summary) {
+        const auto kind = static_cast<zeroday::maintenance::Outcome>(outcome);
+        const bool good = kind == zeroday::maintenance::Outcome::no_problems_reported;
+        const bool failed = kind == zeroday::maintenance::Outcome::failed || kind == zeroday::maintenance::Outcome::not_started;
+        notifications_.post(failed ? NoticeKind::check_failed : NoticeKind::scan_finished,
+                            good || kind == zeroday::maintenance::Outcome::inconclusive ? NoticeSeverity::info : NoticeSeverity::warning,
+                            tr("%1 finished").arg(title), summary, QStringLiteral("SystemHealthPage"));
     });
     progress_timer_.setInterval(250);
     connect(&progress_timer_, &QTimer::timeout, this, &ScanController::progressChanged);

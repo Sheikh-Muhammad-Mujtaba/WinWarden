@@ -6,6 +6,61 @@ Verification results are recorded after execution below. An unexecuted check is
 not a pass. Qt 6.8.3 MSVC x64 is now installed locally and the desktop target
 has been built, linted, deployed, and startup-smoke tested.
 
+## M22 System health checks (read-only) — 2026-11-10
+
+Branch `feat/m22-health-checks`. No compiler warnings in the new files. Quick run
+`build.ps1 -Preset desktop-release -QtRoot C:/Qt/6.8.3/msvc2022_64 -SkipDeploy
+-TestFilter 'core|cleanup|report|backend|responsive_qml_layout$'`: CTest 12/12 passed,
+including core_maintenance_policy (222 checks, 0 failures), backend_synthetic_fixtures
+(0 failures; about 38 s) and responsive_qml_layout (one run, 840-1600 px, light and
+dark, including the System health page with 61 prepared output lines, a result and two
+history rows). The three extra scale runs were not run. `python tests/test_schema.py`:
+26 tests OK (one new: `maintenance_runs` accepts only one-letter drives, plain command
+ids, known states and outcome kinds, bounded text, unique ids). Backend "Version 1
+upgrades to 10" passes. A deploying build then `zeroday_scanner.exe --smoke-test` exited 0
+(a non-deploying build run with offscreen exits 1 because Qt is not deployed there).
+
+Core (`tests/core_maintenance_tests.cpp`): exactly four commands, none that changes the
+system or contacts Windows Update; fixed argument vectors; the drive letter is upper-cased;
+rejected ids (empty, case changes, spaces, newline, `&`, `|`, `;`, paths, `cmd.exe`,
+`dism_restore_health`, `sfc_scannow`, `chkdsk_fix`); rejected drives (empty, two letters,
+`C:`, `C:\`, `C /f`, `/r`, `/x`, `/scan`, UNC and `\\?\` forms, digits, shell characters,
+non-ASCII look-alikes); a drive refused for commands that take none; tampered resolved
+commands (extra arguments, `/f`, `/r`, `/RestoreHealth`, `/Source`, `/scannow`, another
+executable or path) are not "plain"; exit-code and message reading on recorded sample
+text (DISM clean/repairable/740, sfc clean/violations/could not run/repair pending,
+chkdsk codes 0-3 and undocumented codes, cancelled, not started); progress parsing for the
+DISM bar, sfc and chkdsk lines; the decoder on UTF-8, UTF-8 BOM, UTF-16LE with and without
+BOM split at every byte position and fed one byte at a time, surrogate pairs, a lone
+surrogate, bare CR redraws, OEM fallback, control characters, long lines, binary junk.
+
+Backend (a block at the end of `tests/backend_tests.cpp` with the test-only
+`zeroday_maintenance_helper` standing in for the tools; the real DISM, sfc and chkdsk
+were never run): limited mode and 13 malformed requests refused with nothing launched or
+recorded; an already running dism.exe reported; UTF-8, UTF-16 with and without BOM and OEM
+output decoded; blank lines dropped; progress parsed and kept out of the view but its
+milestones kept in the log file; exit 0 and non-zero codes read as documented; the log
+file holds the command, program, output and exit code and lives in the log folder;
+`revealLog` refuses files outside it; a 5,000 line flood leaves 2,000 lines in the view
+with the dropped count while the file keeps all; Stop ends a hanging process, gives no
+result and no notification, keeps the partial log and records `cancelled`; a second run is
+refused while one runs; a missing program is reported as not started; history newest first;
+an open run becomes `interrupted` when the database is reopened; the schema refuses bad
+rows; the production resolver yields the absolute System32 path and fixed arguments for all
+four commands (nothing started) and refuses tampered commands; the runner refuses relative
+paths and arguments containing spaces or shell text.
+
+UI (`tests/ui_layout_tests.cpp`): the System health page is in the navigation, shows the
+output list, the result, history, the limited-mode explanation and Repairs as text, the Run
+buttons are disabled without administrator mode, and no layout failure at 840-1600 px.
+
+Not verified: the real DISM, sfc and chkdsk on this machine (output samples are
+reconstructed from documented messages, not captured), an elevated run of the page, a
+multi-hour chkdsk or ScanHealth, behaviour when the app is closed during a check (the job
+object ends the tool; the run is marked interrupted at the next start), non-English Windows
+message text (the result then reads as "no clear result" with the exit code), BitLocker
+locked or removable volumes, the page by hand, and the three extra scale runs.
+
 ## M21 Watched folders — 2026-11-10
 
 Branch `feat/m21-watched-folders`. No compiler warnings in the new files. Quick run

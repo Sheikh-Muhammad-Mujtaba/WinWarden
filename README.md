@@ -90,6 +90,11 @@ See [PLAN.md](PLAN.md), [docs/UPSTREAM_PARITY.md](docs/UPSTREAM_PARITY.md),
   center. Not real-time protection: changes can be missed (app closed, paused,
   too many at once) and are shown as a coverage gap with a folder re-check.
   Never quarantines or deletes; notifications show counts, not paths (M21).
+- Implemented: System health page (new System group, administrator mode): four
+  read-only Windows checks from a fixed allow-list (DISM CheckHealth and
+  ScanHealth, `sfc /verifyonly`, read-only `chkdsk` on one local drive) run from
+  the System32 folder with live output, parsed progress, Stop, a log file per run
+  and a history. Results are worded as the tool states them. No repairs yet (M22).
 
 ## Build the portable core now (Windows)
 
