@@ -19,6 +19,8 @@
 #include "app/job_runner.hpp"
 #include "app/elevation.hpp"
 #include "app/schedule_controller.hpp"
+#include "app/watch_controller.hpp"
+#include <QDirIterator>
 #include "app/startup_entry.hpp"
 #include <memory>
 #include <QEventLoop>
@@ -150,7 +152,7 @@ int main(int argc, char** argv) {
     check(!zeroday::GeoStore::landPolygons().isEmpty(), "Bundled map outlines parse");
     const auto dbPath = root + "/database/test.sqlite";
     auto status = zeroday::initialize_database(dbPath); check(status.ready, "Schema: " + status.message);
-    { Db db(dbPath); check(db.scalar("PRAGMA user_version").toInt() == 8, "Version 8");
+    { Db db(dbPath); check(db.scalar("PRAGMA user_version").toInt() == 9, "Version 9");
       db.exec("INSERT INTO scans(id,started_utc,platform,mode,state,configuration_json) VALUES('old','2026-01-01','windows','custom','running','{}')"); }
     check(zeroday::initialize_database(dbPath).ready, "Migration idempotent");
     { Db db(dbPath); check(db.scalar("SELECT state FROM scans WHERE id='old'") == "interrupted", "Interrupted scan recovered"); }
@@ -160,7 +162,7 @@ int main(int argc, char** argv) {
       db.exec("PRAGMA user_version=1");
       db.exec("INSERT INTO file_contents VALUES('" + hash("legacy bytes") + "',12,'2026-01-01','2026-01-01')"); }
     const auto upgraded = zeroday::initialize_database(v1Path);
-    check(upgraded.ready, "Version 1 upgrades to 8");
+    check(upgraded.ready, "Version 1 upgrades to 9");
     check(!upgraded.backup.isEmpty() && QFileInfo::exists(upgraded.backup), "Database backed up before migration");
     { Db backup(upgraded.backup); check(backup.scalar("PRAGMA user_version").toInt() == 1, "Backup keeps the old schema version"); }
     check(zeroday::initialize_database(v1Path).backup.isEmpty(), "No backup when no migration runs");
@@ -2229,6 +2231,158 @@ int main(int argc, char** argv) {
         check(!none.available() && !none.enable(true).value("ok").toBool(), "No backend means unavailable");
         check(zeroday::startupCommand("C:/Program Files/ZeroDay Scanner/zeroday_scanner.exe") ==
               "\"C:\\Program Files\\ZeroDay Scanner\\zeroday_scanner.exe\" --background --no-elevate", "Command quotes a path with spaces");
+    }
+    {   // Watched folders (M21): real ReadDirectoryChangesW on a synthetic folder; checks are read-only.
+        const auto base = root + "/watchtest";
+        QDir(base).removeRecursively();
+        const auto dbPath = base + "/appdata/watch.sqlite3";
+        const auto watched = QDir::cleanPath(base + "/inbox");
+        QDir().mkpath(watched);
+        check(zeroday::initialize_database(dbPath).ready, "Watch database migrates");
+        const auto countRows = [&](const QString& sql, const QVariantList& args = {}) {
+            const auto name = uuid(); int value = -1;
+            {
+                auto conn = QSqlDatabase::addDatabase("QSQLITE", name);
+                conn.setDatabaseName(dbPath); conn.setConnectOptions("QSQLITE_BUSY_TIMEOUT=5000");
+                if (conn.open()) {
+                    QSqlQuery q(conn); q.prepare(sql); for (const auto& a : args) q.addBindValue(a);
+                    if (q.exec() && q.next()) value = q.value(0).toInt();
+                }
+                conn.close();
+            }
+            QSqlDatabase::removeDatabase(name);
+            return value;
+        };
+        const auto observed = [&](const QString& name) {
+            return countRows("SELECT count(*) FROM file_observations WHERE observed_path=?", {watched + "/" + name});
+        };
+        const auto waitUntil = [](const std::function<bool()>& done, int ms) {
+            QElapsedTimer clock; clock.start();
+            while (!done() && clock.elapsed() < ms) { QCoreApplication::processEvents(); QThread::msleep(5); }
+            return done();
+        };
+        const auto spin = [](int ms) { QElapsedTimer clock; clock.start(); while (clock.elapsed() < ms) { QCoreApplication::processEvents(); QThread::msleep(5); } };
+        zeroday::WatchController controller(true, dbPath);
+        controller.configure({1000, 250, 3, 50}, 50, 600000);
+        QList<QPair<int, QString>> notices; QVariantList findings;
+        QObject::connect(&controller, &zeroday::WatchController::eventRaised, &controller,
+            [&](zeroday::NoticeKind kind, zeroday::NoticeSeverity, const QString& title, const QString& body) { notices.append({static_cast<int>(kind), title + " | " + body}); });
+        QObject::connect(&controller, &zeroday::WatchController::findingsReady, &controller, [&](const QVariantList& rows) { findings += rows; });
+        check(controller.folders().isEmpty() && !controller.paused() && controller.supported(), "Watched folders start empty and unpaused");
+        // Validation: nothing unsuitable is stored.
+        write(base + "/plain.txt", "x");
+        check(!controller.addFolder("").value("ok").toBool(), "Empty folder refused");
+        check(!controller.addFolder(base + "/missing").value("ok").toBool(), "Missing folder refused");
+        check(!controller.addFolder(base + "/plain.txt").value("ok").toBool(), "A file is not a folder");
+        check(!controller.addFolder(base + "/appdata").value("ok").toBool(), "The app data folder is refused");
+        check(!controller.addFolder(QDir::rootPath()).value("ok").toBool(), "A drive root is refused");
+        check(controller.folders().isEmpty() && countRows("SELECT count(*) FROM watched_folders") == 0, "Refused folders are not stored");
+        const auto added = controller.addFolder(QDir::toNativeSeparators(watched) + "\\");
+        const auto id = added.value("id").toString();
+        check(added.value("ok").toBool() && !id.isEmpty(), "Folder added");
+        check(!controller.addFolder(watched).value("ok").toBool(), "The same folder is refused twice");
+        QDir().mkpath(watched + "/sub");
+        check(!controller.addFolder(watched + "/sub").value("ok").toBool(), "A child of a watched folder is refused");
+        check(!controller.folders().first().toMap().value("enabled").toBool() && countRows("SELECT enabled FROM watched_folders") == 0, "New folders are off");
+        controller.start();
+        // Off means off: a new file is neither queued nor checked.
+        write(watched + "/before.bin", "synthetic before");
+        spin(900);
+        check(observed("before.bin") == 0 && controller.folders().first().toMap().value("queued").toInt() == 0, "Nothing is checked while watching is off");
+        check(controller.setEnabled(id, true) && controller.folders().first().toMap().value("state") == "watching", "Switching on starts watching");
+        check(countRows("SELECT enabled FROM watched_folders") == 1, "The switch is persisted");
+        // New files, a nested file, a double-extension executable name, and a partial download.
+        write(watched + "/a.bin", "synthetic a");
+        write(watched + "/sub/c.txt", "synthetic c");
+        write(watched + "/invoice.pdf.exe", "synthetic text, not an executable");
+        write(watched + "/big.zip.crdownload", "partial");
+        struct Snap { qint64 size; QDateTime modified; QString sha; };
+        const auto snapshot = [&] {
+            QMap<QString, Snap> out;
+            QDirIterator it(watched, QDir::Files, QDirIterator::Subdirectories);
+            while (it.hasNext()) {
+                const auto p = it.next(); QFile f(p); f.open(QIODevice::ReadOnly);
+                out.insert(p, {QFileInfo(p).size(), QFileInfo(p).lastModified(), hash(f.readAll())});
+            }
+            return out;
+        };
+        const auto before = snapshot();
+        check(waitUntil([&] { return observed("a.bin") == 1 && observed("sub/c.txt") == 1 && observed("invoice.pdf.exe") == 1; }, 20000), "New files are checked after they settle");
+        check(waitUntil([&] { return !findings.isEmpty(); }, 10000), "A flagged name produces a finding through the normal pipeline");
+        check(observed("big.zip.crdownload") == 0, "A partial download is not checked");
+        check(observed("before.bin") == 0, "A file from while watching was off is still unchecked");
+        // The finished download arrives under its final name.
+        check(QFile::rename(watched + "/big.zip.crdownload", watched + "/big.zip"), "Fixture rename");
+        check(waitUntil([&] { return observed("big.zip") == 1; }, 20000), "The renamed file is checked");
+        check(waitUntil([&] { return !controller.workerRunningForTest() && controller.folders().first().toMap().value("checked").toInt() >= 4; }, 20000), "Checked files are counted");
+        auto row = controller.folders().first().toMap();
+        check(row.value("checked").toInt() >= 4 && row.value("queued").toInt() == 0, "Files checked and queue length are reported");
+        check(row.value("review").toInt() >= 1, "Findings needing review are counted");
+        check(countRows("SELECT count(*) FROM scans WHERE configuration_json LIKE '%\"files\":%'") >= 1, "The checks are saved as scans");
+        // Read-only: names, sizes, times and contents are unchanged, and nothing was moved or deleted.
+        const auto after = snapshot();
+        bool same = true;
+        for (auto it = before.cbegin(); it != before.cend(); ++it) {
+            if (it.key().endsWith(".crdownload")) continue;
+            const auto found = after.constFind(it.key());
+            same = same && found != after.cend() && found->size == it->size && found->modified == it->modified && found->sha == it->sha;
+        }
+        check(same && QFileInfo::exists(watched + "/invoice.pdf.exe") && QFileInfo::exists(watched + "/sub/c.txt"), "Watching never changes, moves or deletes a file");
+        // One counts-only notification per quiet period.
+        controller.flushNoticeForTest();
+        check(!notices.isEmpty(), "A summary notification is raised");
+        bool leaked = false;
+        for (const auto& n : notices) leaked = leaked || n.second.contains("inbox") || n.second.contains("invoice") || n.second.contains("watchtest");
+        check(!leaked, "Notifications hold counts, not paths");
+        check(notices.last().first == static_cast<int>(zeroday::NoticeKind::findings), "Findings produce an items-need-review notice");
+        const auto noticeCount = notices.size();
+        controller.flushNoticeForTest();
+        check(notices.size() == noticeCount, "Nothing is re-sent once flushed");
+        // Overflow handling (test hook): the gap is shown and a rescan is offered; the rescan clears it.
+        notices.clear();
+        controller.simulateOverflowForTest(id);
+        row = controller.folders().first().toMap();
+        check(!row.value("gap").toString().isEmpty() && row.value("rescanOffered").toBool(), "Lost notifications mark a coverage gap and offer a rescan");
+        check(!notices.isEmpty() && notices.last().first == static_cast<int>(zeroday::NoticeKind::check_failed), "The gap raises a notice");
+        check(controller.rescan(id).value("ok").toBool(), "Rescan queued");
+        check(waitUntil([&] { return observed("before.bin") == 1 && !controller.workerRunningForTest() && controller.folders().first().toMap().value("gap").toString().isEmpty(); }, 30000), "A completed rescan checks missed files and clears the gap");
+        // A queue that is full does not grow and reports a gap (nothing is released: very long settle time).
+        controller.configure({3, 600000, 3, 50}, 50, 600000);
+        for (int i = 0; i < 10; ++i) write(watched + "/flood" + QString::number(i) + ".bin", "synthetic flood");
+        check(waitUntil([&] { return !controller.folders().first().toMap().value("gap").toString().isEmpty(); }, 15000), "A full queue marks a coverage gap instead of dropping silently");
+        check(controller.folders().first().toMap().value("queued").toInt() <= 3, "The queue stays bounded");
+        // Pause all: nothing is watched; resuming reports that changes meanwhile were not checked.
+        controller.configure({1000, 250, 3, 50}, 50, 600000);
+        controller.setPaused(true);
+        check(controller.paused() && controller.folders().first().toMap().value("state") == "paused", "Pause stops watching");
+        write(watched + "/paused.bin", "synthetic paused");
+        spin(900);
+        check(observed("paused.bin") == 0, "Nothing is checked while paused");
+        controller.setPaused(false);
+        row = controller.folders().first().toMap();
+        check(row.value("state") == "watching" && !row.value("gap").toString().isEmpty(), "Resuming flags the paused period as a gap");
+        spin(900);
+        check(observed("paused.bin") == 0, "Changes made while paused stay unchecked until a rescan");
+        // A running manual scan comes first: queued files wait, then are checked.
+        bool busy = true;
+        controller.setBusyProbe([&] { return busy; });
+        write(watched + "/busy.bin", "synthetic busy");
+        spin(1200);
+        check(observed("busy.bin") == 0 && controller.folders().first().toMap().value("queued").toInt() == 1, "Checks wait while another scan runs");
+        busy = false;
+        check(waitUntil([&] { return observed("busy.bin") == 1; }, 20000), "The waiting file is checked afterwards");
+        // Persistence and removal.
+        check(waitUntil([&] { return !controller.workerRunningForTest(); }, 20000), "No check left running");
+        {
+            zeroday::WatchController again(true, dbPath);
+            check(again.folders().size() == 1 && again.folders().first().toMap().value("enabled").toBool(), "Folders reload after a restart");
+            check(again.folders().first().toMap().value("state") == "off", "A reloaded controller does not watch until started");
+        }
+        check(controller.removeFolder(id) && controller.folders().isEmpty() && countRows("SELECT count(*) FROM watched_folders") == 0, "Folder removed");
+        check(QFileInfo::exists(watched + "/invoice.pdf.exe"), "Removing a folder from the list leaves its files alone");
+        zeroday::WatchController offline(false, {});
+        check(!offline.addFolder(watched).value("ok").toBool() && !offline.available(), "No watched folders without storage");
+        QDir(base).removeRecursively();
     }
     std::cout << checks << " backend fixture assertions; " << failures << " failures.\n";
     return failures ? 1 : 0;

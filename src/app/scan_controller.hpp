@@ -20,6 +20,7 @@
 #include "app/package_controller.hpp"
 #include "app/removal_controller.hpp"
 #include "app/schedule_controller.hpp"
+#include "app/watch_controller.hpp"
 #include "app/startup_entry.hpp"
 
 #include <QAbstractListModel>
@@ -170,6 +171,11 @@ public:
     void setReuseHashes(bool value) { reuse_hashes_ = value; }
     // 0 = automatic (resource governor).
     void setMaxHashWorkers(unsigned value) { max_hash_workers_ = value; }
+    // Watched folders: check exactly these files (read-only) instead of walking `root_path`.
+    // The files go through the same hash, rule and indicator pipeline and are saved as usual.
+    void setExplicitFiles(QStringList files) { explicit_files_ = std::move(files); }
+    // Background plan: fewer readers, so a watched-folder check does not compete with the user.
+    void setBackgroundPriority(bool value) { background_ = value; }
     void waitWhilePaused();
 
 public slots:
@@ -222,6 +228,8 @@ private:
     QString indicator_path_;
     bool reuse_hashes_ = true;
     unsigned max_hash_workers_ = 0;
+    QStringList explicit_files_;
+    bool background_ = false;
     QHash<QString, QSqlQuery> statements_;
 };
 
@@ -262,6 +270,7 @@ class ScanController final : public QObject {
     Q_PROPERTY(QObject* packages READ packages CONSTANT)
     Q_PROPERTY(QObject* removal READ removal CONSTANT)
     Q_PROPERTY(QObject* schedules READ schedules CONSTANT)
+    Q_PROPERTY(QObject* watch READ watch CONSTANT)
     Q_PROPERTY(QObject* startup READ startup CONSTANT)
     Q_PROPERTY(bool darkTheme READ darkTheme WRITE setDarkTheme NOTIFY themeChanged)
 
@@ -307,6 +316,8 @@ public:
     [[nodiscard]] QObject* packages() { return &packages_; }
     [[nodiscard]] QObject* schedules() { return &schedules_; }
     [[nodiscard]] QObject* startup() { return &startup_; }
+    [[nodiscard]] QObject* watch() { return &watch_; }
+    WatchController& watchController() { return watch_; }
     ScheduleController& scheduleController() { return schedules_; }
     [[nodiscard]] QObject* removal() { return &removal_; }
     bool darkTheme() const { return dark_theme_; }
@@ -376,6 +387,7 @@ private:
     JobRunnerSchedules schedule_jobs_;
     ScheduleController schedules_;
     StartupController startup_;
+    WatchController watch_;
     quint64 scan_review_findings_ = 0, scan_known_malicious_ = 0;
     QPointer<QThread> scan_thread_;
     QPointer<FileScanWorker> worker_;

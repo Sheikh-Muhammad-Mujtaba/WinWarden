@@ -6,6 +6,58 @@ Verification results are recorded after execution below. An unexecuted check is
 not a pass. Qt 6.8.3 MSVC x64 is now installed locally and the desktop target
 has been built, linted, deployed, and startup-smoke tested.
 
+## M21 Watched folders — 2026-11-10
+
+Branch `feat/m21-watched-folders`. No compiler warnings in the new files. Quick run
+`build.ps1 -Preset desktop-release -QtRoot C:/Qt/6.8.3/msvc2022_64 -SkipDeploy
+-TestFilter 'core|cleanup|report|backend|responsive_qml_layout$'`: CTest 11/11
+passed — core_policy_and_counts, html_report_rendering, core_cleanup_catalog,
+core_dependency_folders, core_leftovers, core_package_rules, core_removal_policy,
+core_schedule_policy, core_watch_policy (56 checks, 0 failures),
+backend_synthetic_fixtures (25,035 assertions, 0 failures; about 36 s), and
+responsive_qml_layout (one run, 840–1600 px, light and dark, including the Watched
+folders page with four prepared rows: long path, gap, error, paused/checking). The
+three extra scale runs were not run. `python tests/test_schema.py`: 25 tests OK (one
+new: watched folders start off, unique paths, bounded values). Backend "Version 1
+upgrades to 9" passes. A deploying build then `zeroday_scanner.exe --smoke-test`
+exited 0 in a normal desktop session; with `QT_QPA_PLATFORM=offscreen` the deployed
+exe exited -1073740791, which was not investigated (the UI test runner, which uses
+offscreen, passes).
+
+Core (`tests/core_watch_tests.cpp`): transient and partial-download names ignored and
+final names not; folder validation (empty, drive roots, same folder with other case
+and slashes, child, parent, lookalike sibling, app data folder and its parent/child);
+debounce (not released early, repeated changes merge and restart the wait, original
+spelling kept, released once); ignored names never queued; bounded queue (new paths
+refused when full, overflow flag and counter, a flood of 1,000 paths leaves the size
+unchanged, known paths still merge); batch size and oldest-first order; bounded retry of
+unreadable files and `done()`; clamping of degenerate configuration.
+
+Backend (a block at the end of `tests/backend_tests.cpp`, real `ReadDirectoryChangesW`
+on a synthetic folder under the temporary directory, waits capped at 15–30 s): invalid
+folders refused and not stored (empty, missing, a file, the app data folder, a drive
+root, duplicate, child); new folders stored switched off; a file written while off is
+neither queued nor checked; switching on persists and starts watching; a new file, a
+nested file and a double-extension name are checked after they settle and the last one
+yields a finding through the normal pipeline; a `.crdownload` file is not checked and
+its renamed final name is; checks are saved as scans; file names, sizes, modified times
+and SHA-256 of every fixture file are unchanged and nothing was moved or deleted; the
+notification holds counts and no path and is sent once; an overflow through the test
+hook marks a gap, raises one notice and offers a rescan, and the rescan checks the file
+missed while off and clears the gap; a queue capacity of 3 with 10 new files marks a gap
+and stays bounded; Pause all stops watching, files written meanwhile are not checked and
+resuming flags a gap; a busy probe (a manual scan) delays checks until it clears;
+folders reload after a restart and do not watch until started; removing a folder leaves
+its files; no storage means no watched folders.
+
+Not verified: the real 64 KiB `ReadDirectoryChangesW` buffer overflowing (the overflow
+path is exercised through a hook and the queue bound with a small capacity), a watched
+folder on a removable or network drive that disappears, real browser downloads, cloud-
+sync clients, antivirus products touching the folder, locked files beyond the retry
+policy, the Watched folders page by hand (it is only layout-tested with prepared rows),
+Pause all and a coverage gap through the real UI, and any long-running soak. No
+benchmark was run; the live check uses one reader and a background plan by design.
+
 ## M20 Schedules — 2026-11-10
 
 Branch `feat/m20-schedules`. No compiler warnings in the new files. Quick run

@@ -21,6 +21,7 @@ ApplicationWindow {
         {title: qsTr("Scan center"), icon: "play", file: "ScanCenterPage", group: qsTr("Scan")},
         {title: qsTr("Packages"), icon: "shield-check", file: "PackagesPage", group: qsTr("Scan")},
         {title: qsTr("Schedules"), icon: "clock", file: "SchedulesPage", group: qsTr("Scan")},
+        {title: qsTr("Watched folders"), icon: "folder", file: "WatchedFoldersPage", group: qsTr("Scan")},
         {title: qsTr("Findings"), icon: "shield", file: "FindingsPage", group: qsTr("Results")},
         {title: qsTr("Files"), icon: "files", file: "FilesPage", group: qsTr("Results")},
         {title: qsTr("Network"), icon: "globe", file: "NetworkPage", group: qsTr("Results")},

@@ -11,6 +11,7 @@ CACHE = SCHEMA.with_name("005_hash_cache.sql")
 NOTICES = SCHEMA.with_name("006_notifications.sql")
 CLEANUP = SCHEMA.with_name("007_cleanup_journal.sql")
 SCHEDULES = SCHEMA.with_name("008_schedules.sql")
+WATCHED = SCHEMA.with_name("009_watched_folders.sql")
 DIGEST = "a" * 64
 NOW = "2026-11-07T00:00:00Z"
 
@@ -22,10 +23,10 @@ class SchemaTests(unittest.TestCase):
         self.db.execute("BEGIN")
         for statement in SCHEMA.read_text(encoding="utf-8").split("-- statement-break"):
             self.db.execute(statement)
-        for migration in (REPORTS, TRUST, JOBS, CACHE, NOTICES, CLEANUP, SCHEDULES):
+        for migration in (REPORTS, TRUST, JOBS, CACHE, NOTICES, CLEANUP, SCHEDULES, WATCHED):
             for statement in migration.read_text(encoding="utf-8").split("-- statement-break"):
                 self.db.execute(statement)
-        self.db.execute("PRAGMA user_version=8")
+        self.db.execute("PRAGMA user_version=9")
         self.db.commit()
         self.db.execute("INSERT INTO scans(id, started_utc, platform, mode, state) VALUES(?,?,?,?,?)",
                         ("scan-1", NOW, "fixture", "custom", "running"))
@@ -50,7 +51,7 @@ class SchemaTests(unittest.TestCase):
              "needs_review", "fixture", "fixture-rule", "1", NOW, "Synthetic match"))
 
     def test_migration_version_and_integrity(self):
-        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 8)
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 9)
         self.assertEqual(self.db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
 
     def test_partial_hash_is_rejected(self):
@@ -272,6 +273,13 @@ class SchemaTests(unittest.TestCase):
                 self.add_schedule("sch-bad", **bad)
         with self.assertRaises(sqlite3.IntegrityError):
             self.add_schedule("sch-1")  # ids are unique
+
+    def test_watched_folders_start_off_and_are_unique(self):
+        self.db.execute("INSERT INTO watched_folders(id,path,created_utc) VALUES('w1','C:/Users/x/Downloads',?)", (NOW,))
+        self.assertEqual(self.db.execute("SELECT enabled FROM watched_folders WHERE id='w1'").fetchone()[0], 0)
+        for row in (("w2", "C:/Users/x/Downloads", 0), ("w3", "C:/y", 2), ("w4", "C", 0), ("w5", "C:/" + "x" * 1030, 0)):
+            with self.subTest(row=row), self.assertRaises(sqlite3.IntegrityError):
+                self.db.execute("INSERT INTO watched_folders(id,path,enabled,created_utc) VALUES(?,?,?,?)", row + (NOW,))
 
     def test_hash_history_does_not_store_a_global_malicious_flag(self):
         columns = {row[1] for row in self.db.execute("PRAGMA table_info(file_contents)")}

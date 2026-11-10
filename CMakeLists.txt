@@ -10,7 +10,7 @@ include(CTest)
 add_library(zeroday_core STATIC src/core/domain.cpp src/core/file_rules.cpp src/core/scan_profiles.cpp
     src/core/resource_policy.cpp src/core/notification_policy.cpp src/core/html_report.cpp
     src/core/storage_usage.cpp src/core/duplicates.cpp src/core/cleanup_policy.cpp
-    src/core/dependency_folders.cpp src/core/leftovers.cpp src/core/package_rules.cpp src/core/removal_policy.cpp src/core/schedule.cpp)
+    src/core/dependency_folders.cpp src/core/leftovers.cpp src/core/package_rules.cpp src/core/removal_policy.cpp src/core/schedule.cpp src/core/watch_policy.cpp)
 target_include_directories(zeroday_core PUBLIC src)
 if(MSVC)
     target_compile_options(zeroday_core PRIVATE /W4 /permissive- /utf-8)
@@ -65,6 +65,12 @@ if(BUILD_TESTING)
         target_compile_options(zeroday_schedule_tests PRIVATE /W4 /permissive- /utf-8)
     endif()
     add_test(NAME core_schedule_policy COMMAND zeroday_schedule_tests)
+    add_executable(zeroday_watch_tests tests/core_watch_tests.cpp)
+    target_link_libraries(zeroday_watch_tests PRIVATE zeroday_core)
+    if(MSVC)
+        target_compile_options(zeroday_watch_tests PRIVATE /W4 /permissive- /utf-8)
+    endif()
+    add_test(NAME core_watch_policy COMMAND zeroday_watch_tests)
 endif()
 
 if(ZERODAY_BUILD_GUI)
@@ -119,9 +125,12 @@ if(ZERODAY_BUILD_GUI)
         src/app/schedule_controller.hpp
         src/app/startup_entry.cpp
         src/app/startup_entry.hpp
+        src/app/watch_controller.cpp
+        src/app/watch_controller.hpp
         src/app/indicator_store.cpp
         src/app/geo_store.cpp
         src/platform/local_paths.cpp
+        src/platform/folder_watch.cpp
         src/platform/system_state.cpp
         src/platform/file_probe.cpp
         src/platform/file_signature.cpp
@@ -186,7 +195,7 @@ if(ZERODAY_BUILD_GUI)
     qt_add_resources(zeroday_backend storage_resources
         PREFIX "/storage"
         BASE src/storage
-        FILES src/storage/001_initial.sql src/storage/002_reports.sql src/storage/003_trust.sql src/storage/004_jobs.sql src/storage/005_hash_cache.sql src/storage/006_notifications.sql src/storage/007_cleanup_journal.sql src/storage/008_schedules.sql
+        FILES src/storage/001_initial.sql src/storage/002_reports.sql src/storage/003_trust.sql src/storage/004_jobs.sql src/storage/005_hash_cache.sql src/storage/006_notifications.sql src/storage/007_cleanup_journal.sql src/storage/008_schedules.sql src/storage/009_watched_folders.sql
     )
     qt_add_resources(zeroday_backend indicator_resources PREFIX "/indicators"
         BASE assets/indicators FILES assets/indicators/adfection_iocs.txt assets/indicators/package_iocs.txt)

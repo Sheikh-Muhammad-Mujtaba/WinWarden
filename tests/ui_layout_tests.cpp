@@ -154,7 +154,7 @@ int main(int argc, char** argv) {
         }
     }
     const auto pageOf = [&pageFiles](const char* file) { return static_cast<int>(pageFiles.indexOf(QString::fromLatin1(file))); };
-    for (const auto* file : {"OverviewPage", "ScanCenterPage", "FindingsPage", "FilesPage", "StoragePage", "DuplicatesPage", "CleanupPage", "DependenciesPage", "LeftoversPage", "PackagesPage", "SchedulesPage", "SettingsPage"})
+    for (const auto* file : {"OverviewPage", "ScanCenterPage", "FindingsPage", "FilesPage", "StoragePage", "DuplicatesPage", "CleanupPage", "DependenciesPage", "LeftoversPage", "PackagesPage", "SchedulesPage", "WatchedFoldersPage", "SettingsPage"})
         check(pageOf(file) >= 0, QStringLiteral("Navigation lists %1").arg(QString::fromLatin1(file)));
     const QDir captures(QDir::current().filePath(QStringLiteral("redesign-%1pct").arg(qRound(window->devicePixelRatio()*100))));
     QDir().mkpath(captures.path());
@@ -324,6 +324,14 @@ int main(int argc, char** argv) {
                 packageResult.packages.append(package);
             }
             qobject_cast<zeroday::PackageController*>(scanner.packages())->adoptResult(packageResult);
+            // Watched folders: prepared rows (long path, a gap, an error, a paused folder); nothing is watched or read.
+            qobject_cast<zeroday::WatchController*>(scanner.watch())->adoptForTest({
+                QVariantMap{{"path", "C:/Synthetic/" + QString(110, QChar('w'))}, {"enabled", true}, {"state", "watching"}, {"checked", 1234}, {"review", 2},
+                            {"unreadable", 3}, {"queued", 17}, {"gap", "Change notifications were lost (too many changes at once), so some new files may not have been checked."},
+                            {"lastResult", "5 file(s) checked, 0 could not be read, 0 need review."}},
+                QVariantMap{{"path", "C:/Synthetic/Downloads"}, {"enabled", true}, {"state", "error"}, {"message", "Cannot watch this folder (Windows error 5)"}},
+                QVariantMap{{"path", "C:/Synthetic/Paused"}, {"enabled", true}, {"state", "paused"}, {"scanning", true}},
+                QVariantMap{{"path", "C:/Synthetic/Off"}, {"enabled", false}}});
             // Schedules: prepared rows with long names, a waiting run and a finished run; nothing is read or started.
             qobject_cast<zeroday::ScheduleController*>(scanner.schedules())->adoptForTest({
                 QVariantMap{{"name", QString(70, 'N')}, {"profileId", "filesystem"}, {"target", "C:/Synthetic/" + QString(90, QChar('x'))},
@@ -408,6 +416,12 @@ int main(int argc, char** argv) {
                         auto* editor = visualItem(window->contentItem(), "scheduleEditor");
                         check(editor && editor->isVisible(), scenario + " schedule editor opens");
                         inspect(window->contentItem(), window, scenario + " schedule editor");
+                    }
+                    if (populated && page == pageOf("WatchedFoldersPage")) {
+                        auto* rows = visualItem(window->contentItem(), "watchedFolderRows");
+                        check(rows && rows->property("count").toInt() == 4, scenario + " watched folders listed");
+                        check(visualItem(window->contentItem(), "watchRules") != nullptr, scenario + " states that this is not real-time protection");
+                        check(visualItem(window->contentItem(), "watchGap") != nullptr, scenario + " coverage gap shown");
                     }
                     if (populated && page == pageOf("LeftoversPage")) {
                         auto* list = visualItem(window->contentItem(), "leftoverItems");

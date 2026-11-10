@@ -9,6 +9,14 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ### Added
 
+- **Watched folders** (M21): an optional Watched folders page (off by default;
+  migration 009, schema version 9). `ReadDirectoryChangesW` feeds a bounded,
+  de-duplicated, debounced queue that ignores partial downloads and temporary
+  files; settled new and changed files go through the existing read-only file
+  check (hash, rules, published indicators) and their findings are saved as
+  usual. Lost notifications, a full queue, locked files and resuming after Pause
+  all are shown as a coverage gap with a "Check folder now" rescan. Counts-only
+  notifications; never any automatic action on files; not real-time protection.
 - **Schedules** (M20): a Schedules page and in-app scheduler for read-only scan
   profiles (daily, weekly days, every few hours) with idle, AC-power and
   full-screen conditions and a missed-run rule; next-run policy in the portable

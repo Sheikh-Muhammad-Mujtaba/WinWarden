@@ -450,7 +450,7 @@ void FileScanWorker::run() {
     QElapsedTimer updates, batchTime; updates.start(); batchTime.start();
     quint64 gaps = 0, duplicatePaths = 0, batch = 0;
     const auto dbRoot = QFileInfo(database_path_).absolutePath();
-    QStringList pending{root_info.absoluteFilePath()};
+    QStringList pending{explicit_files_.isEmpty() ? root_info.absoluteFilePath() : QString()};
     auto coverage = [&](const QString& check, const QString& state, const QString& reason) {
         QSqlQuery query(db);
         if (!execPrepared(query, "INSERT OR REPLACE INTO coverage(scan_id,check_id,state,reason) VALUES(?,?,?,?)",
@@ -459,7 +459,7 @@ void FileScanWorker::run() {
     // Parallel pipeline (PLAN.md §18/§20): this thread enumerates and owns the database;
     // a bounded pool of readers hashes files. A full queue makes enumeration wait.
     const auto system = detectSystemProfile(root_path_);
-    const auto plan = plan_resources(system, WorkPriority::foreground, {max_hash_workers_});
+    const auto plan = plan_resources(system, background_ ? WorkPriority::background : WorkPriority::foreground, {max_hash_workers_});
     emit statusChanged(QStringLiteral("Discovering and hashing with %1 reader(s): %2")
                            .arg(plan.hash_workers).arg(QString::fromStdString(plan.reason)));
     coverage("resource-plan", "completed",
@@ -592,7 +592,21 @@ void FileScanWorker::run() {
         drain(false);
         const auto directory = pending.takeLast();
         QString listError;
-        const auto entries = listDirectory(directory, &listError);
+        QList<DirEntry> entries;
+        if (explicit_files_.isEmpty()) {
+            entries = listDirectory(directory, &listError);
+        } else {
+            // Watched folders: the named files only. Each is checked for links and remote paths here,
+            // right before it is read, and the app's own data folder is never read.
+            for (const auto& file : explicit_files_) {
+                DirEntry entry{QDir::fromNativeSeparators(file), false, {}};
+                if (QFileInfo(file).isDir()) continue;
+                entry.problem = localPathProblem(file);
+                if (entry.problem.isEmpty() && entry.path.startsWith(dbRoot + u'/'))
+                    entry.problem = QStringLiteral("App database and quarantine storage excluded");
+                entries.append(std::move(entry));
+            }
+        }
         if (!listError.isEmpty()) { ++gaps; if (gaps <= 1000) coverage(directory, entries.isEmpty() ? "skipped" : "partial", listError); }
         if (directory == dbRoot) {
             ++gaps; if (gaps <= 1000) coverage("application-data", "skipped", "App database and quarantine storage excluded"); continue;
@@ -787,7 +801,7 @@ bool FileScanWorker::persistScanStart(QSqlDatabase& db, QString* error) {
     return execPrepared(query,
         QStringLiteral("INSERT INTO scans(id, started_utc, platform, mode, state, configuration_json) VALUES(?,?,?,?,?,?)"),
         {scan_id_, nowUtc(), QStringLiteral("windows"), QStringLiteral("custom"), QStringLiteral("running"),
-         QString::fromUtf8(QJsonDocument::fromVariant(QVariantMap{{"collector", "filesystem_inventory_v2"}, {"root", root_path_}}).toJson(QJsonDocument::Compact))},
+         QString::fromUtf8(QJsonDocument::fromVariant(QVariantMap{{"collector", "filesystem_inventory_v2"}, {"root", root_path_}, {"files", static_cast<int>(explicit_files_.size())}}).toJson(QJsonDocument::Compact))},
         error);
 }
 
@@ -965,7 +979,8 @@ ScanController::ScanController(bool storage_ready, QString database_path, QObjec
       packages_(storage_ready_ ? database_path_ : QString(), this),
       removal_(storage_ready_, storage_ready_ ? database_path_ : QString(), storage_ready_ ? QFileInfo(database_path_).absolutePath() : QString(), this),
       schedule_jobs_(&jobs_, this), schedules_(storage_ready_, database_path_, nullptr, &schedule_jobs_, this),
-      startup_(makeRunKeyBackend(), QCoreApplication::applicationFilePath(), this) {
+      startup_(makeRunKeyBackend(), QCoreApplication::applicationFilePath(), this),
+      watch_(storage_ready_, storage_ready_ ? database_path_ : QString(), this) {
     removal_.setSources(&storage_, &duplicates_, &cleanup_, &dependencies_, &leftovers_);
     // Removal results: counts only, never paths.
     connect(&removal_, &RemovalController::finished, this, [this](const QString& page, int removed, int skipped, int failed) {
@@ -1037,6 +1052,24 @@ ScanController::ScanController(bool storage_ready, QString database_path, QObjec
                             QStringLiteral("SchedulesPage"));
     });
     if (storage_ready_) schedules_.start();
+    // Watched folders (M21): findings from read-only checks of new files join the live findings; events are counts only.
+    connect(&watch_, &WatchController::findingsReady, this, [this](const QVariantList& rows) {
+        for (const auto& item : rows) {
+            const auto finding = item.toMap();
+            finding_model_.appendFinding(finding);
+            if (finding.value(QStringLiteral("trusted")).toBool()) continue;
+            ++finding_count_;
+        }
+        emit findingCountChanged();
+        investigation_.reloadHistory();
+    });
+    connect(&watch_, &WatchController::eventRaised, this, [this](NoticeKind kind, NoticeSeverity severity, const QString& title, const QString& body) {
+        const bool findings = kind == NoticeKind::findings || kind == NoticeKind::known_malicious;
+        notifications_.post(kind, severity, title, body, findings ? QStringLiteral("FindingsPage") : QStringLiteral("WatchedFoldersPage"));
+    });
+    // A manual scan or queued job comes first: watched-folder checks wait and the queue keeps its bounds.
+    watch_.setBusyProbe([this] { return running_ || scan_thread_ || jobs_.active(); });
+    if (storage_ready_) watch_.start();
     // Notifications (PLAN.md §13): counts only, never file paths.
     connect(&jobs_, &JobRunner::batchFinished, this, [this](const QString& label, const QString& summary) {
         Q_UNUSED(label);

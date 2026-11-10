@@ -1596,6 +1596,52 @@ compiled with Inno Setup.
 User-chosen folders, bounded change queue, scan of new files, notifications.
 Labelled as watched folders, not real-time protection.
 
+**Status 2026-11-10: implemented on `feat/m21-watched-folders` (read-only).** Policy
+lives in `core/watch_policy.*` (no Qt, no clock): `WatchQueue` is a bounded (1,000
+files per folder), de-duplicated (case-insensitive path) queue with a debounce (a file
+is released after 3 s without a new change; every change restarts the wait), batches
+of at most 50, a bounded retry for files that cannot be opened yet (5 tries, then the
+file is counted and a gap is shown) and an overflow flag; a full queue refuses new
+paths and raises the flag instead of growing or dropping silently. `is_transient_file`
+skips `.crdownload`, `.part`, `.partial`, `.download`, `.opdownload`, `.tmp`, `.temp`,
+`.!ut`, `.filepart`, `.swp`, `.lock` and Office/editor lock names until the file is
+renamed to its final name (the rename arrives as a new change). `watch_folder_problem`
+refuses empty paths, drive roots, duplicates, parents or children of a watched folder,
+and the app's own data folder. The OS side is `platform/folder_watch.*`:
+`ReadDirectoryChangesW` (overlapped, recursive, 64 KiB buffer, one thread per folder),
+chosen over `QFileSystemWatcher` because that is not recursive, does not name the
+changed file and has a small handle budget. A zero-byte completion (system buffer
+overflow) is reported as a lost-events coverage gap, never as "no changes"; removals
+are not reported. The callback only fills a bounded inbox (4,096 events) that the
+controller drains on the UI thread. `WatchController` (`src/app/`) persists folders
+(migration `009_watched_folders.sql`, schema version 9, because paths are structured,
+unique and need an enable flag per row; QSettings was not used), validates them with
+`localPathProblem` (no network, remote or reparse roots) and the policy, and adds them
+switched off. Settled files are re-checked for existence, links and readability and then
+checked by the existing `FileScanWorker` with `setExplicitFiles` (same hashing, hash
+reuse, rules, published indicators and persistence as the Scan center; one reader, a
+background resource plan; each file is validated again with `localPathProblem` and the
+app data folder is excluded inside the worker). Only one check runs at a time and it
+waits while a Scan center scan or queued job runs; the queue keeps filling within its
+bounds. Findings join the live findings list. Notifications are one counts-only summary
+per 20 s quiet period (items need review / indicator match / files checked) plus one
+notice when a coverage gap appears; no path is ever shown. Any gap (lost notifications,
+full queue, locked files, a failed check, resuming after Pause all, a stopped watcher)
+shows on the folder with a "Check folder now" button, which queues a normal read-only
+check of the whole folder and clears the gap when it completes fully. The Watched folders
+page (Scan group, after Schedules) states that this is not real-time protection and shows
+per folder: watching / paused / error / not watching, last activity, files checked this
+session, waiting, need review, could not be read, and the gap. Nothing in the feature can
+quarantine, delete, move or repair a file. Differences from the plan: Pause all and the
+per-session counters are in memory (Pause lasts until resumed or the app restarts);
+the coverage gap is shown on the page and as a notification but is not written to a scan's
+`coverage` table; no per-folder exclude list, no recursion toggle (subfolders are always
+watched), nothing runs when the app is closed, and only Windows is implemented (other
+platforms report "not available"). Not verified: a folder on a removable or network drive
+that disappears while watched, a very large burst that overflows the real 64 KiB OS buffer
+(overflow is tested through a hook and the queue bound through a small capacity), real
+browser downloads, cloud-sync clients, the page by hand, and long soak runs.
+
 ### M22 — System health checks
 
 Allow-listed runner, CheckHealth, ScanHealth, `sfc /verifyonly`, read-only

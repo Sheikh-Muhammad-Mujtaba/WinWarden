@@ -84,6 +84,12 @@ See [PLAN.md](PLAN.md), [docs/UPSTREAM_PARITY.md](docs/UPSTREAM_PARITY.md),
   created only from Settings after confirmation, limited mode, minimized to the
   tray) that the uninstaller removes. No Task Scheduler task and nothing runs
   when the app is closed (M20).
+- Implemented: Watched folders page (optional, off by default): new and changed
+  files in folders you choose are checked read-only, a few seconds after they
+  stop changing, with the same hash, rules and indicator checks as the Scan
+  center. Not real-time protection: changes can be missed (app closed, paused,
+  too many at once) and are shown as a coverage gap with a folder re-check.
+  Never quarantines or deletes; notifications show counts, not paths (M21).
 
 ## Build the portable core now (Windows)
 
