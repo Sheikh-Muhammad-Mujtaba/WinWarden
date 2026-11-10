@@ -9,6 +9,15 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ### Added
 
+- **Package scanner** (M18): a new Packages page in the Scan group statically
+  checks npm packages, Python packages, editor extensions and project install
+  scripts for install-time execution, decode-then-execute code, credential access
+  with network egress, native drops, `.pth` execution, obfuscation and
+  typosquat-like names. Nothing is run, installed, removed or looked up online.
+  Heuristic results are "needs review" (never above medium); only an exact match
+  in the offline list is high, and the bundled list is synthetic test data.
+  Medium and high results become findings that can be reviewed and quarantined
+  per file. See `docs/PACKAGE_SCANNER.md`.
 - **Uninstalled-app leftovers** (M17): a new Clean up page lists folders under
   Program Files, ProgramData and AppData, software registry keys, orphan
   uninstall entries and broken startup entries that no installed app owns, each

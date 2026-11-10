@@ -18,6 +18,7 @@ ApplicationWindow {
     readonly property var pages: [
         {title: qsTr("Dashboard"), icon: "layout-dashboard", file: "OverviewPage", group: ""},
         {title: qsTr("Scan center"), icon: "play", file: "ScanCenterPage", group: qsTr("Scan")},
+        {title: qsTr("Packages"), icon: "shield-check", file: "PackagesPage", group: qsTr("Scan")},
         {title: qsTr("Findings"), icon: "shield", file: "FindingsPage", group: qsTr("Results")},
         {title: qsTr("Files"), icon: "files", file: "FilesPage", group: qsTr("Results")},
         {title: qsTr("Network"), icon: "globe", file: "NetworkPage", group: qsTr("Results")},

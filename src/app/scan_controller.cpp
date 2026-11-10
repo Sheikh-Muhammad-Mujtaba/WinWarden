@@ -960,7 +960,24 @@ ScanController::ScanController(bool storage_ready, QString database_path, QObjec
       notifications_(storage_ready_, database_path_, this), storage_(this),
       duplicates_(storage_ready_ ? database_path_ : QString(), &ui_, this),
       cleanup_(storage_ready_ ? QFileInfo(database_path_).absolutePath() : QString(), &elevation_, this),
-      dependencies_(this), leftovers_(this) {
+      dependencies_(this), leftovers_(this),
+      packages_(storage_ready_ ? database_path_ : QString(), this) {
+    connect(&packages_, &PackageController::finished, this, [this](bool complete, const QString& summary) {
+        notifications_.post(NoticeKind::scan_finished, complete ? NoticeSeverity::info : NoticeSeverity::warning,
+                            complete ? tr("Package scan finished") : tr("Package scan partly finished"), summary,
+                            QStringLiteral("PackagesPage"));
+    });
+    // Package findings are saved before they arrive here; they join the live findings like file-scan findings.
+    connect(&packages_, &PackageController::findingsReady, this, [this](const QVariantList& rows) {
+        for (const auto& item : rows) {
+            const auto finding = item.toMap();
+            finding_model_.appendFinding(finding);
+            if (finding.value(QStringLiteral("trusted")).toBool()) continue;
+            ++finding_count_;
+        }
+        emit findingCountChanged();
+        investigation_.reloadHistory();
+    });
     connect(&leftovers_, &LeftoverController::finished, this, [this](bool complete, const QString& summary) {
         notifications_.post(NoticeKind::scan_finished, complete ? NoticeSeverity::info : NoticeSeverity::warning,
                             complete ? tr("Leftover search finished") : tr("Leftover search partly finished"), summary,

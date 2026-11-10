@@ -6,6 +6,52 @@ Verification results are recorded after execution below. An unexecuted check is
 not a pass. Qt 6.8.3 MSVC x64 is now installed locally and the desktop target
 has been built, linted, deployed, and startup-smoke tested.
 
+## M18 Package scanner — 2026-11-10
+
+Branch `feat/m18-package-scanner`. Desktop build with no compiler warnings in the
+new files. One quick run
+(`build.ps1 -Preset desktop-release -SkipDeploy -TestFilter 'core|cleanup|report|backend|responsive_qml_layout$'`):
+CTest 8/8 passed (core_policy_and_counts, html_report_rendering,
+core_cleanup_catalog, core_dependency_folders, core_leftovers,
+core_package_rules, backend_synthetic_fixtures, responsive_qml_layout).
+`zeroday_package_tests` 87 assertions, 0 failures; `zeroday_backend_tests` 24,785
+assertions (including the package block and its benchmark fixtures), 0 failures;
+`zeroday_ui_tests` 448 scenarios, 0 failures, with the Packages page in the
+navigation check and its 4 prepared rows listed. One non-SkipDeploy build, then
+`zeroday_scanner.exe --smoke-test` exited 0. No schema change, so
+`tests/test_schema.py` was not run.
+
+Core (`tests/core_package_tests.cpp`, inert strings only): package.json parsing
+(BOM, escapes, truncated input), install-command rules and token boundaries,
+install-target extraction, decode-then-execute (JS, Python, PowerShell; far
+decoders not paired; `cursor.execute` not `exec(`), bounded in-memory decoding of
+a harmless marker (base64, hex, two layers, binary described, output bounded),
+obfuscation (`_0x` names, long literals, embedded images and source maps and
+low-entropy runs excluded), a benign minified bundle with no signals, credential
+path plus egress, native drop, `.pth`, typosquat names, edit distance, IOC list
+parsing and exact name/version matching, and classification (only an IOC match is
+high; heuristics never exceed medium).
+
+Backend: a synthetic tree with a project, installer/decoder/credential/pnpm/
+nested/scoped packages, an exact and a different-version IOC package, a typosquat
+name, an obfuscated package, a 2 MiB oversized file, a Python `.pth`, an IOC
+`dist-info`, a clean package and two editor extensions. Checks: counts, rule and
+severity per package, project manifests read for install targets only, IOC
+matches exactly three, weak-only packages listed without a file finding, the
+oversized file reported as a gap and not read, 10 findings saved (3
+`known_malicious`, 7 `needs_review`, `file-pattern`/`on-disk` grades), the stored
+hash equals the SHA-256 of the file, a `partial` scan and coverage row, a
+counts-only notification, filters, cancellation, ecosystem switches, files
+unchanged, and that a package finding is an eligible per-file quarantine request
+(selection only; nothing is quarantined). Benchmark: 60 packages, 1,860 files,
+7,214 KiB read in 314 ms (one run, warm disk).
+
+Not verified: a scan of this PC's real packages (no real false-positive rate, no
+benchmark on real `node_modules`), real IOC data (the bundled list is synthetic),
+the page by hand, a quarantine executed from a package finding, administrator
+mode. Not built: YARA-X rule pack, archive and wheel inspection, whole-package
+removal (M19).
+
 ## M17 Uninstalled-app leftovers — 2026-11-10
 
 Branch `feat/m17-leftovers` (merged with main after M16). Desktop build with no

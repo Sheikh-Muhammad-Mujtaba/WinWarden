@@ -154,7 +154,7 @@ int main(int argc, char** argv) {
         }
     }
     const auto pageOf = [&pageFiles](const char* file) { return static_cast<int>(pageFiles.indexOf(QString::fromLatin1(file))); };
-    for (const auto* file : {"OverviewPage", "ScanCenterPage", "FindingsPage", "FilesPage", "StoragePage", "DuplicatesPage", "CleanupPage", "DependenciesPage", "LeftoversPage", "SettingsPage"})
+    for (const auto* file : {"OverviewPage", "ScanCenterPage", "FindingsPage", "FilesPage", "StoragePage", "DuplicatesPage", "CleanupPage", "DependenciesPage", "LeftoversPage", "PackagesPage", "SettingsPage"})
         check(pageOf(file) >= 0, QStringLiteral("Navigation lists %1").arg(QString::fromLatin1(file)));
     const QDir captures(QDir::current().filePath(QStringLiteral("redesign-%1pct").arg(qRound(window->devicePixelRatio()*100))));
     QDir().mkpath(captures.path());
@@ -298,6 +298,32 @@ int main(int argc, char** argv) {
             auto* leftoverController = qobject_cast<zeroday::LeftoverController*>(scanner.leftovers());
             leftoverController->adoptResult(leftoverResult);
             leftoverController->model().setSelected(0, true);
+            // Packages: a prepared result; no package folder is read in UI tests.
+            zeroday::PackageScanResult packageResult;
+            packageResult.npmPackages = 120; packageResult.pythonPackages = 30; packageResult.editorExtensions = 8; packageResult.projectsChecked = 5;
+            packageResult.installScriptPackages = 11; packageResult.filesScanned = 4000; packageResult.bytesRead = 52428800; packageResult.skippedOversized = 3;
+            packageResult.unreadableFolders = 1; packageResult.partialPackages = 1; packageResult.iocEntries = 4; packageResult.iocAsOf = "2026-11-10"; packageResult.iocSynthetic = true;
+            packageResult.problems.append("C:\\Synthetic\\" + QString(90, QChar('q')) + " — Access denied: not scanned");
+            for (int n = 0; n < 4; ++n) {
+                zeroday::PackageInfo package;
+                package.path = "C:\\Synthetic\\" + QString(80, QChar('p')) + QString("\\node_modules\\package-%1").arg(n);
+                package.owner = "C:\\Synthetic\\" + QString(80, QChar('o'));
+                package.name = QString("synthetic-package-%1-").arg(n) + QString(40, QChar('n')); package.version = "1.0.0";
+                package.ecosystem = n == 3 ? zeroday::pkg::Ecosystem::python : zeroday::pkg::Ecosystem::npm;
+                package.iocMatch = n == 0; package.iocReference = "synthetic:test";
+                package.verdict = n == 0 ? zeroday::pkg::Verdict::known_malicious : zeroday::pkg::Verdict::needs_review;
+                package.severity = n == 0 ? zeroday::pkg::Severity::high : n == 3 ? zeroday::pkg::Severity::low : zeroday::pkg::Severity::medium;
+                package.rule = "package.decode_exec"; package.summary = "Synthetic summary. " + QString("word ").repeated(30);
+                package.installScripts << ("postinstall: node " + QString(90, QChar('i')));
+                package.filesScanned = 40; package.skippedOversized = n == 1 ? 2 : 0; package.partial = n == 1; package.project = n == 2;
+                zeroday::PackageSignal signal;
+                signal.rule = "package.decode_exec"; signal.strength = "strong"; signal.file = "lib/" + QString(80, QChar('f')) + ".js"; signal.offset = 1234;
+                signal.excerpt = QString(160, QChar('e')); signal.detail = "Synthetic detail " + QString(100, QChar('d')); signal.description = "Synthetic description";
+                package.signalList.append(signal);
+                if (n < 3) package.findingIds << "synthetic-finding";
+                packageResult.packages.append(package);
+            }
+            qobject_cast<zeroday::PackageController*>(scanner.packages())->adoptResult(packageResult);
         }
         for (bool dark : {false,true}) {
             window->setProperty("darkMode", dark);
@@ -364,6 +390,10 @@ int main(int argc, char** argv) {
                     if (populated && page == pageOf("DependenciesPage")) {
                         auto* list = visualItem(window->contentItem(), "dependencyFolders");
                         check(list && list->property("count").toInt() == 5, scenario + " dependency folders listed");
+                    }
+                    if (populated && page == pageOf("PackagesPage")) {
+                        auto* list = visualItem(window->contentItem(), "packageList");
+                        check(list && list->property("count").toInt() == 4, scenario + " flagged packages listed");
                     }
                     if (populated && page == pageOf("LeftoversPage")) {
                         auto* list = visualItem(window->contentItem(), "leftoverItems");

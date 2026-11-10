@@ -1470,6 +1470,33 @@ the page by hand.
 §10 signals, offline IOC list, YARA-X rule pack, Packages page, inert fixtures.
 Per-file quarantine uses the existing response service.
 
+**Status 2026-11-10: implemented on `feat/m18-package-scanner` (static, read-only).**
+A *Packages* page (Scan group, after Scan center) scans npm `node_modules`
+(scoped, nested and the pnpm store), Python `site-packages` (package folders,
+loose `.py`/`.pth`, `dist-info` names) and VS Code/Cursor extension folders, plus
+the install scripts of project `package.json` files, on a low-priority worker.
+Rules are in `core/package_rules.*` (no Qt) and documented in
+`docs/PACKAGE_SCANNER.md`: install-time execution, decode-then-execute,
+sensitive access plus egress, native drop, Python `.pth` execution, `_0x`
+identifiers, long encoded literals (bounded in-memory decode for display only),
+typosquat names against a bundled popular-name list, and an offline IOC list
+(`assets/indicators/package_iocs.txt`, loader and provenance header). **The bundled
+IOC list contains only four labelled synthetic test entries and detects nothing in
+the wild; the page says so.** Files are read through reparse-safe handles within
+caps (1 MiB per file, 300 files and 12 MiB per package, 2 GiB total); anything
+skipped is a coverage gap. Medium and high packages write findings through the
+existing tables (scan, `file_contents`, `file_observations`, `findings`,
+`coverage`; no schema change) and join the live Findings list, so each file can be
+trusted, ignored or quarantined with the existing response service. Differences
+from §10: heuristics never exceed `medium` ("needs review"; the plan's "high" for
+combined strong signals was dropped because only an IOC match may be high);
+weak-only packages stay on the Packages page and create no finding; no YARA-X
+rule pack (the pattern engine has no per-file API); global npm/pnpm/yarn stores
+are scanned only when chosen as a folder; wheels, `.vsix` and archives are not
+opened; whole-package removal waits for M19. Not verified: a scan of this PC's real
+packages (so no real false-positive rate), the page by hand, quarantine of a
+finding end to end (only eligibility is tested), real IOC data.
+
 ### M19 — Batch removal
 
 Shared confirmation popup with the permanent-delete checkbox, Recycle Bin and

@@ -1,0 +1,23 @@
+# Offline known-malicious package list (PLAN.md section 10)
+#
+# as-of: 2026-11-10
+# source: ZeroDay Scanner synthetic test entries (no third-party data)
+# license: CC0-1.0 (project-authored; contains no real-world advisory data)
+# synthetic: true
+#
+# IMPORTANT: every entry below is SYNTHETIC. These names are invented for tests and do
+# not identify any real package. The bundled list therefore detects nothing in the wild.
+# To use real data, replace this file with an export of a published list (for example the
+# OpenSSF malicious-packages repository, Apache-2.0, or an OSV "MAL-" export, CC-BY 4.0),
+# convert it to the line format below, keep its license text, and change the header lines
+# (as-of, source, license, synthetic: false) to describe it truthfully.
+#
+# Line format: ecosystem|name|version|reference|note
+#   ecosystem  npm, python or editor
+#   version    an exact version, or * for every version
+#   reference  advisory id or URL (never contacted by this application)
+#   note       short human-readable remark
+npm|zeroday-synthetic-evil-pkg|1.0.0|synthetic:test-entry-1|Synthetic npm entry, exact version
+npm|zeroday-synthetic-evil-any|*|synthetic:test-entry-2|Synthetic npm entry, every version
+python|zeroday-synthetic-evil-py|0.0.1|synthetic:test-entry-3|Synthetic Python entry
+editor|zeroday.synthetic-evil-ext|*|synthetic:test-entry-4|Synthetic editor extension entry

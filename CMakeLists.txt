@@ -10,7 +10,7 @@ include(CTest)
 add_library(zeroday_core STATIC src/core/domain.cpp src/core/file_rules.cpp src/core/scan_profiles.cpp
     src/core/resource_policy.cpp src/core/notification_policy.cpp src/core/html_report.cpp
     src/core/storage_usage.cpp src/core/duplicates.cpp src/core/cleanup_policy.cpp
-    src/core/dependency_folders.cpp src/core/leftovers.cpp)
+    src/core/dependency_folders.cpp src/core/leftovers.cpp src/core/package_rules.cpp)
 target_include_directories(zeroday_core PUBLIC src)
 if(MSVC)
     target_compile_options(zeroday_core PRIVATE /W4 /permissive- /utf-8)
@@ -47,6 +47,12 @@ if(BUILD_TESTING)
         target_compile_options(zeroday_leftover_tests PRIVATE /W4 /permissive- /utf-8)
     endif()
     add_test(NAME core_leftovers COMMAND zeroday_leftover_tests)
+    add_executable(zeroday_package_tests tests/core_package_tests.cpp)
+    target_link_libraries(zeroday_package_tests PRIVATE zeroday_core)
+    if(MSVC)
+        target_compile_options(zeroday_package_tests PRIVATE /W4 /permissive- /utf-8)
+    endif()
+    add_test(NAME core_package_rules COMMAND zeroday_package_tests)
 endif()
 
 if(ZERODAY_BUILD_GUI)
@@ -89,6 +95,12 @@ if(ZERODAY_BUILD_GUI)
         src/app/leftover_scan.hpp
         src/app/leftover_controller.cpp
         src/app/leftover_controller.hpp
+        src/app/package_scan.cpp
+        src/app/package_scan.hpp
+        src/app/package_findings.cpp
+        src/app/package_findings.hpp
+        src/app/package_controller.cpp
+        src/app/package_controller.hpp
         src/app/indicator_store.cpp
         src/app/geo_store.cpp
         src/platform/local_paths.cpp
@@ -100,6 +112,7 @@ if(ZERODAY_BUILD_GUI)
         src/platform/cleanup_probe.cpp
         src/platform/leftover_sources.cpp
         src/platform/content_hash.cpp
+        src/platform/bounded_read.cpp
         src/platform/explorer.cpp
         src/platform/patterns.cpp
         src/platform/registry.cpp
@@ -155,7 +168,7 @@ if(ZERODAY_BUILD_GUI)
         FILES src/storage/001_initial.sql src/storage/002_reports.sql src/storage/003_trust.sql src/storage/004_jobs.sql src/storage/005_hash_cache.sql src/storage/006_notifications.sql
     )
     qt_add_resources(zeroday_backend indicator_resources PREFIX "/indicators"
-        BASE assets/indicators FILES assets/indicators/adfection_iocs.txt)
+        BASE assets/indicators FILES assets/indicators/adfection_iocs.txt assets/indicators/package_iocs.txt)
     qt_add_resources(zeroday_backend cleanup_resources PREFIX "/cleanup"
         BASE assets/cleanup FILES assets/cleanup/rules.json)
     qt_add_resources(zeroday_backend map_resources PREFIX "/map"

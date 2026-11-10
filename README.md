@@ -66,6 +66,10 @@ See [PLAN.md](PLAN.md), [docs/UPSTREAM_PARITY.md](docs/UPSTREAM_PARITY.md),
   and service registry keys and lists folders and keys of uninstalled apps with a
   confidence level and the reasons; system names and anything referenced are
   never offered; marks only, removal is not wired yet (M17).
+- Implemented: Packages page (static, read-only) that checks npm, Python and
+  editor-extension packages for install-time execution, decode-then-execute and
+  other review signals, with an offline IOC list (bundled entries are synthetic
+  test data); findings join the Findings page for per-file review (M18).
 
 ## Build the portable core now (Windows)
 

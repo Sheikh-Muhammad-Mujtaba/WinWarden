@@ -17,6 +17,7 @@
 #include "app/cleanup_controller.hpp"
 #include "app/dependency_controller.hpp"
 #include "app/leftover_controller.hpp"
+#include "app/package_controller.hpp"
 
 #include <QAbstractListModel>
 #include <QDateTime>
@@ -255,6 +256,7 @@ class ScanController final : public QObject {
     Q_PROPERTY(QObject* cleanup READ cleanup CONSTANT)
     Q_PROPERTY(QObject* dependencies READ dependencies CONSTANT)
     Q_PROPERTY(QObject* leftovers READ leftovers CONSTANT)
+    Q_PROPERTY(QObject* packages READ packages CONSTANT)
     Q_PROPERTY(bool darkTheme READ darkTheme WRITE setDarkTheme NOTIFY themeChanged)
 
 public:
@@ -296,6 +298,7 @@ public:
     [[nodiscard]] QObject* cleanup() { return &cleanup_; }
     [[nodiscard]] QObject* dependencies() { return &dependencies_; }
     [[nodiscard]] QObject* leftovers() { return &leftovers_; }
+    [[nodiscard]] QObject* packages() { return &packages_; }
     bool darkTheme() const { return dark_theme_; }
     void setDarkTheme(bool value);
 
@@ -358,6 +361,7 @@ private:
     CleanupController cleanup_;
     DependencyController dependencies_;
     LeftoverController leftovers_;
+    PackageController packages_;
     quint64 scan_review_findings_ = 0, scan_known_malicious_ = 0;
     QPointer<QThread> scan_thread_;
     QPointer<FileScanWorker> worker_;
