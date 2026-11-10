@@ -154,7 +154,7 @@ int main(int argc, char** argv) {
         }
     }
     const auto pageOf = [&pageFiles](const char* file) { return static_cast<int>(pageFiles.indexOf(QString::fromLatin1(file))); };
-    for (const auto* file : {"OverviewPage", "ScanCenterPage", "FindingsPage", "FilesPage", "StoragePage", "DuplicatesPage", "CleanupPage", "DependenciesPage", "SettingsPage"})
+    for (const auto* file : {"OverviewPage", "ScanCenterPage", "FindingsPage", "FilesPage", "StoragePage", "DuplicatesPage", "CleanupPage", "DependenciesPage", "LeftoversPage", "SettingsPage"})
         check(pageOf(file) >= 0, QStringLiteral("Navigation lists %1").arg(QString::fromLatin1(file)));
     const QDir captures(QDir::current().filePath(QStringLiteral("redesign-%1pct").arg(qRound(window->devicePixelRatio()*100))));
     QDir().mkpath(captures.path());
@@ -278,6 +278,26 @@ int main(int argc, char** argv) {
             auto* dependencyController = qobject_cast<zeroday::DependencyController*>(scanner.dependencies());
             dependencyController->adoptResult(depResult);
             dependencyController->model().setSelected(0, true);
+            // Leftovers: a prepared result; no registry or folder is read in UI tests.
+            zeroday::LeftoverScanResult leftoverResult;
+            leftoverResult.installedApps = 42; leftoverResult.excludedSystem = 9; leftoverResult.excludedInstalled = 5;
+            leftoverResult.gaps << "Synthetic gap " + QString(120, QChar('g'));
+            for (int n = 0; n < 5; ++n) {
+                zeroday::LeftoverItem item;
+                item.kind = n == 3 ? zeroday::leftovers::Kind::registry_key : zeroday::leftovers::Kind::folder;
+                item.confidence = n < 2 ? zeroday::leftovers::Confidence::high : n < 4 ? zeroday::leftovers::Confidence::medium : zeroday::leftovers::Confidence::low;
+                item.verdict = n == 2 ? zeroday::leftovers::Verdict::protected_item : zeroday::leftovers::Verdict::listed;
+                item.location = n == 3 ? "HKLM\\SOFTWARE (32-bit view)" : "ProgramData";
+                item.name = QString("Synthetic leftover %1 ").arg(n) + QString(60, QChar('n'));
+                item.path = QString(n == 3 ? "HKLM\\SOFTWARE\\WOW6432Node\\" : "C:\\ProgramData\\") + QString(90, QChar('p')) + QString::number(n);
+                item.reasons << "Synthetic reason " + QString(100, QChar('r')) << "Second synthetic reason";
+                item.files = 100u * (n + 1); item.bytes = 50000000ULL * (n + 1); item.onDisk = item.bytes; item.modifiedMs = 1700000000000LL;
+                item.partial = n == 0; item.needsBackup = n == 3;
+                leftoverResult.items.append(item);
+            }
+            auto* leftoverController = qobject_cast<zeroday::LeftoverController*>(scanner.leftovers());
+            leftoverController->adoptResult(leftoverResult);
+            leftoverController->model().setSelected(0, true);
         }
         for (bool dark : {false,true}) {
             window->setProperty("darkMode", dark);
@@ -344,6 +364,10 @@ int main(int argc, char** argv) {
                     if (populated && page == pageOf("DependenciesPage")) {
                         auto* list = visualItem(window->contentItem(), "dependencyFolders");
                         check(list && list->property("count").toInt() == 5, scenario + " dependency folders listed");
+                    }
+                    if (populated && page == pageOf("LeftoversPage")) {
+                        auto* list = visualItem(window->contentItem(), "leftoverItems");
+                        check(list && list->property("count").toInt() == 5, scenario + " leftovers listed");
                     }
                     if (!populated && page == pageOf("ScanCenterPage")) {
                         auto* start = visualItem(window->contentItem(), "startInventory");

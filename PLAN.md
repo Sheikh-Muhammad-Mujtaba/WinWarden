@@ -1436,6 +1436,35 @@ PC, real pnpm/Yarn/Bun projects, cloud-synced projects, and the page by hand.
 §16 installed-app inventory, candidate detection with confidence and reasons,
 protected list. Remove buttons disabled.
 
+**Status 2026-11-10: implemented on `feat/m17-leftovers` (read-only).** A
+*Leftovers* page (Clean up group, after node_modules) runs on a low-priority
+worker. It reads, with `KEY_READ` only, the Uninstall keys (HKLM 64-bit and
+32-bit views, HKCU), the vendor keys under `HKCU\Software` and `HKLM\SOFTWARE`
+(both views), the Run/RunOnce values, the service `ImagePath` values and the
+image paths of running processes, and lists the direct child folders of Program
+Files (both), ProgramData, AppData Roaming/Local/LocalLow. Folder sizes use the
+shared `dir_listing` (links are never followed, nothing is opened). Rules live
+in `core/leftovers.*` (no Qt): name normalisation and whole-word matching, a
+protected list (Windows, Microsoft, drivers, `Common Files`, Java/.NET/VC++
+runtimes, OS folders and keys), orphan detection (install folder and uninstall
+target both missing) and confidence: High for an orphan uninstall entry or a
+Run entry whose target is missing (and for a name this app saw installed
+earlier, not recorded yet); Medium for a folder or key named like an orphaned
+entry's name or publisher; Low otherwise (warned, never marked by "Mark all
+shown High"). Anything matching an installed app or its install folder, or that
+a service or Run entry starts a file from, is not offered and only counted; a
+folder holding a running program is listed as protected and cannot be marked.
+Marks live in `LeftoverModel` (C++), nothing is pre-selected, and the remove
+button is disabled and labelled for the batch removal update. Differences from
+§16: scheduled tasks, MSI product and Store/AppX inventories, broken shortcuts,
+shell extensions and file associations are not checked (shown as coverage gaps;
+MSI and Store apps still appear in the Uninstall keys when they register
+there); there is no "seen installed earlier" history yet, so no folder is rated
+High from history; hard links inside a folder are counted per name; results are
+kept in memory. Removal, registry backup/restore and revalidation are M19. Not
+verified: a scan of this PC's real registry and folders, administrator mode, and
+the page by hand.
+
 ### M18 — Package scanner
 
 §10 signals, offline IOC list, YARA-X rule pack, Packages page, inert fixtures.

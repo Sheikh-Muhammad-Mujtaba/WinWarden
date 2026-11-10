@@ -10,7 +10,7 @@ include(CTest)
 add_library(zeroday_core STATIC src/core/domain.cpp src/core/file_rules.cpp src/core/scan_profiles.cpp
     src/core/resource_policy.cpp src/core/notification_policy.cpp src/core/html_report.cpp
     src/core/storage_usage.cpp src/core/duplicates.cpp src/core/cleanup_policy.cpp
-    src/core/dependency_folders.cpp)
+    src/core/dependency_folders.cpp src/core/leftovers.cpp)
 target_include_directories(zeroday_core PUBLIC src)
 if(MSVC)
     target_compile_options(zeroday_core PRIVATE /W4 /permissive- /utf-8)
@@ -41,6 +41,12 @@ if(BUILD_TESTING)
         target_compile_options(zeroday_dependency_tests PRIVATE /W4 /permissive- /utf-8)
     endif()
     add_test(NAME core_dependency_folders COMMAND zeroday_dependency_tests)
+    add_executable(zeroday_leftover_tests tests/core_leftover_tests.cpp)
+    target_link_libraries(zeroday_leftover_tests PRIVATE zeroday_core)
+    if(MSVC)
+        target_compile_options(zeroday_leftover_tests PRIVATE /W4 /permissive- /utf-8)
+    endif()
+    add_test(NAME core_leftovers COMMAND zeroday_leftover_tests)
 endif()
 
 if(ZERODAY_BUILD_GUI)
@@ -79,6 +85,10 @@ if(ZERODAY_BUILD_GUI)
         src/app/dependency_scan.hpp
         src/app/dependency_controller.cpp
         src/app/dependency_controller.hpp
+        src/app/leftover_scan.cpp
+        src/app/leftover_scan.hpp
+        src/app/leftover_controller.cpp
+        src/app/leftover_controller.hpp
         src/app/indicator_store.cpp
         src/app/geo_store.cpp
         src/platform/local_paths.cpp
@@ -88,6 +98,7 @@ if(ZERODAY_BUILD_GUI)
         src/platform/storage_walk.cpp
         src/platform/dir_listing.cpp
         src/platform/cleanup_probe.cpp
+        src/platform/leftover_sources.cpp
         src/platform/content_hash.cpp
         src/platform/explorer.cpp
         src/platform/patterns.cpp

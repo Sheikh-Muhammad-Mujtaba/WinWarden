@@ -62,6 +62,10 @@ See [PLAN.md](PLAN.md), [docs/UPSTREAM_PARITY.md](docs/UPSTREAM_PARITY.md),
 - Implemented: `node_modules` finder (plus optional build/tool caches) with
   lockfile and package-manager checks, link-safe sizing and per-folder marks;
   read-only, removal is not wired yet (M16).
+- Implemented: Leftovers page (read-only) that reads the Uninstall, vendor, Run
+  and service registry keys and lists folders and keys of uninstalled apps with a
+  confidence level and the reasons; system names and anything referenced are
+  never offered; marks only, removal is not wired yet (M17).
 
 ## Build the portable core now (Windows)
 

@@ -2,6 +2,7 @@
 #include "app/scan_controller.hpp"
 #include "app/cleanup_controller.hpp"
 #include "app/dependency_controller.hpp"
+#include "app/leftover_controller.hpp"
 #include "platform/dir_listing.hpp"
 #include "platform/storage_walk.hpp"
 #include "platform/collectors.hpp"
@@ -1444,6 +1445,84 @@ int main(int argc, char** argv) {
         check(QFileInfo::exists(tree + "/proj-a/src/app.js"), "Junction target survives");
 #endif
         QDir(tree).removeRecursively();
+    }
+    // Uninstalled-app leftovers (PLAN.md §16): injected inventory, registry and folder sources; the real registry is never read.
+    {
+        const auto base = root + "/leftovers";
+        const auto programData = base + "/ProgramData", roaming = base + "/Roaming", installedDir = base + "/Apps/Keeper";
+        QDir().mkpath(programData + "/Keeper Data"); QDir().mkpath(programData + "/Ghost Editor/cache"); QDir().mkpath(programData + "/Mystery Co");
+        QDir().mkpath(programData + "/Microsoft"); QDir().mkpath(programData + "/LiveTool"); QDir().mkpath(programData + "/SvcTool");
+        QDir().mkpath(roaming + "/Unrelated Vendor"); QDir().mkpath(installedDir);
+        write(programData + "/Ghost Editor/a.bin", QByteArray(1000, 'a')); write(programData + "/Ghost Editor/cache/b.bin", QByteArray(500, 'b'));
+        write(programData + "/Mystery Co/c.bin", QByteArray(10, 'c')); write(programData + "/LiveTool/live.exe", "x"); write(programData + "/SvcTool/svc.exe", "x");
+        write(programData + "/Keeper Data/k.bin", "k"); write(installedDir + "/unins.exe", "u"); write(programData + "/Microsoft/m.bin", "m");
+        const auto native = [](const QString& p) { return QDir::toNativeSeparators(p).toStdString(); };
+        zeroday::LeftoverEnvironment env;
+        env.installedApps = [&] {
+            std::vector<zeroday::leftovers::InstalledApp> apps;
+            apps.push_back({"Keeper", "Keeper Software Inc.", native(installedDir), native(installedDir + "/unins.exe"), "Keeper", false});
+            apps.push_back({"Ghost Editor", "Ghostware LLC", native(base + "/Gone/Ghost"), native(base + "/Gone/Ghost/unins.exe"), "Ghost", false});
+            return apps;
+        };
+        env.vendorKeys = [] {
+            return std::vector<zeroday::RegistryKeyInfo>{{"HKCU\\SOFTWARE", "Ghostware", 1700000000000LL}, {"HKCU\\SOFTWARE", "Microsoft", 0},
+                                                         {"HKLM\\SOFTWARE (32-bit view)", "Keeper Software", 0}, {"HKCU\\SOFTWARE", "Nobody Knows", 0}};
+        };
+        env.runEntries = [&] {
+            return std::vector<zeroday::RunEntryInfo>{{"HKCU Run", "GoneStarter", "\"" + QDir::toNativeSeparators(base + "/Gone/start.exe") + "\" /min"},
+                                                      {"HKCU Run", "KeeperStart", "\"" + QDir::toNativeSeparators(installedDir + "/unins.exe") + "\""}};
+        };
+        env.serviceTargets = [&] { return QStringList{QDir::toNativeSeparators(programData + "/SvcTool/svc.exe")}; };
+        env.processPaths = [&] { return QStringList{QDir::toNativeSeparators(programData + "/LiveTool/live.exe")}; };
+        env.folderRoots = {{"ProgramData", programData}, {"AppData Roaming", roaming}};
+        env.pathExists = [](const QString& path) { return QFileInfo::exists(path); };
+        zeroday::LeftoverController controller;
+        controller.setTestEnvironment(env);
+        int finishedCount = 0; QString finishedText;
+        QObject::connect(&controller, &zeroday::LeftoverController::finished, &controller, [&](bool, const QString& text) { ++finishedCount; finishedText = text; });
+        check(controller.start() && !controller.start(), "Leftover scan starts once");
+        QElapsedTimer waited; waited.start();
+        while (controller.busy() && waited.elapsed() < 20000) QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+        controller.waitForIdle(); QCoreApplication::processEvents();
+        check(controller.hasResult() && finishedCount == 1, "Leftover scan finished and notified");
+        check(!finishedText.contains(base) && !finishedText.contains("Ghost"), "Leftover notification carries no paths or names");
+        auto& model = controller.model();
+        const auto rowOf = [&model](const QString& name) {
+            for (int r = 0; r < model.rowCount(); ++r) if (model.data(model.index(r), zeroday::LeftoverModel::NameRole).toString() == name) return r;
+            return -1;
+        };
+        const auto field = [&model](int r, int role) { return model.data(model.index(r), role); };
+        const auto folderRow = [&](const QString& name) {
+            for (int r = 0; r < model.rowCount(); ++r) if (model.data(model.index(r), zeroday::LeftoverModel::NameRole).toString() == name && model.data(model.index(r), zeroday::LeftoverModel::FolderRole).toBool()) return r;
+            return -1;
+        };
+        const int ghost = folderRow("Ghost Editor"), ghostEntry = rowOf("Ghost Editor") == ghost ? -1 : rowOf("Ghost Editor"), mystery = rowOf("Mystery Co"), live = rowOf("LiveTool"), orphan = rowOf("GoneStarter");
+        check(ghost >= 0 && mystery >= 0 && live >= 0 && orphan >= 0 && ghostEntry >= 0 && field(ghostEntry, zeroday::LeftoverModel::ConfidenceRole).toString() == "high", "Leftover candidates listed, orphan uninstall entry is high");
+        check(rowOf("Keeper Data") < 0 && rowOf("Microsoft") < 0 && rowOf("SvcTool") < 0 && rowOf("KeeperStart") < 0 && rowOf("Keeper Software") < 0,
+              "Installed, system, service-referenced and healthy entries are not offered");
+        check(field(ghost, zeroday::LeftoverModel::ConfidenceRole).toString() == "medium" && field(ghost, zeroday::LeftoverModel::BytesRole).toULongLong() == 1500 &&
+              field(ghost, zeroday::LeftoverModel::FilesRole).toULongLong() == 2 && !field(ghost, zeroday::LeftoverModel::ReasonsRole).toStringList().isEmpty(),
+              "Folder named like an orphaned uninstall entry: medium with size and reasons");
+        check(field(mystery, zeroday::LeftoverModel::ConfidenceRole).toString() == "low", "Unmatched folder is low confidence");
+        check(field(orphan, zeroday::LeftoverModel::ConfidenceRole).toString() == "high" && field(orphan, zeroday::LeftoverModel::RegistryRole).toBool(), "Run entry with a missing target is high");
+        check(rowOf("Ghostware") >= 0 && field(rowOf("Ghostware"), zeroday::LeftoverModel::ConfidenceRole).toString() == "medium", "Vendor key of an orphaned entry is medium");
+        check(field(live, zeroday::LeftoverModel::ProtectedRole).toBool() && !model.setSelected(live, true).isEmpty(), "Folder of a running program is protected and refuses marking");
+        check(model.selectedCount() == 0, "Nothing is pre-selected");
+        check(model.setSelected(mystery, true).isEmpty() && model.selectedCount() == 1 && model.selectedLow() == 1 && model.selectedBytes() == 10, "Low item can be marked one by one");
+        check(model.selectHighShown() >= 1 && model.selectedLow() == 1 && !field(ghost, zeroday::LeftoverModel::SelectedRole).toBool(), "Mark-all marks only High items");
+        model.setFilter("registry", "", "");
+        check(model.shownCount() >= 2 && !field(0, zeroday::LeftoverModel::FolderRole).toBool(), "Registry filter shows no folders");
+        model.setFilter("", "low", "");
+        check(model.shownCount() >= 1 && field(0, zeroday::LeftoverModel::ConfidenceRole).toString() == "low", "Confidence filter");
+        model.setFilter("", "", ""); model.clearSelection();
+        check(model.selectedCount() == 0, "Clear marks");
+        check(controller.summary().value("installedApps").toInt() == 2 && controller.summary().value("low").toInt() >= 1, "Leftover summary counts");
+        check(!controller.coverage().isEmpty(), "Leftover coverage lists excluded items");
+        check(QFileInfo::exists(programData + "/Ghost Editor/a.bin") && QFileInfo::exists(programData + "/Microsoft/m.bin") && QFileInfo::exists(installedDir + "/unins.exe"),
+              "Leftover scan changed no files");
+        std::atomic_bool stop{true};
+        check(zeroday::runLeftoverScan(env, stop).cancelled, "Cancelled leftover scan says so");
+        QDir(base).removeRecursively();
     }
     std::cout << checks << " backend fixture assertions; " << failures << " failures.\n";
     return failures ? 1 : 0;

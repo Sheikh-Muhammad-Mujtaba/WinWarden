@@ -9,6 +9,14 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ### Added
 
+- **Uninstalled-app leftovers** (M17): a new Clean up page lists folders under
+  Program Files, ProgramData and AppData, software registry keys, orphan
+  uninstall entries and broken startup entries that no installed app owns, each
+  with a High, Medium or Low confidence and the reasons. Registry keys are only
+  read; Windows, Microsoft, driver and shared-runtime names and anything a
+  service, startup entry, installed app or running program references are not
+  offered. Marks are kept in a C++ model and nothing is pre-selected; removal
+  stays disabled until the batch removal update.
 - **node_modules finder** (M16): a new Clean up page finds top-level
   `node_modules` folders (and, if you turn it on, `.next`, `.nuxt`, `.turbo`,
   `.parcel-cache`, `__pycache__`, `.pytest_cache` and `.mypy_cache`) in a

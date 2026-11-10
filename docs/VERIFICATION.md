@@ -6,6 +6,38 @@ Verification results are recorded after execution below. An unexecuted check is
 not a pass. Qt 6.8.3 MSVC x64 is now installed locally and the desktop target
 has been built, linted, deployed, and startup-smoke tested.
 
+## M17 Uninstalled-app leftovers — 2026-11-10
+
+Branch `feat/m17-leftovers` (merged with main after M16). Desktop build with no
+compiler warnings in the new files. One quick run
+(`build.ps1 -Preset desktop-release -SkipDeploy -TestFilter 'core|cleanup|report|backend|leftover|responsive_qml_layout$'`):
+CTest 7/7 passed (core_policy_and_counts, html_report_rendering,
+core_cleanup_catalog, core_dependency_folders, core_leftovers,
+backend_synthetic_fixtures, responsive_qml_layout). `zeroday_leftover_tests` 41
+assertions, 0 failures; `zeroday_backend_tests` 22,836 assertions (new
+leftovers), 0 failures; `zeroday_ui_tests` 416 scenarios, 0 failures, with the
+Leftovers page in the navigation check and its 5 prepared rows listed.
+
+Core (`tests/core_leftover_tests.cpp`): name normalisation and matching
+(filler words, whole-word prefix, short names never match), the protected list,
+command-line target parsing, path containment per folder, orphan detection
+(system components excluded), exclusion of installed apps, publisher matches,
+install folders, service-referenced folders and system names, a running
+program's folder as protected, High/Medium/Low confidence, missing-target
+entries. Backend: injected inventory, vendor keys, Run entries, service and
+process lists and synthetic ProgramData/AppData folders under a temporary
+directory; the real registry is never read in tests. Checks: sizes and file
+counts, reasons shown, nothing pre-selected, protected rows refuse marking,
+"Mark all High" skips Medium and Low, filters, a counts-only notification,
+fixtures unchanged, cancellation reported.
+
+Not verified: a scan of this PC's real registry and folders (so no benchmark and
+no check against real false positives), administrator mode, the page by hand,
+`--smoke-test` (no deploy build was made), `python tests/test_schema.py` (no
+schema change). Not built: scheduled tasks, Store/AppX and MSI product
+inventories, shortcuts, shell extensions, file associations, earlier-install
+history.
+
 ## M16 node_modules and dependency-folder finder — 2026-11-10
 
 Branch `feat/m16-dependency-folders`. Desktop build with no compiler warnings.

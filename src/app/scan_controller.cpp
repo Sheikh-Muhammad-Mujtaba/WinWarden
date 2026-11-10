@@ -960,7 +960,12 @@ ScanController::ScanController(bool storage_ready, QString database_path, QObjec
       notifications_(storage_ready_, database_path_, this), storage_(this),
       duplicates_(storage_ready_ ? database_path_ : QString(), &ui_, this),
       cleanup_(storage_ready_ ? QFileInfo(database_path_).absolutePath() : QString(), &elevation_, this),
-      dependencies_(this) {
+      dependencies_(this), leftovers_(this) {
+    connect(&leftovers_, &LeftoverController::finished, this, [this](bool complete, const QString& summary) {
+        notifications_.post(NoticeKind::scan_finished, complete ? NoticeSeverity::info : NoticeSeverity::warning,
+                            complete ? tr("Leftover search finished") : tr("Leftover search partly finished"), summary,
+                            QStringLiteral("LeftoversPage"));
+    });
     connect(&dependencies_, &DependencyController::finished, this, [this](bool complete, const QString& summary) {
         notifications_.post(NoticeKind::scan_finished, complete ? NoticeSeverity::info : NoticeSeverity::warning,
                             complete ? tr("Dependency folder search finished") : tr("Dependency folder search partly finished"), summary,
