@@ -17,11 +17,11 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      "ZeroDay Scanner project"
             VALUE "FileDescription",  "ZeroDay Scanner"
-            VALUE "FileVersion",      "0.1.0.0"
+            VALUE "FileVersion",      "0.2.0.0"
             VALUE "InternalName",     "zeroday_scanner"
             VALUE "OriginalFilename", "zeroday_scanner.exe"
             VALUE "ProductName",      "ZeroDay Scanner"
-            VALUE "ProductVersion",   "0.1.0-dev"
+            VALUE "ProductVersion",   "0.2.0-preview"
         END
     END
     BLOCK "VarFileInfo"

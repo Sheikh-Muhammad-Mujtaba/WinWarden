@@ -6,6 +6,26 @@ Verification results are recorded after execution below. An unexecuted check is
 not a pass. Qt 6.8.3 MSVC x64 is now installed locally and the desktop target
 has been built, linted, deployed, and startup-smoke tested.
 
+## v0.2.0 release record — 2026-11-10
+
+Run on `main` (M6 merge `b0edd81`) in the developer checkout, where the optional
+YARA-X kit is present (pattern engine enabled), with
+`./scripts/build.ps1 -Preset desktop-release -QtRoot C:/Qt/6.8.3/msvc2022_64`
+(full build, deploy, no test filter):
+
+- CTest: 16/16 passed (core policy, report, cleanup, maintenance, repair and other
+  core suites; `backend_synthetic_fixtures`; `responsive_qml_layout`, `_highdpi`,
+  `_125pct`, `_200pct`).
+- `python tests/test_schema.py`: OK.
+- `build\desktop-release\zeroday_scanner.exe --smoke-test`: exit 0.
+
+The version was then bumped to 0.2.0 (CMake, resource file, installer default,
+in-app labels) and the portable zip and installer were rebuilt for the release.
+The release is unsigned and marked pre-release. Not verified: installing,
+upgrading or uninstalling with the setup; running on a machine without Visual
+Studio or Qt; Linux, Android and Apple builds; the real-system items listed in
+PLAN.md "Roadmap completion record".
+
 ## M6 Windows packaging refresh — 2026-11-10
 
 Branch `feat/m6-windows-packaging`. Scripts, installer script and docs only; no C++ or QML change.

@@ -36,7 +36,7 @@ PageFrame {
         objectName: "aboutPanel"
         Layout.fillWidth: true
         UiText { text: qsTr("About this workspace"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }
-        UiText { text: qsTr("ZeroDay Scanner 0.1.0-dev · local workspace"); font.weight: Theme.semibold; Layout.fillWidth: true }
+        UiText { text: qsTr("ZeroDay Scanner 0.2.0-preview · local workspace"); font.weight: Theme.semibold; Layout.fillWidth: true }
         UiText { text: qsTr("There is no cloud account, sign-in or upload. Everything stays on this device."); color: Theme.textSecondary; Layout.fillWidth: true }
         UiText { text: qsTr("Windows account: %1").arg(page.app.scanner.elevation.account || qsTr("unknown")); color: Theme.textSecondary; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
         AppButton { text: qsTr("Copy database path"); iconName: "copy"; onClicked: page.app.scanner.ui.copyText(Format.nativePath(page.app.storagePath)) }
@@ -225,5 +225,5 @@ PageFrame {
         }
     }
     AppButton { text: qsTr("Reset preferences"); iconName: "rotate-ccw"; onClicked: page.app.resetPreferences() }
-    UiText { text: qsTr("ZeroDay Scanner 0.1.0-dev · Windows desktop · Ctrl+K opens commands."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true; bottomPadding: Theme.spacing24 }
+    UiText { text: qsTr("ZeroDay Scanner 0.2.0-preview · Windows desktop · Ctrl+K opens commands."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true; bottomPadding: Theme.spacing24 }
 }

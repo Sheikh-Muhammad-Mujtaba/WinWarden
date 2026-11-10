@@ -1807,6 +1807,28 @@ maximized insets and auto-hide taskbar on real displays, Windows 10 vs 11 shadow
     Trust is a user disposition by exact SHA-256 that never hides a published
     indicator match; the app never contacts VirusTotal itself.
 
+## Roadmap completion record (v0.2.0, 2026-11-10)
+
+All planned Windows milestones M7–M24 and the Windows part of M6 are merged into
+`main` and released as the unsigned pre-release **v0.2.0** (portable zip and Inno
+Setup installer on GitHub Releases). Each milestone's status block above lists
+what was built, deviations and what is not verified. Final run on `main` with the
+optional YARA-X kit present: CTest 16/16, schema 27 OK, `--smoke-test` exit 0
+(docs/VERIFICATION.md, "v0.2.0 release record").
+
+Still open after v0.2.0 (not done, not claimed):
+
+- M2 / M5 items that the milestone blocks above mark as open; M10 parts marked partial.
+- M6: Linux packages, Android APK/AAB, Apple builds; code signing; full LGPL/GPL
+  texts in the package and a legal review; trimming unused Qt Quick styles.
+- Installer: fresh install, upgrade, repair and uninstall not yet run on a clean
+  disposable VM; package not yet run on a PC without Visual Studio or Qt.
+- Real-system acceptance: whole-drive scans, real Recycle Bin removal, admin-mode
+  runs, real DISM/sfc/chkdsk repairs (owner, disposable VM only), Windows 11 snap
+  layouts and multi-monitor title bar behaviour, screen reader and high contrast.
+- Findings-list lag (`ReviewRows::rebuild`) left from M24; Task Scheduler (M20
+  phase 2); GitHub Actions CI not yet run for these milestones.
+
 ## Dependencies and storage policy
 
 Already found: MSVC 14.51, Windows SDK 10.0.26100, CMake/Ninja, WSL Kali, JDK 17.

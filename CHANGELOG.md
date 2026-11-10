@@ -7,6 +7,11 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-10
+
+Unsigned development pre-release containing milestones M7–M24 and the Windows part of M6.
+Version bumped from 0.1.0 in CMake, the resource file, the installer and in-app labels.
+
 ### Added
 
 - **Windows packaging refresh** (M6, Windows part): `docs/THIRD_PARTY.md` (Qt modules and

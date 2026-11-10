@@ -250,7 +250,10 @@ The seven-page Qt Quick interface now uses a shared ink/teal theme, bundled IBM 
 ## Windows installer
 
 `./scripts/installer.ps1` builds, tests, deploys and compiles
-`dist/ZeroDayScanner-Setup-0.1.0-x64.exe` (Inno Setup 6). The setup targets
-Windows 10 1809+ and Windows 11 x64, installs per-user without administrator
-rights, bundles the Qt and MSVC runtimes, and creates Start-menu and desktop
-shortcuts. It is unsigned. Details and limits: [docs/INSTALLER.md](docs/INSTALLER.md).
+`dist/ZeroDayScanner-Setup-<version>-x64.exe` (Inno Setup 6; version read from
+`CMakeLists.txt`). The setup targets Windows 10 1809+ and Windows 11 x64, installs
+per-machine under Program Files (administrator approval through UAC), detects
+upgrades, bundles the Qt and MSVC runtimes, ships third-party notices, and creates
+Start-menu and desktop shortcuts. Uninstall removes the Start with Windows entry and
+keeps the workspace. It is unsigned and has not been run on a clean machine yet.
+Details and limits: [docs/INSTALLER.md](docs/INSTALLER.md).
