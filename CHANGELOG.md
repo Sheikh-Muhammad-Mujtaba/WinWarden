@@ -111,6 +111,8 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ### Fixed
 
+- Storage usage rows could intermittently overflow the window at large text scales when a
+  path had no break points; rows now bind their width directly like the cleanup rows.
 - Dates in History, the Dashboard and the notification list raised a script
   error (`Locale is not defined`) instead of showing; the shared date formatter
   now works inside its library script.

@@ -2,7 +2,9 @@ import QtQuick
 import QtQuick.Layouts
 import ".."
 // One file or folder in the Storage usage lists: name, size, full path and share.
-ColumnLayout {
+// A Column with direct width bindings (not a ColumnLayout): a long unbroken path has a huge
+// implicit width, and layout timing during delegate reuse let it overflow the window.
+Column {
     id: root
     property string title: ""
     property string path: ""
@@ -20,7 +22,7 @@ ColumnLayout {
     signal open()
     spacing: Theme.spacing4
     RowLayout {
-        Layout.fillWidth: true; spacing: Theme.spacing8
+        width: parent.width; spacing: Theme.spacing8
         ToggleSwitch {
             objectName: "pickFile"
             visible: root.pickable
@@ -30,14 +32,14 @@ ColumnLayout {
             Accessible.name: qsTr("Pick %1 for removal").arg(root.path)
             onToggled: { root.pickToggled(checked); checked = Qt.binding(() => root.picked) }
         }
-        UiText { text: root.title; font.weight: Theme.medium; Layout.fillWidth: true; elide: Text.ElideMiddle; wrapMode: Text.NoWrap }
+        UiText { text: root.title; font.weight: Theme.medium; Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideMiddle; wrapMode: Text.NoWrap }
         UiText { text: root.sizeText; font.features: { "tnum": 1 }; wrapMode: Text.NoWrap }
         IconButton { visible: root.openable; size: "sm"; iconName: "chevron-right"; label: qsTr("Open folder"); onClicked: root.open() }
         IconButton { size: "sm"; iconName: "external-link"; label: qsTr("Show in File Explorer"); onClicked: root.reveal() }
         IconButton { size: "sm"; iconName: "copy"; label: qsTr("Copy path"); onClicked: root.copy() }
     }
-    UiText { text: root.path; mono: true; color: Theme.textSecondary; font.pixelSize: Theme.caption; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
-    UiText { visible: text !== ""; text: root.detail; color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true }
-    ShareBar { value: root.share; Layout.fillWidth: true }
+    UiText { text: root.path; mono: true; color: Theme.textSecondary; font.pixelSize: Theme.caption; width: parent.width; wrapMode: Text.WrapAnywhere }
+    UiText { visible: text !== ""; text: root.detail; color: Theme.textMuted; font.pixelSize: Theme.caption; width: parent.width }
+    ShareBar { value: root.share; width: parent.width }
     Item { implicitHeight: Theme.spacing8 }
 }
