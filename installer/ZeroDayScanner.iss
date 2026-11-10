@@ -10,6 +10,9 @@
 ;   confirmed downgrade. An older per-user install is removed after consent.
 ; - The MSVC runtime DLLs are deployed app-locally, so no vc_redist run is
 ;   needed. The Universal CRT ships with Windows 10 and 11.
+; - The app creates no Task Scheduler task (PLAN.md M20 phase 2 is not built); the
+;   only system entry it can create is the HKCU Run value, removed on uninstall.
+; - Licence and notice files ship in {app}: THIRD-PARTY-NOTICES.md, notices\, third_party\.
 ; - Uninstall never removes the workspace (history, logs, quarantine vault).
 ;   Quarantined copies would otherwise be destroyed without user consent.
 
@@ -74,6 +77,7 @@ Source: "{#StageDir}\*"; DestDir: "{app}"; Excludes: "vc_redist.x64.exe"; Flags:
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"; Comment: "Read-only file inventory and local review"
 Name: "{group}\{#AppName} (compatibility graphics)"; Filename: "{app}\{#AppExe}"; Parameters: "--software-renderer"; Comment: "Use if the window stays blank on older GPUs or virtual machines"
 Name: "{group}\Read me first"; Filename: "{app}\START-HERE.txt"
+Name: "{group}\Third-party licences and notices"; Filename: "{app}\THIRD-PARTY-NOTICES.md"
 Name: "{group}\{cm:UninstallProgram,{#AppName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 

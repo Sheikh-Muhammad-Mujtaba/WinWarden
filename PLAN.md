@@ -1150,6 +1150,21 @@ Android APK/AAB with imports and permitted capabilities. GUI packaging is not a
 single dependency-free executable. Mac/iOS require a separate Apple build environment.
 Validate each supported OS with disposable profiles; publish only tested capabilities.
 
+**Status 2026-11-10: Windows part done, not verified on a clean machine; M6 stays open
+for the rest.** `docs/THIRD_PARTY.md` inventories Qt 6.8.3 modules (LGPLv3, dynamic
+linking), SQLite, the MSVC runtime, Apache-2.0/CC0/rule licences and the optional YARA-X
+kit, and ships as `THIRD-PARTY-NOTICES.md` (Start menu link added). `package.ps1` and
+`installer.ps1` read the version from `CMakeLists.txt`; the package keeps only the SQLite
+Qt SQL driver. All runtime assets (indicators, cleanup rules, map, font, brand, schema
+migrations, research rules) are compiled into the executable as Qt resources, so no loose
+asset folder is needed. The app creates no scheduled task (M20 phase 2 not built), so the
+uninstaller removes only the HKCU Run value. The portable folder passes
+`--smoke-test` with Qt off PATH and the setup compiles with Inno Setup 6. Not done or not
+verified: running the installer (fresh/upgrade/repair/downgrade/uninstall on a clean VM),
+code signing (no certificate; everything is unsigned), the LGPL-3.0/GPL-3.0 full texts and a
+Qt source-offer notice in the package, a legal review, and Linux packages, Android APK/AAB
+and Apple builds (all still open).
+
 ## Roadmap for planned features (order of work, updated 2026-11-09)
 
 Milestones are ordered so shared foundations come first, read-only features come

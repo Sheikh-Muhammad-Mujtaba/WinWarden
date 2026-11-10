@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [string]$QtRoot = 'C:\Qt\6.8.3\msvc2022_64',
-    [string]$AppVersion = '0.1.0',
+    # Default: the version in CMakeLists.txt.
+    [string]$AppVersion,
     # Reuse an existing staged folder from scripts\package.ps1 instead of rebuilding.
     [string]$StageDir,
     [switch]$SkipBuild
@@ -10,6 +11,13 @@ param(
 # Flow: build + tests (build.ps1) -> clean deployed folder (package.ps1) -> ISCC.
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
+if (-not $AppVersion) {
+    $cmakeText = Get-Content -LiteralPath (Join-Path $projectRoot 'CMakeLists.txt') -Raw
+    if ($cmakeText -notmatch 'project\(ZeroDayScanner\s+VERSION\s+(\d+\.\d+\.\d+)') {
+        throw 'Could not read the project version from CMakeLists.txt.'
+    }
+    $AppVersion = $Matches[1]
+}
 
 $isccCandidates = @(
     (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe'),

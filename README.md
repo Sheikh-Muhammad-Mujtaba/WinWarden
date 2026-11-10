@@ -107,6 +107,10 @@ See [PLAN.md](PLAN.md), [docs/UPSTREAM_PARITY.md](docs/UPSTREAM_PARITY.md),
   snap-layouts hit test), header search box and fuzzy Ctrl+K command palette,
   Comfortable/Compact density, tighter spacing and type scale, backslash paths everywhere.
   Snap layouts, multi-monitor DPI moves and maximized insets are not yet checked by hand (M24).
+- Implemented: Windows packaging refresh (M6, Windows part): package version read from
+  CMake, SQLite-only Qt SQL driver, `docs/THIRD_PARTY.md` shipped as
+  `THIRD-PARTY-NOTICES.md` with a Start menu link. The setup compiles with Inno Setup but has
+  not been run; it is unsigned. Linux, Android and Apple packaging remain open.
 
 ## Build the portable core now (Windows)
 

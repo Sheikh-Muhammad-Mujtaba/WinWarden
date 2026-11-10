@@ -6,6 +6,26 @@ Verification results are recorded after execution below. An unexecuted check is
 not a pass. Qt 6.8.3 MSVC x64 is now installed locally and the desktop target
 has been built, linted, deployed, and startup-smoke tested.
 
+## M6 Windows packaging refresh — 2026-11-10
+
+Branch `feat/m6-windows-packaging`. Scripts, installer script and docs only; no C++ or QML change.
+`build.ps1 -Preset desktop-release -QtRoot C:/Qt/6.8.3/msvc2022_64` (no filter, with deploy): CTest 16/16
+passed (backend 25,260 assertions, 0 failures). `python tests/test_schema.py`: 27 tests OK.
+`build\desktop-release\zeroday_scanner.exe --smoke-test` exited 0.
+
+`package.ps1 -SkipBuild` produced the portable folder and zip (about 140 MB staged; version 0.1.0 read from
+CMakeLists.txt; `sqldrivers` holds only `qsqlite.dll`; `THIRD-PARTY-NOTICES.md`, `notices\`, `third_party\`
+and the Qt SBOMs present; `yara_x_capi.dll` absent because the kit is not in this worktree). From that
+folder, with PATH reduced to `C:\Windows\System32;C:\Windows` (no Qt bin), `zeroday_scanner.exe --smoke-test`
+exited 0, so no DLL or plugin was missing for startup and offscreen QML rendering. `installer.ps1 -StageDir`
+compiled `ZeroDayScanner-Setup-0.1.0-x64.exe` with Inno Setup 6 (successful compile, 34 s).
+
+Not verified: running the setup (per-machine install, upgrade, repair, downgrade, per-user move,
+uninstall incl. Run-value removal) which needs administrator rights and a disposable VM; the deployed
+build on a machine without Visual Studio or Qt; code signing (none, the setup and exe are unsigned);
+inclusion of the full LGPL/GPL texts and the Qt source offer in the package; Linux, Android and Apple
+packaging (not built). `dist\` output is not committed.
+
 ## M24 UI polish — 2026-11-10
 
 Branch `feat/m24-ui-polish`. Presentation and window chrome only; no feature behaviour, file action or

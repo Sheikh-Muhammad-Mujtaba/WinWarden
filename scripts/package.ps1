@@ -10,7 +10,13 @@ if (-not $SkipBuild) {
     if ($LASTEXITCODE -ne 0) { throw 'Build/validation failed; packaging stopped.' }
 }
 $buildRoot = Join-Path $projectRoot 'build\desktop-release'
-$name = 'ZeroDayScanner-0.1.0-dev-windows-x64-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
+# The version comes from project(... VERSION x.y.z) in CMakeLists.txt, never from a copy here.
+$cmakeText = Get-Content -LiteralPath (Join-Path $projectRoot 'CMakeLists.txt') -Raw
+if ($cmakeText -notmatch 'project\(ZeroDayScanner\s+VERSION\s+(\d+\.\d+\.\d+)') {
+    throw 'Could not read the project version from CMakeLists.txt.'
+}
+$appVersion = $Matches[1]
+$name = "ZeroDayScanner-$appVersion-dev-windows-x64-" + (Get-Date -Format 'yyyyMMdd-HHmmss')
 $distRoot = Join-Path $projectRoot 'dist'
 $stage = Join-Path $distRoot $name
 if (Test-Path -LiteralPath $stage) { throw "Package output already exists: $stage" }
@@ -22,6 +28,13 @@ if (Test-Path -LiteralPath (Join-Path $buildRoot 'yara_x_capi.dll')) {
 $deploy = Join-Path $QtRoot 'bin\windeployqt.exe'
 & $deploy --release --no-compiler-runtime --qmldir (Join-Path $projectRoot 'qml') (Join-Path $stage 'zeroday_scanner.exe')
 if ($LASTEXITCODE -ne 0) { throw 'Clean-folder Qt deployment failed.' }
+# The app only uses the SQLite driver. windeployqt also copies the ODBC, PostgreSQL and
+# Mimer drivers, which need client libraries this package does not ship; remove them.
+Get-ChildItem -LiteralPath (Join-Path $stage 'sqldrivers') -Filter '*.dll' |
+    Where-Object { $_.Name -ne 'qsqlite.dll' } | Remove-Item
+if (-not (Test-Path -LiteralPath (Join-Path $stage 'sqldrivers\qsqlite.dll'))) {
+    throw 'The SQLite Qt driver is missing from the staged folder.'
+}
 # App-local MSVC runtime: Microsoft's redistributable DLLs from the same Visual
 # Studio installation that compiled the app. This lets a per-user install run
 # without vc_redist or administrator rights. The UCRT is part of Windows 10/11.
@@ -40,6 +53,9 @@ Copy-Item -LiteralPath (Join-Path $projectRoot 'assets\map\NOTICE.md') -Destinat
 Copy-Item -LiteralPath (Join-Path $projectRoot 'assets\fonts\OFL.txt') -Destination (Join-Path $notices 'IBM-PLEX-OFL.txt')
 Copy-Item -LiteralPath (Join-Path $projectRoot 'assets\icons\LICENSE') -Destination (Join-Path $notices 'LUCIDE-ISC.txt')
 Copy-Item -LiteralPath (Join-Path $projectRoot 'CHANGELOG-UI.md') -Destination $stage
+# Top-level notice files: the licence inventory and the project documents users should see.
+Copy-Item -LiteralPath (Join-Path $projectRoot 'docs\THIRD_PARTY.md') -Destination (Join-Path $stage 'THIRD-PARTY-NOTICES.md')
+Copy-Item -LiteralPath (Join-Path $projectRoot 'CHANGELOG.md') -Destination $stage
 Copy-Item -LiteralPath (Join-Path $QtRoot 'sbom') -Destination (Join-Path $notices 'Qt-SBOM') -Recurse
 @'
 ZeroDay Scanner - Windows 10 (1809+) / Windows 11 x64 development preview
@@ -60,6 +76,7 @@ protected by this Windows user's DPAPI keys; preserve the account for recovery.
 Restore writes a new destination with restricted permissions and keeps the vault.
 Do not move or erase app data to clear history; use the application's controls.
 
+Licences and notices: THIRD-PARTY-NOTICES.md and the notices folder.
 See docs/UPSTREAM_PARITY.md and docs/VERIFICATION.md for tested scope and gaps.
 This is not a production-certified antivirus. This local test bundle is not a
 signed installer or a completed public-release licensing review. Qt component
@@ -77,6 +94,7 @@ $manifest = foreach ($file in $files) {
 $manifest | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $stage 'manifest-sha256.json') -Encoding utf8
 $zip = Join-Path $distRoot ($name + '.zip')
 Compress-Archive -LiteralPath $stage -DestinationPath $zip -CompressionLevel Optimal
+Write-Output "Version (from CMakeLists.txt): $appVersion"
 Write-Output "Portable development folder: $stage"
 Write-Output "Archive: $zip"
 Get-FileHash -LiteralPath $zip -Algorithm SHA256

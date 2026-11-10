@@ -9,6 +9,12 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ### Added
 
+- **Windows packaging refresh** (M6, Windows part): `docs/THIRD_PARTY.md` (Qt modules and
+  LGPLv3 obligations, SQLite, MSVC runtime, upstream Apache-2.0/CC0/rule licences, optional
+  YARA-X) shipped as `THIRD-PARTY-NOTICES.md` with a Start menu shortcut; `package.ps1` and
+  `installer.ps1` take the version from `CMakeLists.txt`, the package drops the unused ODBC,
+  PostgreSQL and Mimer Qt SQL drivers, and the installer script documents that the app creates
+  no scheduled task. Unsigned; installer compiled but not run; Linux/Android/Apple still open.
 - **UI polish** (M24): a themed title bar replaces the white Windows caption, with round
   minimize, maximize/restore and close buttons, the app name, breadcrumb, a search box
   with a Ctrl K hint, the theme toggle, Limited mode and notifications in one row. A native
