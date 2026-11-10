@@ -9,6 +9,16 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ### Added
 
+- **UI polish** (M24): a themed title bar replaces the white Windows caption, with round
+  minimize, maximize/restore and close buttons, the app name, breadcrumb, a search box
+  with a Ctrl K hint, the theme toggle, Limited mode and notifications in one row. A native
+  event filter keeps drag, double-click maximize, resize borders, Aero Snap and the
+  maximize-button hit test for Windows 11 snap layouts, and sizes the maximized window to
+  the work area. The command palette is fuzzy and grouped (Recent, Pages, Actions, Scans,
+  Settings) and Ctrl+K works from a text field. New Compact density setting; tighter
+  sidebar, card and gap sizes; Windows paths use backslashes everywhere; the person icon
+  moved to Settings > About. Offscreen smoke-test crash traced to the missing
+  `qoffscreen.dll` in the deployed `platforms\` folder (not an app defect).
 - **System repairs and guided repair** (M23): a separate Repairs section on the
   System health page with four allow-listed repairs (DISM `/RestoreHealth`, with an
   optional validated local `/Source` plus `/LimitAccess`; `sfc /scannow`; `chkdsk X: /f`

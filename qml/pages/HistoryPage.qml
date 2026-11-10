@@ -59,7 +59,7 @@ PageFrame {
             ColumnLayout {
                 required property var modelData
                 Layout.fillWidth: true; spacing: Theme.spacing4
-                UiText { text: modelData.path || ""; mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
+                UiText { text: Format.nativePath(modelData.path || ""); mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
                 UiText { text: [Format.date(modelData.observed),modelData.rule,modelData.verdict,modelData.explanation].filter(Boolean).join(" · "); color: Theme.textSecondary; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
             }
         }

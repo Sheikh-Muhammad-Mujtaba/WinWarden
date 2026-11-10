@@ -58,6 +58,7 @@ class UiState final : public QObject {
     Q_PROPERTY(QObject* files READ files CONSTANT)
     Q_PROPERTY(QObject* findings READ findings CONSTANT)
     Q_PROPERTY(bool reducedMotion READ reducedMotion WRITE setReducedMotion NOTIFY preferencesChanged)
+    Q_PROPERTY(bool compactDensity READ compactDensity WRITE setCompactDensity NOTIFY preferencesChanged)
     Q_PROPERTY(bool startPaused READ startPaused WRITE setStartPaused NOTIFY preferencesChanged)
     Q_PROPERTY(bool reuseHashes READ reuseHashes WRITE setReuseHashes NOTIFY preferencesChanged)
     Q_PROPERTY(int maxHashWorkers READ maxHashWorkers WRITE setMaxHashWorkers NOTIFY preferencesChanged)
@@ -69,6 +70,8 @@ public:
     QObject* files() { return &files_; }
     QObject* findings() { return &findings_; }
     bool reducedMotion() const { return reduced_motion_; }
+    bool compactDensity() const { return compact_density_; }
+    void setCompactDensity(bool value);
     bool startPaused() const { return start_paused_; }
     void setReducedMotion(bool value);
     void setStartPaused(bool value);
@@ -89,7 +92,7 @@ signals:
     void systemChanged();
     void stallsChanged();
 private:
-    bool persist_, reduced_motion_ = false, start_paused_ = false, reuse_hashes_ = true;
+    bool persist_, reduced_motion_ = false, compact_density_ = false, start_paused_ = false, reuse_hashes_ = true;
     int max_hash_workers_ = 0;
     QVariantMap system_;
     QTimer heartbeat_;

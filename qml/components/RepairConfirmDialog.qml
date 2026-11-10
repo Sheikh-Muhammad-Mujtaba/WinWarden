@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
 import ".."
+import "Format.js" as Format
 // The one confirmation every Windows repair uses (PLAN.md section 14, AGENTS.md "Windows repair
 // tools"): the exact command, what it changes, time, network use, restart implications, whether it
 // can be stopped, and the answers the app gives to the tool's questions. Every fact comes from the
@@ -98,7 +99,7 @@ Dialog {
                         onValueModified: { control.sourceIndex = value; control.refresh() }
                     }
                 }
-                UiText { visible: control.sourcePath !== ""; text: control.sourcePath; mono: true; font.pixelSize: Theme.caption; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
+                UiText { visible: control.sourcePath !== ""; text: Format.nativePath(control.sourcePath); mono: true; font.pixelSize: Theme.caption; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
                 UiText {
                     visible: control.sourceKind !== "none"
                     text: qsTr("Use an image of the same Windows version and edition. The image index picks the edition (DISM /Get-WimInfo lists them). The path must be on a local drive and contain no spaces.")

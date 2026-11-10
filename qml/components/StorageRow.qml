@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import ".."
+import "Format.js" as Format
 // One file or folder in the Storage usage lists: name, size, full path and share.
 // A Column with direct width bindings (not a ColumnLayout): a long unbroken path has a huge
 // implicit width, and layout timing during delegate reuse let it overflow the window.
@@ -38,7 +39,7 @@ Column {
         IconButton { size: "sm"; iconName: "external-link"; label: qsTr("Show in File Explorer"); onClicked: root.reveal() }
         IconButton { size: "sm"; iconName: "copy"; label: qsTr("Copy path"); onClicked: root.copy() }
     }
-    UiText { text: root.path; mono: true; color: Theme.textSecondary; font.pixelSize: Theme.caption; width: parent.width; wrapMode: Text.WrapAnywhere }
+    UiText { text: Format.nativePath(root.path); mono: true; color: Theme.textSecondary; font.pixelSize: Theme.caption; width: parent.width; wrapMode: Text.WrapAnywhere }
     UiText { visible: text !== ""; text: root.detail; color: Theme.textMuted; font.pixelSize: Theme.caption; width: parent.width }
     ShareBar { value: root.share; width: parent.width }
     Item { implicitHeight: Theme.spacing8 }

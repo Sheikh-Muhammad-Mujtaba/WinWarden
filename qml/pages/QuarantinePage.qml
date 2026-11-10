@@ -31,7 +31,7 @@ PageFrame {
                 Layout.fillWidth: true; spacing: Theme.spacing12
                 RowLayout { Layout.fillWidth: true
                     AppIcon { name: "archive" }
-                    UiText { text: modelData.path || qsTr("Vault record"); mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
+                    UiText { text: Format.nativePath(modelData.path || qsTr("Vault record")); mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
                     Badge { text: modelData.state || ""; kind: modelData.state === "recovery_required" ? "warning" : "info" }
                 }
                 UiText { text: modelData.sha256 || ""; mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }

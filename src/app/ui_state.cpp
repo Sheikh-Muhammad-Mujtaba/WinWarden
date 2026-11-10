@@ -155,6 +155,7 @@ UiState::UiState(bool persist, QAbstractListModel* files, QAbstractListModel* fi
     : QObject(parent), persist_(persist), review_rows_(findings, reports, this), files_(files, this), findings_(&review_rows_, this) {
     if (persist_) {
         reduced_motion_ = QSettings().value("appearance/reducedMotion", false).toBool();
+        compact_density_ = QSettings().value("appearance/compactDensity", false).toBool();
         start_paused_ = QSettings().value("scan/startPaused", false).toBool();
         reuse_hashes_ = QSettings().value("performance/reuseHashes", true).toBool();
         max_hash_workers_ = std::clamp(QSettings().value("performance/maxHashWorkers", 0).toInt(), 0, kMaxWorkerSetting);
@@ -204,6 +205,12 @@ void UiState::setReducedMotion(bool value) {
     if (persist_) QSettings().setValue("appearance/reducedMotion", value);
     emit preferencesChanged();
 }
+void UiState::setCompactDensity(bool value) {
+    if (compact_density_ == value) return;
+    compact_density_ = value;
+    if (persist_) QSettings().setValue("appearance/compactDensity", value);
+    emit preferencesChanged();
+}
 void UiState::setStartPaused(bool value) {
     if (start_paused_ == value) return;
     start_paused_ = value;
@@ -214,6 +221,6 @@ void UiState::copyText(const QString& text) {
     if (text.isEmpty()) return;
     if (auto* clipboard = QGuiApplication::clipboard()) { clipboard->setText(text); emit copied(); }
 }
-void UiState::resetPreferences() { setReducedMotion(false); setStartPaused(false); setReuseHashes(true); setMaxHashWorkers(0); }
+void UiState::resetPreferences() { setReducedMotion(false); setCompactDensity(false); setStartPaused(false); setReuseHashes(true); setMaxHashWorkers(0); }
 }
 

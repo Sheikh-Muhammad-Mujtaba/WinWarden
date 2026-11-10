@@ -102,6 +102,11 @@ See [PLAN.md](PLAN.md), [docs/UPSTREAM_PARITY.md](docs/UPSTREAM_PARITY.md),
   `chkntfs /x` cancel instruction; the app never restarts the PC). Each repair needs
   a confirmation naming the exact command; repairs cannot be stopped (chkdsk only
   before it starts checking). Real repairs are not yet tested on a VM (M23).
+- Implemented: UI polish (M24): themed title bar with native caption behaviour on
+  Windows (drag, double-click maximize, resize borders, Aero Snap, maximize-button
+  snap-layouts hit test), header search box and fuzzy Ctrl+K command palette,
+  Comfortable/Compact density, tighter spacing and type scale, backslash paths everywhere.
+  Snap layouts, multi-monitor DPI moves and maximized insets are not yet checked by hand (M24).
 
 ## Build the portable core now (Windows)
 

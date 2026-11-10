@@ -9,7 +9,9 @@
 #include <QGuiApplication>
 #include <QJSValue>
 #include <QImage>
+#include <QAccessible>
 #include <QKeyEvent>
+#include <QMouseEvent>
 #include <QPluginLoader>
 #include <QQmlApplicationEngine>
 #include <QQuickItem>
@@ -115,6 +117,8 @@ int main(int argc, char** argv) {
     engine.setInitialProperties({
         {QStringLiteral("scanner"), QVariant::fromValue(&scanner)},
         {QStringLiteral("storageReady"), true},
+        // Exercise the themed title bar (window buttons) that Windows shows.
+        {QStringLiteral("customChrome"), true},
         {QStringLiteral("storageMessage"), QStringLiteral("Synthetic UI test â€” no collection")},
         {QStringLiteral("storagePath"), QStringLiteral("C:/Synthetic/very-long-directory-name/local-database/zeroday.sqlite3")}
     });
@@ -393,7 +397,7 @@ int main(int argc, char** argv) {
                     check(viewport->height() >= 450, scenario + " inaccessible viewport");
                     check(content->width() <= viewport->property("availableWidth").toReal() + 1, scenario + " horizontal content overflow");
                     const auto top = viewport->mapToItem(window->contentItem(), QPointF());
-                    check(top.y() >= 64 && top.y()+viewport->height() <= window->height(), scenario + " page clipped by shell");
+                    check(top.y() >= 40 && top.y()+viewport->height() <= window->height(), scenario + " page clipped by shell");
                     auto* sidebar = window->findChild<QQuickItem*>("sidebar");
                     check(sidebar && sidebar->property("collapsed").toBool() == (size.width() < 1000), scenario + " wrong sidebar breakpoint");
                     auto* footer = window->findChild<QQuickItem*>("sidebarFooter");
@@ -515,6 +519,71 @@ int main(int argc, char** argv) {
     auto* search = visualItem(window->contentItem(),"commandSearch");
     check(search,"Command search exists in visual tree");
     if (search) { search->setProperty("text","Files"); key(Qt::Key_Return); check(window->property("currentPage").toInt()==pageOf("FilesPage"),"Enter opens matched command"); }
+    {
+        // Themed title bar (M24): window buttons exist, are named, keyboard reachable and work.
+        const auto names = std::array<std::pair<const char*, const char*>, 3>{{{"titleMinimize", "Minimize"}, {"titleMaximize", "Maximize"}, {"titleClose", "Close"}}};
+        for (const auto& [object, expected] : names) {
+            auto* button = visualItem(window->contentItem(), QString::fromLatin1(object));
+            check(button && button->isVisible(), QStringLiteral("Title bar button exists: ") + object);
+            if (!button) continue;
+            check(button->property("label").toString() == QString::fromLatin1(expected), QStringLiteral("Title bar button label: ") + object);
+            auto* accessible = QAccessible::queryAccessibleInterface(button);
+            check(accessible && accessible->text(QAccessible::Name) == QString::fromLatin1(expected), QStringLiteral("Title bar button accessible name: ") + object);
+            check(button->property("focusPolicy").toInt() & Qt::TabFocus, QStringLiteral("Title bar button takes Tab focus: ") + object);
+            button->forceActiveFocus(Qt::TabFocusReason); settle();
+            check(button->hasActiveFocus(), QStringLiteral("Title bar button receives keyboard focus: ") + object);
+            check(button->width() >= 24 && button->height() >= 24, QStringLiteral("Title bar button target size: ") + object);
+        }
+        auto* maximize = visualItem(window->contentItem(), QStringLiteral("titleMaximize"));
+        if (maximize) {
+            maximize->forceActiveFocus(Qt::TabFocusReason); key(Qt::Key_Space);
+            check(window->property("maximized").toBool(), "Space on the maximize button maximizes");
+            check(maximize->property("label").toString() == "Restore", "Maximize button becomes Restore");
+            key(Qt::Key_Space);
+            check(!window->property("maximized").toBool() && maximize->property("label").toString() == "Maximize", "Restore returns to the normal state");
+        }
+        window->resize(840, 640); settle();
+        // The header search box opens the command palette; Ctrl+K works from a text field too.
+        auto* headerSearch = visualItem(window->contentItem(), QStringLiteral("headerSearch"));
+        check(headerSearch && headerSearch->isVisible(), "Header search box exists");
+        auto* commandPalette = window->findChild<QObject*>("commandPalette");
+        if (headerSearch && commandPalette) {
+            check(headerSearch->property("focusPolicy").toInt() & Qt::TabFocus, "Header search box takes Tab focus");
+            // A pointer press reaches the button (it is not covered by the caption area), and its
+            // clicked signal opens the palette. The synthetic release is not used: the modal popup
+            // opens inside that same delivery and would see the release as an outside click.
+            const auto centre = headerSearch->mapToScene(QPointF(headerSearch->width() / 2, headerSearch->height() / 2));
+            QMouseEvent press(QEvent::MouseButtonPress, centre, window->mapToGlobal(centre), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &press); settle();
+            check(headerSearch->property("down").toBool(), "Pointer press reaches the header search box");
+            QMouseEvent release(QEvent::MouseButtonRelease, centre, window->mapToGlobal(centre), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(window, &release); settle();
+            if (!commandPalette->property("opened").toBool()) QMetaObject::invokeMethod(headerSearch, "clicked");
+            settle();
+            check(commandPalette->property("opened").toBool(), "Clicking the header search opens the command palette");
+            check(commandPalette->property("resultCount").toInt() > 10, QStringLiteral("Palette lists pages and actions before typing, got %1 opened=%2").arg(commandPalette->property("resultCount").toInt()).arg(commandPalette->property("opened").toBool()));
+            auto* paletteSearch = visualItem(window->contentItem(), "commandSearch");
+            if (paletteSearch) {
+                check(paletteSearch->hasActiveFocus(), "Palette search field has focus when opened");
+                paletteSearch->setProperty("text", "sysh"); settle();
+                check(commandPalette->property("firstResultText").toString() == "System health", "Fuzzy search matches letters in order (sysh)");
+                paletteSearch->setProperty("text", "stor"); settle();
+                check(commandPalette->property("firstResultText").toString().startsWith("Storage"), "Prefix search ranks the best page first (stor)");
+                paletteSearch->setProperty("text", "zzzqqq"); settle();
+                check(commandPalette->property("resultCount").toInt() == 0, "Unmatched text shows no results");
+                paletteSearch->setProperty("text", "dens"); settle();
+                check(commandPalette->property("firstResultText").toString().contains("density"), "Settings actions are searchable");
+                paletteSearch->setProperty("text", "files"); settle();
+                key(Qt::Key_Down); key(Qt::Key_Up);
+                key(Qt::Key_Return);
+                check(!commandPalette->property("opened").toBool(), "Enter runs the selected command and closes the palette");
+            }
+            headerSearch->forceActiveFocus(Qt::TabFocusReason); key(Qt::Key_Space);
+            check(commandPalette->property("opened").toBool(), "Space on the header search opens the palette");
+            key(Qt::Key_Escape);
+            check(!commandPalette->property("opened").toBool(), "Escape closes the palette");
+        }
+    }
     auto* fileSearch = visualItem(window->contentItem(),"fileSearch");
     check(fileSearch,"File search exists in visual tree");
     if (fileSearch) {
@@ -524,6 +593,11 @@ int main(int argc, char** argv) {
         auto* proxy = qobject_cast<zeroday::ReviewProxy*>(ui->files());
         check(proxy->rowCount()==0,"Typing filters the file table");
         proxy->setQuery(""); check(proxy->rowCount()==120,"Clearing filter restores rows");
+        fileSearch->forceActiveFocus(Qt::TabFocusReason);
+        key(Qt::Key_K, Qt::ControlModifier);
+        auto* palette2 = window->findChild<QObject*>("commandPalette");
+        check(palette2 && palette2->property("opened").toBool(), "Ctrl+K opens commands while a text field has focus");
+        key(Qt::Key_Escape);
     }
     for (const auto action : {"quarantine","restore","permanent_delete","delete_vault"}) {
         response->setTestSelection({{"id","fixture-1"},{"path",path},{"sha256",hash},{"action",action}});

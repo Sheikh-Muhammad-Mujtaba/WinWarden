@@ -193,7 +193,8 @@ if(ZERODAY_BUILD_GUI)
     # Qt Widgets is linked into the executable only, for QSystemTrayIcon (Windows tray and
     # pop-ups, PLAN.md §13). The backend and the test runners stay widget-free.
     find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets)
-    qt_add_executable(zeroday_scanner src/app/main.cpp src/app/tray.cpp src/app/tray.hpp)
+    qt_add_executable(zeroday_scanner src/app/main.cpp src/app/tray.cpp src/app/tray.hpp
+        src/app/window_chrome.cpp src/app/window_chrome.hpp)
     set_source_files_properties(qml/Main.qml PROPERTIES QT_RESOURCE_ALIAS Main.qml)
     set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE QT_RESOURCE_ALIAS Theme.qml)
     file(GLOB_RECURSE zeroday_qml CONFIGURE_DEPENDS qml/*.qml qml/*.js)
@@ -238,6 +239,7 @@ if(ZERODAY_BUILD_GUI)
     set_target_properties(zeroday_scanner PROPERTIES WIN32_EXECUTABLE TRUE)
     if(WIN32)
         target_sources(zeroday_scanner PRIVATE assets/brand/zeroday.rc)
+        target_link_libraries(zeroday_scanner PRIVATE dwmapi user32 shell32)
     endif()
     if(MSVC)
         target_compile_options(zeroday_scanner PRIVATE /W4 /permissive- /utf-8)

@@ -701,8 +701,10 @@ int main(int argc, char** argv) {
         proxy->setQuery("no match"); check(proxy->rowCount()==0,"Empty filtered result");
         check(zeroday::ReviewRows::normalize({{"verdict","known_malicious"}}).value("severity")=="High", "Published content match priority");
         check(zeroday::ReviewRows::normalize({{"verdict","needs_review"}}).value("severity")=="Medium", "Heuristic remains review priority");
-        ui->setReducedMotion(true); ui->setStartPaused(true); ui->resetPreferences();
-        check(!ui->reducedMotion() && !ui->startPaused(), "Reset presentation preferences");
+        ui->setReducedMotion(true); ui->setStartPaused(true); ui->setCompactDensity(true);
+        check(ui->compactDensity(), "Compact density can be switched on");
+        ui->resetPreferences();
+        check(!ui->reducedMotion() && !ui->startPaused() && !ui->compactDensity(), "Reset presentation preferences");
         check(zeroday::ReviewRows::normalize({{"verdict","unclassified"},{"tier","heuristic-info"}}).value("severity")=="Info",
               "Signed system-file note is informational");
         check(zeroday::ReviewRows::normalize({{"verdict","needs_review"},{"trusted",true}}).value("severity")=="Trusted",

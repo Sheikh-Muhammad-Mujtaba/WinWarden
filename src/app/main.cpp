@@ -4,6 +4,7 @@
 #include <QSettings>
 #include <QApplication>
 #include "app/tray.hpp"
+#include "app/window_chrome.hpp"
 #include <memory>
 #include <QIcon>
 #include <QQmlApplicationEngine>
@@ -12,6 +13,7 @@
 #include <QSGRendererInterface>
 #include <QVariant>
 #include <QVariantMap>
+#include <QGuiApplication>
 #include <QDir>
 #include <QLockFile>
 #include <QStandardPaths>
@@ -76,7 +78,10 @@ int main(int argc, char* argv[]) {
         {QStringLiteral("scanner"), QVariant::fromValue(&scanner)},
         {QStringLiteral("storageReady"), database.ready},
         {QStringLiteral("storageMessage"), database.message},
-        {QStringLiteral("storagePath"), database.path},
+        {QStringLiteral("storagePath"), QDir::toNativeSeparators(database.path)},
+        // Themed title bar with native caption behaviour; other platforms keep the system frame.
+        {QStringLiteral("customChrome"), zeroday::WindowChrome::supported()},
+        {QStringLiteral("waitForChrome"), zeroday::WindowChrome::supported()},
         // "Start with Windows" launches with --background: hidden in the tray, never without a tray icon.
         {QStringLiteral("startMinimized"), hasArgument(argc, argv, "--background") && !smokeTest && zeroday::TrayController::available()}
     });
@@ -84,6 +89,15 @@ int main(int argc, char* argv[]) {
                      &application, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
     scanner.notificationCenter().setTrayAvailable(!smokeTest && zeroday::TrayController::available());
     engine.loadFromModule(QStringLiteral("ZeroDayScanner"), QStringLiteral("Main"));
+    // Install the native caption handling before the window is first shown, then reveal it.
+    std::unique_ptr<zeroday::WindowChrome> chrome;
+    if (zeroday::WindowChrome::supported() && !engine.rootObjects().isEmpty()) {
+        if (auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first())) {
+            chrome = std::make_unique<zeroday::WindowChrome>(window);
+            chrome->apply();
+            window->setProperty("waitForChrome", false);
+        }
+    }
     std::unique_ptr<zeroday::TrayController> tray;
     if (!smokeTest && zeroday::TrayController::available() && !engine.rootObjects().isEmpty())
         tray = std::make_unique<zeroday::TrayController>(scanner, engine.rootObjects().first());

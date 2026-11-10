@@ -56,7 +56,7 @@ Column {
         IconButton { visible: root.isFolder; size: "sm"; iconName: "external-link"; label: qsTr("Show in File Explorer"); onClicked: if (!root.controller.reveal(root.path)) root.app.notify(root.controller.status) }
         IconButton { size: "sm"; iconName: "copy"; label: qsTr("Copy path"); onClicked: root.app.scanner.ui.copyText(root.path) }
     }
-    UiText { text: root.path; mono: true; width: parent.width; wrapMode: Text.WrapAnywhere }
+    UiText { text: Format.nativePath(root.path); mono: true; width: parent.width; wrapMode: Text.WrapAnywhere }
     UiText {
         width: parent.width; color: Theme.textSecondary; font.pixelSize: Theme.caption; wrapMode: Text.WordWrap
         text: root.kindLabel + " · " + root.location

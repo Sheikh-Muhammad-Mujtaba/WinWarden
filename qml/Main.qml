@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Window
 import "components"
 ApplicationWindow {
     id: root
@@ -9,6 +10,13 @@ ApplicationWindow {
     required property string storageMessage
     required property string storagePath
     property bool startMinimized: false
+    // Windows: the title bar is drawn here and src/app/window_chrome.cpp supplies the native
+    // caption behaviour (drag, snap, resize edges). Otherwise the normal system frame is used.
+    property bool customChrome: false
+    property bool waitForChrome: false
+    property bool chromeMaxHover: false
+    property bool chromeMaxPressed: false
+    readonly property bool maximized: visibility === Window.Maximized
     readonly property var investigation: scanner.investigation
     readonly property var response: scanner.response
     readonly property bool busy: scanner.running || investigation.busy || response.busy
@@ -35,6 +43,7 @@ ApplicationWindow {
         {title: qsTr("History"), icon: "clock", file: "HistoryPage", group: qsTr("Records")},
         {title: qsTr("Settings"), icon: "settings", file: "SettingsPage", group: qsTr("Settings")}
     ]
+    function toggleMaximized() { if (maximized) showNormal(); else showMaximized() }
     function openPage(file) {
         const index = pages.findIndex(page => page.file === file)
         if (index >= 0) currentPage = index
@@ -42,12 +51,13 @@ ApplicationWindow {
     title: qsTr("ZeroDay Scanner")
     width: Theme.initialWidth; height: Theme.initialHeight
     minimumWidth: Theme.minWidth; minimumHeight: Theme.minHeight
-    visible: !startMinimized
+    visible: !startMinimized && !waitForChrome
     color: Theme.background
     font.family: Theme.sans
     font.pixelSize: Theme.body
     Binding { target: Theme; property: "dark"; value: root.darkMode }
     Binding { target: Theme; property: "reducedMotion"; value: root.scanner.ui.reducedMotion }
+    Binding { target: Theme; property: "compactDensity"; value: root.scanner.ui.compactDensity }
     function notify(message, label, action) { toast.show(message, label, action) }
     function chooseFolder() { dialogs.chooseFolder() }
     function exportReport() { dialogs.exportReport() }
@@ -113,25 +123,33 @@ ApplicationWindow {
             else root.notify(message)
         }
     }
-    RowLayout {
+    ColumnLayout {
         anchors.fill: parent; spacing: 0
-        AppSidebar { id: sidebar; objectName: "sidebar"; app: root; collapsed: root.width < Theme.sidebarCollapse; Layout.fillHeight: true }
-        ColumnLayout {
+        AppHeader { app: root; Layout.fillWidth: true }
+        RowLayout {
             Layout.fillWidth: true; Layout.fillHeight: true; spacing: 0
-            AppHeader { app: root; Layout.fillWidth: true }
-            InlineBanner { visible: !root.storageReady; text: root.storageMessage; kind: "danger"; Layout.fillWidth: true; Layout.leftMargin: Theme.spacing24; Layout.rightMargin: Theme.spacing24 }
-            Loader {
-                id: pageLoader; objectName: "pageLoader"
-                Layout.fillWidth: true; Layout.fillHeight: true
-                Layout.margins: Theme.spacing24
-                Layout.topMargin: Theme.spacing16
-                function loadPage() { setSource("pages/" + root.pages[root.currentPage].file + ".qml", {app: root}) }
-                Component.onCompleted: loadPage()
-                Connections { target: root; function onCurrentPageChanged() { pageLoader.loadPage() } }
-                onLoaded: pageFade.restart()
-                NumberAnimation { id: pageFade; target: pageLoader; property: "opacity"; from: Theme.reducedMotion ? 1 : Theme.half; to: 1; duration: Theme.base; easing.type: Theme.ease }
+            AppSidebar { id: sidebar; objectName: "sidebar"; app: root; collapsed: root.width < Theme.sidebarCollapse; Layout.fillHeight: true }
+            ColumnLayout {
+                Layout.fillWidth: true; Layout.fillHeight: true; spacing: 0
+                InlineBanner { visible: !root.storageReady; text: root.storageMessage; kind: "danger"; Layout.fillWidth: true; Layout.margins: Theme.pagePadding; Layout.bottomMargin: 0 }
+                Loader {
+                    id: pageLoader; objectName: "pageLoader"
+                    Layout.fillWidth: true; Layout.fillHeight: true
+                    Layout.margins: Theme.pagePadding
+                    Layout.topMargin: Theme.spacing16
+                    function loadPage() { setSource("pages/" + root.pages[root.currentPage].file + ".qml", {app: root}) }
+                    Component.onCompleted: loadPage()
+                    Connections { target: root; function onCurrentPageChanged() { pageLoader.loadPage() } }
+                    onLoaded: pageFade.restart()
+                    NumberAnimation { id: pageFade; target: pageLoader; property: "opacity"; from: Theme.reducedMotion ? 1 : Theme.half; to: 1; duration: Theme.base; easing.type: Theme.ease }
+                }
             }
         }
+    }
+    // Thin outline for the frameless window (the system draws none once the caption is gone).
+    Rectangle {
+        anchors.fill: parent; color: Theme.transparent; border.color: Theme.border; border.width: Theme.hairline
+        visible: root.customChrome && !root.maximized; z: 1000
     }
     WorkspaceDialogs { id: dialogs; app: root }
     BatchConfirmDialog { id: batchRemoval; app: root }

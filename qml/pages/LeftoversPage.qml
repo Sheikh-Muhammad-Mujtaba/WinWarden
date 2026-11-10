@@ -141,7 +141,7 @@ PageFrame {
                 Layout.fillWidth: true; spacing: Theme.spacing4
                 RowLayout {
                     Layout.fillWidth: true
-                    UiText { text: modelData.path; mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
+                    UiText { text: Format.nativePath(modelData.path); mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
                     AppButton {
                         text: qsTr("Restore"); iconName: "rotate-ccw"; size: "sm"
                         enabled: !page.app.scanner.removal.busy
@@ -164,7 +164,7 @@ PageFrame {
         message: qsTr("The key is re-created from its verified backup. If a key with this name exists again, nothing is changed.")
         confirmText: qsTr("Restore"); variant: "primary"
         canConfirm: !page.app.scanner.removal.busy && !!entry.id
-        UiText { text: restoreConfirm.entry.path || ""; mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
+        UiText { text: Format.nativePath(restoreConfirm.entry.path || ""); mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
         onConfirmed: if (!page.app.scanner.removal.restore(entry.id)) page.app.notify(page.app.scanner.removal.status)
     }
     Item { Layout.fillWidth: true; implicitHeight: Theme.spacing24 }

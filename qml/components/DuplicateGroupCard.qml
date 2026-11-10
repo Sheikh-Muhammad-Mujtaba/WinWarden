@@ -54,7 +54,7 @@ ColumnLayout {
                 IconButton { size: "sm"; iconName: "external-link"; label: qsTr("Show in File Explorer"); onClicked: if (!root.controller.reveal(copyRow.modelData.path)) root.app.notify(root.controller.status) }
                 IconButton { size: "sm"; iconName: "copy"; label: qsTr("Copy path"); onClicked: root.app.scanner.ui.copyText(copyRow.modelData.path) }
             }
-            UiText { text: copyRow.modelData.path; mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
+            UiText { text: Format.nativePath(copyRow.modelData.path); mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
             Flow {
                 Layout.fillWidth: true; spacing: Theme.spacing8
                 UiText { text: qsTr("Modified %1 · created %2").arg(copyRow.modelData.modified || "—").arg(copyRow.modelData.created || "—"); color: Theme.textSecondary; font.pixelSize: Theme.caption }

@@ -22,6 +22,6 @@ ScrollView {
         id: body; objectName: "pageContent"
         x: Math.max(0, (root.availableWidth - width) / 2)
         width: Math.min(root.availableWidth, Theme.contentMax)
-        spacing: Theme.spacing24
+        spacing: Theme.sectionGap
     }
 }

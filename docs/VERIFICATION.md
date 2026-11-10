@@ -6,6 +6,53 @@ Verification results are recorded after execution below. An unexecuted check is
 not a pass. Qt 6.8.3 MSVC x64 is now installed locally and the desktop target
 has been built, linted, deployed, and startup-smoke tested.
 
+## M24 UI polish — 2026-11-10
+
+Branch `feat/m24-ui-polish`. Presentation and window chrome only; no feature behaviour, file action or
+C++ policy changed. No compiler warnings (MSVC /W4 /permissive-). Full run `build.ps1 -Preset desktop-release
+-QtRoot C:/Qt/6.8.3/msvc2022_64` (no filter, with deploy): CTest 16/16 passed, including
+backend_synthetic_fixtures (25,260 assertions, 0 failures; about 45 s; one new check for the density
+preference and its reset) and the four responsive QML runs (layout, high DPI 150 %, 125 %, 200 %; about
+137-155 s each; 544 page/theme/size/data scenarios per run, 0 failures). `python tests/test_ui_contrast.py`:
+70 text pairs pass AA, minimum 4.95:1 (Theme colours unchanged). `python tests/test_schema.py` OK (no
+schema change). `zeroday_scanner.exe --smoke-test` after the deploying build exited 0.
+
+New UI tests (in the layout runs, so at 100/125/150/200 %): the three title bar buttons exist, are visible,
+have the labels and accessible names Minimize / Maximize / Close, take Tab focus, receive keyboard focus and
+are at least 24 px; Space on the maximize button maximizes, the button then reads Restore, and Space
+restores; the header search box exists and takes Tab focus, a pointer press reaches it, its clicked signal
+opens the command palette, Space on it opens the palette, Escape closes it; the palette lists more than
+10 entries before typing, "sysh" ranks System health first, "stor" ranks a Storage page first, nonsense text
+shows nothing, "dens" finds the density setting, Enter runs and closes; Ctrl+K opens the palette while the
+file filter text field has focus. The existing page-clipping check was relaxed from 64 to 40 px for the
+shorter title bar. The inspection pass (text overflow and clipping) now also covers the title bar.
+
+Smoke-test investigation: the deployed `build\desktop-release\platforms\` folder contains only
+`qwindows.dll`. With `QT_QPA_PLATFORM=offscreen` Qt cannot load a platform plugin and aborts (fail-fast,
+0xC0000409) before any application code runs. Setting `QT_QPA_PLATFORM_PLUGIN_PATH` to the kit's
+`plugins\platforms` (which has `qoffscreen.dll`) makes the same exe exit 0. Not an app defect (the smoke test
+creates no tray icon); no code change. The UI test runners load the offscreen plugin from the kit explicitly.
+
+Real-window checks done by hand on this Windows 10 machine (125 % display scale, one monitor, normal
+launch with `--no-elevate`): the themed title bar renders and the window opens without the system caption;
+WM_NCHITTEST (sent to the window) returned caption for the free title bar area and the logo, client for the
+search box, bell and sidebar, the maximize-button code over the maximize button, and the resize codes on the
+left edge, top edge and top-left corner; clicking Maximize filled the work area above the taskbar and the icon
+changed to Restore; clicking Restore returned to the previous size; double-clicking the free title bar area
+maximized; clicking Close exited the process. A first build crashed on the maximize click (the event
+filter wrote through a null result pointer for posted non-client messages); fixed and re-checked.
+
+Not verified (needs a human): the Windows 11 snap layouts flyout on hovering the maximize button; Aero Snap by
+dragging the caption to a screen edge or corner and Win+Arrow snapping; dragging the caption (the synthetic
+drag used here did not move any window, so title bar dragging itself was only confirmed through the hit-test
+result); resizing by dragging the borders and corners; the system menu on right-click of the caption;
+moving the window between monitors with different scaling; maximized insets on real displays, multiple
+monitors and with an auto-hide taskbar on each edge; the 1 px DWM frame, shadow and (Windows 11) rounded
+corners on both Windows 10 and 11; the maximized and restored look with the taskbar on the top or sides;
+screen reader announcements of the title bar buttons; high-contrast mode; an elevated (administrator) run;
+before/after screenshots at all eight sizes and three scales; the Compact density look on every page; and
+the findings-list lag (not changed in this milestone).
+
 ## M23 System repairs and guided wizard — 2026-11-10
 
 Branch `feat/m23-repairs`. No compiler warnings in the changed files (the touched sources

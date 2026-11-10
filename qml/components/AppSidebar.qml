@@ -16,13 +16,8 @@ Rectangle {
         else if (bottom > navList.contentY + navList.height) navList.contentY = bottom - navList.height
     }
     ColumnLayout {
-        anchors.fill: parent; anchors.margins: Theme.spacing12
+        anchors.fill: parent; anchors.margins: Theme.spacing8
         spacing: Theme.spacing4
-        RowLayout {
-            Layout.fillWidth: true; Layout.preferredHeight: Theme.header
-            Image { source: "qrc:/brand/zeroday-mark.png"; sourceSize.width: Theme.spacing48 * 2; sourceSize.height: Theme.spacing48 * 2; fillMode: Image.PreserveAspectFit; Layout.preferredWidth: Theme.spacing48; Layout.preferredHeight: Theme.spacing48; Accessible.ignored: true }
-            UiText { visible: !root.collapsed; text: qsTr("ZeroDay\nScanner"); font.pixelSize: Theme.subtitle; font.weight: Theme.semibold; Layout.fillWidth: true }
-        }
         // Scrolls when the window is too short for every page and group heading.
         Flickable {
             id: navList
@@ -44,11 +39,11 @@ Rectangle {
                         UiText {
                             visible: !root.collapsed && entry.startsGroup
                             text: entry.modelData.group.toUpperCase(); font.pixelSize: Theme.caption; color: Theme.textMuted
-                            Layout.fillWidth: true; topPadding: Theme.spacing8; bottomPadding: Theme.spacing4; leftPadding: Theme.spacing12
+                            Layout.fillWidth: true; topPadding: Theme.spacing12; bottomPadding: Theme.spacing4; leftPadding: Theme.spacing12
                         }
                         SidebarItem {
                             objectName: "nav" + entry.index
-                            Layout.fillWidth: true; implicitHeight: Theme.buttonMd
+                            Layout.fillWidth: true; implicitHeight: Theme.navRow
                             label: entry.modelData.title; iconName: entry.modelData.icon
                             collapsed: root.collapsed; selected: root.app.currentPage === entry.index
                             count: entry.modelData.file === "FindingsPage" ? root.app.scanner.ui.findings.count : 0

@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import ".."
 import "../components"
+import "../components/Format.js" as Format
 PageFrame {
     id: page
     required property var app
@@ -41,7 +42,7 @@ PageFrame {
                 contentItem: ColumnLayout {
                     id: body; spacing: Theme.spacing8
                     RowLayout { Layout.fillWidth: true
-                        UiText { text: (row.modelData.process || qsTr("Process path unavailable")) + " · PID " + row.modelData.pid; mono: true; Layout.fillWidth: true; elide: Text.ElideMiddle; wrapMode: Text.NoWrap }
+                        UiText { text: Format.nativePath(row.modelData.process || qsTr("Process path unavailable")) + " · PID " + row.modelData.pid; mono: true; Layout.fillWidth: true; elide: Text.ElideMiddle; wrapMode: Text.NoWrap }
                         Badge { text: row.modelData.protocol + " · " + row.modelData.state; iconName: "activity" }
                     }
                     UiText { text: row.modelData.local + " → " + (row.modelData.remote || qsTr("No remote endpoint")); mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }

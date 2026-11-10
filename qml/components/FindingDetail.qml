@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import ".."
+import "Format.js" as Format
 Panel {
     id: root
     objectName: "findingDetails"
@@ -24,7 +25,7 @@ Panel {
             : qsTr("Marked safe by you on %1%2. It stays recorded; trust covers these exact contents only.").arg(root.entry.trustedUtc || "").arg(root.entry.trustNote ? " · " + root.entry.trustNote : "")
     }
     UiText { text: root.entry.rule || root.entry.indicator || ""; font.weight: Theme.medium; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
-    UiText { text: root.entry.path || ""; mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
+    UiText { text: Format.nativePath(root.entry.path || ""); mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
     UiText { text: qsTr("Evidence"); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true }
     UiText { text: [root.entry.evidence, root.entry.verdict, root.entry.tier].filter(Boolean).join(" · "); Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
     UiText { text: root.entry.explanation || qsTr("Review this artifact alongside the recorded rule and coverage."); Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }

@@ -9,21 +9,21 @@ AppButton {
     property bool selected: false
     property string label: ""
     variant: "ghost"
-    implicitHeight: Theme.buttonLg
+    implicitHeight: Theme.navRow
     tip: collapsed ? label : ""
     Accessible.name: label
     contentItem: RowLayout {
         spacing: Theme.spacing12
         AppIcon { name: control.iconName; color: control.selected ? Theme.accent : Theme.textSecondary; Layout.alignment: Qt.AlignHCenter }
         UiText { text: control.label; visible: !control.collapsed; Layout.fillWidth: true; font.pixelSize: Theme.label; color: control.selected ? Theme.textPrimary : Theme.textSecondary; wrapMode: Text.NoWrap; elide: Text.ElideRight }
-        UiText { text: control.count > 999 ? qsTr("999+") : String(control.count); visible: !control.collapsed && control.count > 0; color: Theme.accent; font.pixelSize: Theme.caption }
+        UiText { text: control.count > 999 ? qsTr("999+") : String(control.count); visible: !control.collapsed && control.count > 0; color: Theme.accent; font.pixelSize: Theme.caption; font.features: { "tnum": 1 } }
     }
     background: Rectangle {
         radius: Theme.radiusSm
         color: control.selected || control.down ? Theme.surfaceHover : control.hovered ? Theme.surfaceRaised : Theme.transparent
         border.width: control.activeFocus ? Theme.focusWidth : 0
         border.color: Theme.accent
-        Rectangle { visible: control.selected; anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; width: Theme.spacing4; height: Theme.spacing24; radius: Theme.radiusSm; color: Theme.accent }
+        Rectangle { visible: control.selected; anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; width: Theme.spacing4; height: Theme.icon; radius: Theme.radiusSm; color: Theme.accent }
         Behavior on color { ColorAnimation { duration: Theme.fast } }
     }
 }

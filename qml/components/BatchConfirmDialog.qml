@@ -81,7 +81,7 @@ Dialog {
                     required property bool registry
                     width: ListView.view.width - Theme.spacing16
                     spacing: Theme.spacing4
-                    UiText { text: path; mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
+                    UiText { text: Format.nativePath(path); mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
                     UiText {
                         Layout.fillWidth: true; color: Theme.textSecondary; font.pixelSize: Theme.caption; wrapMode: Text.Wrap
                         text: [label, registry ? "" : Format.bytes(bytes), plan].filter(part => !!part).join(" · ")
@@ -126,7 +126,7 @@ Dialog {
                 Layout.fillWidth: true
                 from: 0; to: Math.max(1, control.removal.count); value: control.removal.progressDone
             }
-            UiText { visible: control.running; text: control.removal.currentPath; mono: true; color: Theme.textSecondary; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
+            UiText { visible: control.running; text: Format.nativePath(control.removal.currentPath); mono: true; color: Theme.textSecondary; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
             InlineBanner {
                 visible: control.done
                 Layout.fillWidth: true
@@ -157,7 +157,7 @@ Dialog {
                             : modelData.outcome === "skipped" ? qsTr("Skipped") : qsTr("Failed")
                         kind: modelData.outcome === "removed" ? "success" : modelData.outcome === "failed" ? "danger" : "warning"
                     }
-                    UiText { text: modelData.path; mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
+                    UiText { text: Format.nativePath(modelData.path); mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
                     UiText { text: modelData.reason; color: Theme.textSecondary; font.pixelSize: Theme.caption; Layout.fillWidth: true; wrapMode: Text.Wrap }
                 }
             }

@@ -14,6 +14,8 @@ PageFrame {
         ToggleSwitch { text: qsTr("Dark appearance"); checked: page.app.scanner.darkTheme; onToggled: page.app.scanner.darkTheme = checked; Layout.fillWidth: true }
         ToggleSwitch { text: qsTr("Reduce motion"); checked: page.app.scanner.ui.reducedMotion; onToggled: page.app.scanner.ui.reducedMotion = checked; Layout.fillWidth: true }
         UiText { text: qsTr("Reduced motion removes transitions and animated loading indicators."); color: Theme.textSecondary; Layout.fillWidth: true }
+        ToggleSwitch { objectName: "compactDensity"; text: qsTr("Compact density"); checked: page.app.scanner.ui.compactDensity; onToggled: page.app.scanner.ui.compactDensity = checked; Layout.fillWidth: true }
+        UiText { text: qsTr("Compact density tightens row heights, card padding and gaps so more fits on screen. Comfortable is the default."); color: Theme.textSecondary; Layout.fillWidth: true }
     }
     Panel {
         Layout.fillWidth: true
@@ -26,9 +28,18 @@ PageFrame {
         Layout.fillWidth: true
         UiText { text: qsTr("Local workspace"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }
         UiText { text: page.app.storageMessage; color: Theme.textSecondary; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
-        UiText { text: page.app.storagePath; mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
+        UiText { text: Format.nativePath(page.app.storagePath); mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
         UiText { text: qsTr("SQLite stores sensitive paths and findings locally; it is not encrypted. Quarantine objects use Windows user-bound encryption. Manage retained scan records in History."); color: Theme.textSecondary; Layout.fillWidth: true }
         AppButton { text: qsTr("Manage history"); iconName: "clock"; onClicked: page.app.openPage("HistoryPage") }
+    }
+    Panel {
+        objectName: "aboutPanel"
+        Layout.fillWidth: true
+        UiText { text: qsTr("About this workspace"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }
+        UiText { text: qsTr("ZeroDay Scanner 0.1.0-dev · local workspace"); font.weight: Theme.semibold; Layout.fillWidth: true }
+        UiText { text: qsTr("There is no cloud account, sign-in or upload. Everything stays on this device."); color: Theme.textSecondary; Layout.fillWidth: true }
+        UiText { text: qsTr("Windows account: %1").arg(page.app.scanner.elevation.account || qsTr("unknown")); color: Theme.textSecondary; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
+        AppButton { text: qsTr("Copy database path"); iconName: "copy"; onClicked: page.app.scanner.ui.copyText(Format.nativePath(page.app.storagePath)) }
     }
     Panel {
         Layout.fillWidth: true

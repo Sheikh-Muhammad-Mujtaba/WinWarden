@@ -2,28 +2,35 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import ".."
+// Title bar. With a custom window frame (Windows) it is also the caption: the free space drags
+// the window, and the C++ hit test (src/app/window_chrome.cpp) finds it by the object names below.
 Rectangle {
     id: root
+    objectName: "titleBar"
     required property var app
-    color: Theme.background
-    implicitHeight: Theme.header
+    readonly property bool wide: width >= Theme.compact
+    color: Theme.surface
+    implicitHeight: Theme.titleBar
+    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: Theme.hairline; color: Theme.border }
     RowLayout {
-        anchors.fill: parent; anchors.leftMargin: Theme.spacing24; anchors.rightMargin: Theme.spacing24
-        spacing: Theme.spacing12
-        UiText { text: qsTr("Workspace"); color: Theme.textMuted; visible: root.width >= Theme.compact - Theme.sidebarRail }
-        AppIcon { name: "chevron-right"; visible: root.width >= Theme.compact - Theme.sidebarRail; implicitWidth: Theme.iconSm; implicitHeight: Theme.iconSm }
-        UiText { text: root.app.pages[root.app.currentPage].title; font.weight: Theme.medium; Layout.fillWidth: true; elide: Text.ElideRight; wrapMode: Text.NoWrap }
-        AppButton { text: qsTr("Search commands"); size: "sm"; iconName: "search"; tip: qsTr("Find a page or action · Ctrl+K"); onClicked: root.app.openCommands() }
-        IconButton { iconName: Theme.dark ? "sun" : "moon"; label: Theme.dark ? qsTr("Switch to light appearance") : qsTr("Switch to dark appearance"); onClicked: root.app.scanner.darkTheme = !root.app.scanner.darkTheme }
+        anchors.fill: parent; anchors.leftMargin: Theme.spacing16; anchors.rightMargin: root.app.customChrome ? Theme.spacing8 : Theme.spacing16
+        spacing: Theme.spacing8
+        Image { source: "qrc:/brand/zeroday-mark.png"; sourceSize.width: Theme.iconLg * 2; sourceSize.height: Theme.iconLg * 2; fillMode: Image.PreserveAspectFit; Layout.preferredWidth: Theme.iconLg; Layout.preferredHeight: Theme.iconLg; Accessible.ignored: true }
+        UiText { text: qsTr("ZeroDay Scanner"); font.weight: Theme.semibold; wrapMode: Text.NoWrap }
+        AppIcon { name: "chevron-right"; visible: root.wide; implicitWidth: Theme.iconSm; implicitHeight: Theme.iconSm }
+        UiText { objectName: "breadcrumb"; text: root.app.pages[root.app.currentPage].title; color: Theme.textSecondary; elide: Text.ElideRight; wrapMode: Text.NoWrap; Layout.fillWidth: true; Layout.minimumWidth: 0 }
+        HeaderSearch { objectName: "headerSearch"; showText: root.wide; onClicked: root.app.openCommands() }
+        IconButton { objectName: "themeToggle"; size: "sm"; iconName: Theme.dark ? "sun" : "moon"; label: Theme.dark ? qsTr("Switch to light appearance") : qsTr("Switch to dark appearance"); onClicked: root.app.scanner.darkTheme = !root.app.scanner.darkTheme }
         Badge { visible: root.app.scanner.elevation.elevated; objectName: "adminBadge"; text: qsTr("Administrator"); kind: "success" }
         AppButton {
             objectName: "limitedMode"; visible: !root.app.scanner.elevation.elevated; size: "sm"; iconName: "lock"
-            text: root.width >= Theme.compact ? qsTr("Limited mode") : ""
+            text: root.wide ? qsTr("Limited mode") : ""
             tip: qsTr("Running without administrator rights. Click to restart as administrator (Windows will ask).")
+            Accessible.name: qsTr("Limited mode, restart as administrator")
             onClicked: root.app.scanner.elevation.restartElevated()
         }
         IconButton {
-            id: bell; objectName: "notificationBell"; iconName: "bell"
+            id: bell; objectName: "notificationBell"; size: "sm"; iconName: "bell"
             label: root.app.scanner.notifications.unread > 0 ? qsTr("Notifications, %1 unread").arg(root.app.scanner.notifications.unread) : qsTr("Notifications")
             onClicked: notifications.open()
             Rectangle {
@@ -32,21 +39,19 @@ Rectangle {
                 width: Theme.spacing8; height: Theme.spacing8; radius: Theme.spacing4; color: Theme.accent
             }
         }
-        IconButton { id: profile; iconName: "ellipsis"; label: qsTr("Workspace menu"); onClicked: menu.open() }
-    }
-    NotificationPanel { id: notifications; app: root.app; x: root.width - width - Theme.spacing24; y: root.height - Theme.spacing8 }
-    Popup {
-        id: menu; x: root.width - width - Theme.spacing24; y: root.height - Theme.spacing8
-        width: Theme.sidebar + Theme.spacing48; padding: Theme.spacing16
-        focus: true
-        background: Rectangle { color: Theme.surface; border.color: Theme.borderStrong; radius: Theme.radiusMd }
-        contentItem: ColumnLayout {
-            spacing: Theme.spacing8
-            UiText { text: qsTr("Local workspace"); font.weight: Theme.semibold; Layout.fillWidth: true }
-            UiText { text: qsTr("No cloud account or uploads"); color: Theme.textSecondary; font.pixelSize: Theme.caption; Layout.fillWidth: true }
-            UiText { text: qsTr("Windows account: %1").arg(root.app.scanner.elevation.account || qsTr("unknown")); color: Theme.textSecondary; font.pixelSize: Theme.caption; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
-            AppButton { text: qsTr("Preferences"); iconName: "settings"; variant: "ghost"; Layout.fillWidth: true; onClicked: { root.app.openPage("SettingsPage"); menu.close() } }
-            AppButton { text: qsTr("Copy database path"); iconName: "copy"; variant: "ghost"; Layout.fillWidth: true; onClicked: { root.app.scanner.ui.copyText(root.app.storagePath); menu.close() } }
+        RowLayout {
+            objectName: "windowControls"; visible: root.app.customChrome; spacing: Theme.spacing4
+            Layout.leftMargin: Theme.spacing8
+            WindowButton { objectName: "titleMinimize"; iconName: "minus"; label: qsTr("Minimize"); onClicked: root.app.showMinimized() }
+            WindowButton {
+                objectName: "titleMaximize"
+                iconName: root.app.maximized ? "restore" : "square"
+                label: root.app.maximized ? qsTr("Restore") : qsTr("Maximize")
+                forcedHover: root.app.chromeMaxHover; forcedDown: root.app.chromeMaxPressed
+                onClicked: root.app.toggleMaximized()
+            }
+            WindowButton { objectName: "titleClose"; iconName: "x"; label: qsTr("Close"); danger: true; onClicked: root.app.close() }
         }
     }
+    NotificationPanel { id: notifications; app: root.app; x: root.width - width - Theme.spacing16; y: root.height }
 }

@@ -46,7 +46,7 @@ Panel {
             onClicked: { root.selected = root.proxy.get(index); table.currentIndex = index }
             contentItem: RowLayout {
                 spacing: Theme.spacing8
-                UiText { text: row.path; mono: true; Layout.fillWidth: true; elide: Text.ElideMiddle; wrapMode: Text.NoWrap
+                UiText { text: Format.nativePath(row.path); mono: true; Layout.fillWidth: true; elide: Text.ElideMiddle; wrapMode: Text.NoWrap
                     HoverHandler { id: pathHover }
                     Hint { visible: pathHover.hovered || row.activeFocus; text: row.path }
                 }
@@ -60,7 +60,7 @@ Panel {
     }
     ColumnLayout {
         visible: !!root.selected.path; Layout.fillWidth: true; spacing: Theme.spacing8
-        UiText { text: root.selected.path || ""; mono: true; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true }
+        UiText { text: Format.nativePath(root.selected.path || ""); mono: true; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true }
         UiText { text: [root.selected.hashState, root.selected.history, root.selected.reason].filter(Boolean).join(" · "); color: Theme.textSecondary; Layout.fillWidth: true }
         RowLayout {
             AppButton { text: qsTr("Copy SHA-256"); iconName: "copy"; size: "sm"; enabled: !!root.selected.sha256; onClicked: root.app.scanner.ui.copyText(root.selected.sha256) }

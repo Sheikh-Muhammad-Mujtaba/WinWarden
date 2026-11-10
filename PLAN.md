@@ -1737,6 +1737,31 @@ header and scan-setup clean-up, Windows-style paths, consistent components and
 the incremental findings list. Kept last by owner decision; the findings-list
 fix may be pulled forward because it is small and isolated.
 
+**Status 2026-11-10: implemented on `feat/m24-ui-polish` (presentation and window chrome only; no feature behaviour, file action or C++ policy changed).**
+Built: a themed title bar (Adwaita-style round minimize, maximize/restore and close buttons, app mark and name,
+breadcrumb, search box, theme toggle, Limited mode/Administrator, bell) that replaces the white system caption.
+The window keeps its Win32 frame styles; `src/app/window_chrome.cpp` (a `QAbstractNativeEventFilter` in the
+executable) answers `WM_NCCALCSIZE` (whole window is client area; maximized uses the monitor work area and leaves
+1 px for an auto-hide taskbar) and `WM_NCHITTEST` (resize borders, caption drag with double-click maximize,
+`HTMAXBUTTON` for the maximize button so Windows 11 can show snap layouts), and swallows the maximize button's
+non-client click to toggle maximize itself while pushing hover/pressed into QML. The header search box now looks
+like a search field with a "Ctrl K" hint and opens the palette; the palette has fuzzy matching (substring, then
+scattered letters, word-start bonus), groups Recent / Pages / Actions / Scans / Settings, Up/Down/PageUp/PageDown,
+Enter, Esc, and Ctrl+K works while a text field has focus. Density: new Comfortable/Compact setting (Settings >
+Appearance, persisted, searchable in the palette) and tokens `titleBar`, `navRow`, `pagePadding`, `sectionGap`,
+`cardPadding`; sidebar rows 38/32 px, title bar 46/40 px, card padding 20/16 px, stat value 26 px, app name on
+one line, tabular figures for counts. The person icon and workspace menu were removed; their text moved to
+Settings > About this workspace. User-facing paths now go through `Format.nativePath` (backslashes) on every page
+and dialog, and the database path is passed in native form.
+Differences from the plan: the "Scan setup" and "Progress" bullets were already replaced by the Scan center (M8)
+and are unchanged; the findings-list lag (`ReviewRows::rebuild`) was not touched and stays open; the palette's
+"Recent" group is kept for the session only; no before/after screenshots at all eight sizes were captured.
+Investigated: `--smoke-test` with `QT_QPA_PLATFORM=offscreen` exits 0xC0000409 only because the deployed
+`platforms\` folder has `qwindows.dll` and no `qoffscreen.dll`, so Qt aborts while loading the platform plugin (not a
+defect in tray or window code; with `QT_QPA_PLATFORM_PLUGIN_PATH` pointing at the kit's plugins it exits 0).
+Not verified: see docs/VERIFICATION.md (snap layouts flyout, Aero Snap by drag, multi-monitor DPI moves,
+maximized insets and auto-hide taskbar on real displays, Windows 10 vs 11 shadow and corners, screen reader).
+
 ### Decisions recorded 2026-11-09
 
 1. Batch removal is allowed with a confirmation popup; Recycle Bin by default,

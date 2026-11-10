@@ -91,7 +91,7 @@ PageFrame {
                             UiText { text: qsTr("Ignored"); visible: !!row.entry.ignored; color: Theme.textMuted; font.pixelSize: Theme.caption }
                             AppIcon { name: "chevron-right" }
                         }
-                        UiText { text: row.entry.path || ""; mono: true; color: Theme.textSecondary; Layout.fillWidth: true; elide: Text.ElideMiddle; wrapMode: Text.NoWrap }
+                        UiText { text: Format.nativePath(row.entry.path || ""); mono: true; color: Theme.textSecondary; Layout.fillWidth: true; elide: Text.ElideMiddle; wrapMode: Text.NoWrap }
                     }
                 }
                 EmptyState { anchors.centerIn: parent; width: parent.width - Theme.spacing32; visible: findings.count === 0; iconName: "shield"; title: qsTr("No findings in this view"); description: page.proxy.query || page.proxy.severity ? qsTr("Try clearing the filters.") : qsTr("Run an inventory or local check, or open a saved report from History. No findings does not certify a device as clean.") }

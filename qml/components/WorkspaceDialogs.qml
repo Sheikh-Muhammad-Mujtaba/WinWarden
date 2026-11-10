@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
 import ".."
+import "Format.js" as Format
 Item {
     id: root
     objectName: "workspaceDialogs"
@@ -64,7 +65,7 @@ Item {
         confirmText: restoring ? qsTr("Restore") : deleting ? qsTr("Delete permanently") : qsTr("Quarantine")
         variant: deleting ? "danger" : "primary"
         canConfirm: !root.app.busy && !!selection.sha256 && (!restoring || root.restoreDestination.toString() !== "") && (!deleting || acknowledge.checked)
-        UiText { text: response.selection.path || ""; mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
+        UiText { text: Format.nativePath(response.selection.path || ""); mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
         UiText { text: response.selection.sha256 || ""; mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
         AppButton { visible: response.restoring; text: qsTr("Choose destination…"); iconName: "folder"; onClicked: restore.open() }
         UiText { visible: response.restoring; text: root.restoreDestination.toString(); mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
@@ -85,7 +86,7 @@ Item {
             delegate: ColumnLayout {
                 required property var modelData
                 width: ListView.view.width; spacing: Theme.spacing4
-                UiText { text: modelData.path || ""; mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
+                UiText { text: Format.nativePath(modelData.path || ""); mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
                 UiText { text: modelData.sha256 || ""; mono: true; color: Theme.textSecondary; font.pixelSize: Theme.caption; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
             }
         }
