@@ -465,6 +465,44 @@ int main(int argc, char** argv) {
         inspect(window->contentItem(),window,"response dialog");
         key(Qt::Key_Escape); check(dialog && !dialog->property("opened").toBool(),"Escape dismisses confirmation");
     }
+    {
+        // Batch removal popup (M19): a prepared request only; nothing is removed in UI tests.
+        auto* removal = qobject_cast<zeroday::RemovalController*>(scanner.removal());
+        check(removal, "Removal controller is exposed");
+        auto* dialog = window->findChild<QObject*>("batchConfirm");
+        check(dialog, "Batch confirmation popup exists");
+        if (removal && dialog) {
+            QList<zeroday::RemovalTarget> items;
+            for (int n = 0; n < 12; ++n) {
+                zeroday::RemovalTarget t;
+                t.source = zeroday::removal::Source::dependency_folder; t.target = zeroday::removal::Target::folder_tree;
+                t.path = "C:\\Synthetic\\" + QString(90, QChar('n')) + QString("\\project-%1\\node_modules").arg(n); t.root = t.path;
+                t.bytes = 734003200ULL * (n + 1); t.files = 1000; t.label = "node_modules"; t.note = "Re-created by npm install. " + QString(80, QChar('w'));
+                items.append(t);
+            }
+            removal->setTestSupported(true);
+            removal->setTestOptions([](zeroday::RemovalOptions& o) { o.hasRecycleBin = [](const QString& p) { return !p.contains("project-3"); }; });
+            removal->adoptRequest("dependencies", items, {"Synthetic note " + QString(100, QChar('x'))});
+            QMetaObject::invokeMethod(dialog, "open"); settle();
+            check(dialog->property("opened").toBool(), "Batch confirmation opens");
+            check(dialog->property("height").toReal() <= window->height() - 16, "Batch confirmation fits the minimum height");
+            check(removal->count() == 12 && removal->noRecycleBinCount() == 1, "Popup lists every item and flags the drive without a Recycle Bin");
+            check(removal->canConfirm(), "Recycle Bin request is confirmable");
+            auto* acknowledgement = dialog->findChild<QObject*>("batchAcknowledgement");
+            check(acknowledgement && !acknowledgement->property("visible").toBool(), "Acknowledgement hidden for the Recycle Bin");
+            removal->setPermanent(true); settle();
+            check(!removal->canConfirm() && acknowledgement && acknowledgement->property("visible").toBool(), "Permanent delete reveals the required acknowledgement");
+            auto* confirmButton = dialog->findChild<QObject*>("batchConfirmAction");
+            check(confirmButton && !confirmButton->property("enabled").toBool(), "Confirm disabled until acknowledged");
+            removal->setAcknowledged(true); settle();
+            check(removal->canConfirm() && confirmButton && confirmButton->property("enabled").toBool(), "Acknowledged permanent delete enables confirm");
+            window->grabWindow().save(captures.filePath("dialog-batch-removal.png"));
+            inspect(window->contentItem(), window, "batch removal dialog");
+            key(Qt::Key_Escape);
+            check(!dialog->property("opened").toBool() && removal->phase() == "idle", "Escape closes the popup without removing anything");
+            removal->setTestSupported(false);
+        }
+    }
     for (const auto& warning : warnings) check(false,"QML warning: " + warning);
     std::cout << scenarios << " page/theme/size/data scenarios; keyboard, filters and confirmation gates; " << failures << " failures.\\n";
     return failures ? 1 : 0;

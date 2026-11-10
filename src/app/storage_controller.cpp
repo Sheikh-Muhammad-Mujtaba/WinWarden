@@ -2,6 +2,8 @@
 #include "platform/explorer.hpp"
 #include "platform/local_paths.hpp"
 #include "platform/storage_walk.hpp"
+#include "core/removal_policy.hpp"
+#include "response/removal_service.hpp"
 
 #include <QDir>
 #include <QElapsedTimer>
@@ -41,6 +43,16 @@ QVariantMap summaryMap(const storage::Summary& summary) {
 }
 
 double share(std::uint64_t part, std::uint64_t whole) { return whole ? static_cast<double>(part) / static_cast<double>(whole) : 0.0; }
+
+// Why a listed file cannot be picked for removal, or empty.
+QString blockReason(const QString& path, const storage::FileEntry& entry, const QStringList& protectedRoots) {
+    if (entry.placeholder) return QObject::tr("Cloud file not stored on this PC");
+    if (entry.category == storage::Category::system) return QObject::tr("System file");
+    const auto native = QDir::fromNativeSeparators(path).toStdString();
+    for (const auto& root : protectedRoots)
+        if (removal::within_root(native, root.toStdString())) return QObject::tr("Protected system or application location");
+    return {};
+}
 
 } // namespace
 
@@ -131,6 +143,9 @@ void StorageController::adoptResult(std::shared_ptr<storage::Analyzer> result, c
         problems_.append(QVariantMap{{"path", fromUtf8(problem.path)}, {"reason", fromUtf8(problem.reason)}});
     }
     current_folder_ = result_->root();
+    picks_.clear();
+    ++pick_revision_;
+    emit picksChanged();
     const auto seconds = QString::number(static_cast<double>(elapsedMs) / 1000.0, 'f', 1);
     if (s.cancelled) status_ = tr("Stopped after %1 s. Totals cover only what was measured.").arg(seconds);
     else if (s.unreadable_folders) status_ = tr("Finished in %1 s. Folders that could not be read: %2, so totals are incomplete.").arg(seconds).arg(s.unreadable_folders);
@@ -195,6 +210,9 @@ void StorageController::rebuildFiles() {
         const auto cutoff = older_than_days_ > 0
             ? QDateTime::currentSecsSinceEpoch() - static_cast<qint64>(older_than_days_) * kSecondsPerDay : 0;
         const auto total = result_->summary().total.logical_bytes;
+        const auto protectedRoots = defaultProtectedRoots();
+        listed_.clear();
+        blocked_.clear();
         for (const auto& entry : rows) {
             if (cutoff && entry.modified_unix >= cutoff) continue;
             const auto path = fromUtf8(entry.path);
@@ -203,7 +221,10 @@ void StorageController::rebuildFiles() {
             files_.append(QVariantMap{{"path", path}, {"name", QFileInfo(QDir::fromNativeSeparators(path)).fileName()},
                 {"logical", bytes(entry.logical_bytes)}, {"onDisk", bytes(entry.on_disk_bytes)}, {"modified", modified},
                 {"category", fromUtf8(storage::category_label(entry.category))}, {"placeholder", entry.placeholder},
-                {"systemFile", entry.category == storage::Category::system}, {"share", share(entry.logical_bytes, total)}});
+                {"systemFile", entry.category == storage::Category::system}, {"share", share(entry.logical_bytes, total)},
+                {"pickBlocked", blockReason(path, entry, protectedRoots)}});
+            listed_.insert(path, Pick{path, entry.logical_bytes, entry.modified_unix});
+            if (const auto reason = blockReason(path, entry, protectedRoots); !reason.isEmpty()) blocked_.insert(path, reason);
         }
     }
     emit filesChanged();
@@ -246,6 +267,32 @@ bool StorageController::reveal(const QString& path) {
     status_ = tr("This item is no longer available.");
     emit changed();
     return false;
+}
+
+qulonglong StorageController::pickedBytes() const {
+    qulonglong total = 0;
+    for (const auto& pick : picks_) total += pick.bytes;
+    return total;
+}
+
+QString StorageController::setPicked(const QString& path, bool picked) {
+    if (!picked) {
+        if (picks_.remove(path)) { ++pick_revision_; emit picksChanged(); }
+        return {};
+    }
+    if (!listed_.contains(path)) return tr("That file is no longer listed.");
+    if (const auto reason = blocked_.value(path); !reason.isEmpty()) return tr("This file can't be picked: %1.").arg(reason);
+    picks_.insert(path, listed_.value(path));
+    ++pick_revision_;
+    emit picksChanged();
+    return {};
+}
+
+void StorageController::clearPicks() {
+    if (picks_.isEmpty()) return;
+    picks_.clear();
+    ++pick_revision_;
+    emit picksChanged();
 }
 
 } // namespace zeroday

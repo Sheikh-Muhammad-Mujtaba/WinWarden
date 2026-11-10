@@ -79,6 +79,10 @@ ColumnLayout {
                          modelData.placeholder ? qsTr("cloud file, not on this PC") : "", root.percent(modelData.share)].filter(part => !!part).join(" · ")
                 onReveal: root.reveal(modelData.path)
                 onCopy: root.app.scanner.ui.copyText(modelData.path)
+                pickable: true
+                picked: { root.storage.pickRevision; return root.storage.isPicked(modelData.path) }
+                pickBlocked: modelData.pickBlocked || ""
+                onPickToggled: picked => { const refusal = root.storage.setPicked(modelData.path, picked); if (refusal) root.app.notify(refusal) }
             }
         }
     }

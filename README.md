@@ -70,6 +70,13 @@ See [PLAN.md](PLAN.md), [docs/UPSTREAM_PARITY.md](docs/UPSTREAM_PARITY.md),
   editor-extension packages for install-time execution, decode-then-execute and
   other review signals, with an offline IOC list (bundled entries are synthetic
   test data); findings join the Findings page for per-file review (M18).
+- Implemented: batch removal from Storage usage picks, Duplicates, caches, AI
+  history, old logs, `node_modules` and Leftovers through one confirmation popup
+  that lists every item (Recycle Bin by default, permanent delete only with a
+  "cannot be undone" acknowledgement), per-item revalidation, link-safe folder
+  removal, a crash-recoverable cleanup journal and registry backup/restore for
+  leftover keys. Tested on synthetic fixtures only; Recycle Bin moves are not
+  exercised by tests (M19).
 
 ## Build the portable core now (Windows)
 

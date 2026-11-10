@@ -1504,6 +1504,50 @@ permanent delete services, link-safe directory removal, registry export-before-
 delete with restore, cleanup journal and recovery. Enable the buttons from
 M13–M18 only after their action tests pass.
 
+**Status 2026-11-10: implemented on `feat/m19-batch-removal`.** Policy lives in
+`core/removal_policy.*` (no Qt): the owner-approved source allow-list (each page
+removes one kind of target), the popup gate, the per-item plan (Recycle Bin,
+permanent, registry backup-then-delete, or skipped for a drive without a Recycle
+Bin), path containment, registry key shapes and the journal states. The service
+`response/removal_service.*` runs a confirmed batch on a worker thread, one item
+at a time: every item is journaled `pending` in one transaction first, `started`
+right before it is touched and with its outcome after; `recoverRemovalJournal`
+turns `started` into `interrupted` and `pending` into `skipped` and never repeats
+an action. Revalidation is handle-based: ancestors are held without
+`FILE_SHARE_DELETE`; files are opened with `FILE_FLAG_OPEN_REPARSE_POINT` and
+`FILE_SHARE_READ` (a file another program writes is "in use" and skipped) and
+must match the listed size and modification second, have one link, resolve to the
+same path and stay inside the confirmed root; duplicates are hashed again and
+compared byte for byte with the kept copy. Permanent delete uses POSIX-semantics
+disposition on the handle; the Recycle Bin uses `IFileOperation` with an
+`IFileOperationProgressSink` that refuses any item the shell would delete
+without recycling, and the result is checked on disk. Folder removal
+(`node_modules`/§11 extras, leftover folders) opens each child by name without
+following links, removes junctions and symlinks as links, clears read-only only
+inside the root, and keeps the folder if anything could not be removed (reported
+as partly removed). Cache rules remove only files of their folders that match the
+rule and its minimum age (settings names, newer files, links and folders stay)
+and are skipped while the owning app runs. Leftover keys (vendor keys and
+uninstall entries) are exported to a JSON backup in `<data>\registry-backups`,
+read back and compared with a second live read, deleted in the exact registry
+view only if unchanged, and restorable from the Leftovers page (restore never
+overwrites an existing key). Leftover items are re-assessed against a fresh
+inventory (installed apps, services, Run entries, processes) right before
+removal. Migration `007_cleanup_journal.sql` adds `cleanup_batches` and
+`cleanup_actions` (schema version 7). Differences from the plan: Packages keep
+per-file quarantine only, because a single package folder is not an approved
+batch-removal source (the page says so and points to the node_modules page);
+Storage usage picks are limited to the listed largest files (no folder picks);
+startup (Run) entries are registry values and are not removed; emptying the
+Recycle Bin rule is not offered; a "volume without a Recycle Bin" is any drive
+that is not a fixed disk (the shell sink is the second gate); removed rows stay
+listed until the next search; there is no separate Action log page (the popup
+shows the results and Leftovers lists restorable keys); journal retention controls
+are not built. Not verified: Recycle Bin moves (no test touches the developer's
+Recycle Bin), removable drives, locked-file skips with real apps (only a synthetic file held open by the test), administrator-mode
+removal under Program Files/ProgramData/Windows logs, HKLM keys, very large
+trees, and the pages by hand.
+
 ### M20 — Schedules
 
 Schedules page, in-app scheduler, idle/AC/full-screen/missed-run rules, then the

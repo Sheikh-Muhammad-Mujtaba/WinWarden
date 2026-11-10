@@ -356,4 +356,19 @@ bool DuplicateController::reveal(const QString& path) {
     return false;
 }
 
+QList<DuplicateGroupModel::MarkedCopy> DuplicateGroupModel::markedCopies() const {
+    QList<MarkedCopy> out;
+    for (const auto& group : groups_) {
+        if (!dupes::keeps_one(group.remove)) continue;  // never: the model refuses it; checked again here
+        QString kept;
+        for (std::size_t i = 0; i < group.remove.size() && kept.isEmpty(); ++i)
+            if (!group.remove[i]) kept = group.info.copies[static_cast<qsizetype>(i)].path;
+        for (std::size_t i = 0; i < group.remove.size(); ++i) {
+            if (!group.remove[i]) continue;
+            const auto& copy = group.info.copies[static_cast<qsizetype>(i)];
+            out.append({copy.path, kept, group.info.sha256, group.info.size, copy.modifiedMs});
+        }
+    }
+    return out;
+}
 } // namespace zeroday

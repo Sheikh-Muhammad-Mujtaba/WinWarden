@@ -31,6 +31,9 @@ public:
     // Applies a Smart select strategy to the groups shown; returns how many copies were marked.
     int smartSelect(dupes::Strategy strategy, const std::vector<std::string>& preferred);
     void clearSelection();
+    // Copies marked for removal, each with a kept copy of its group (batch removal, M19).
+    struct MarkedCopy { QString path, keptPath, sha256; quint64 size = 0; qint64 modifiedMs = 0; };
+    [[nodiscard]] QList<MarkedCopy> markedCopies() const;
     quint64 groupCount() const { return groups_.size(); }
     quint64 shownCount() const { return visible_.size(); }
     quint64 fileCount() const;

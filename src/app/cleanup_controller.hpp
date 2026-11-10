@@ -34,6 +34,9 @@ public:
     Q_INVOKABLE void clearSelection();
     [[nodiscard]] bool selectable(int row) const;
     [[nodiscard]] bool isSelected(int row) const { return row >= 0 && row < static_cast<int>(selected_.size()) && selected_[static_cast<std::size_t>(row)]; }
+    [[nodiscard]] const QList<CleanupRuleResult>& results() const { return rules_; }
+    // Selected, selectable rules (batch removal, M19).
+    [[nodiscard]] QList<CleanupRuleResult> selectedRules() const;
     qulonglong selectedCount() const;
     qulonglong selectedBytes() const;
     qulonglong measuredBytes() const;
@@ -75,6 +78,8 @@ public:
     Q_INVOKABLE int selectAllShown();
     Q_INVOKABLE void clearSelection();
     [[nodiscard]] QString blockedReason(int item) const;
+    // Selected items that are still selectable (batch removal, M19).
+    [[nodiscard]] QList<CleanupItem> selectedItems() const;
     qulonglong totalCount() const { return static_cast<qulonglong>(items_.size()); }
     qulonglong totalBytes() const;
     qulonglong shownCount() const { return static_cast<qulonglong>(visible_.size()); }

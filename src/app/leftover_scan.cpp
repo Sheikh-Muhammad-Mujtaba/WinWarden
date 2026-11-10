@@ -130,7 +130,7 @@ LeftoverScanResult runLeftoverScan(const LeftoverEnvironment& env, const std::at
         item.kind = Kind::uninstall_entry;
         item.location = QObject::tr("Uninstall list");
         item.name = fromUtf8(app->name);
-        item.path = fromUtf8(app->key);
+        item.path = fromUtf8(app->registry_path.empty() ? app->key : app->registry_path);
         fill(item, a);
         if (!app->install_location.empty()) item.reasons << QObject::tr("Its install location %1 does not exist").arg(fromUtf8(app->install_location));
         item.needsBackup = true;
@@ -222,6 +222,58 @@ LeftoverScanResult runLeftoverScan(const LeftoverEnvironment& env, const std::at
                 << QObject::tr("This app does not record which apps were installed earlier yet, so nothing is rated High from history.");
     if (result.notListed) result.gaps << QObject::tr("%1 more items were found but not listed (list limit).").arg(result.notListed);
     return finish();
+}
+
+LeftoverRecheck prepareLeftoverRecheck(const LeftoverEnvironment& env) {
+    LeftoverRecheck recheck;
+    auto& inventory = recheck.inventory;
+    if (env.installedApps) inventory.apps = env.installedApps();
+    inventory.apps.erase(std::remove_if(inventory.apps.begin(), inventory.apps.end(), [](const InstalledApp& a) { return a.name.empty(); }),
+                         inventory.apps.end());
+    for (const auto& name : env.knownUninstalled) inventory.known_uninstalled.push_back(name.toStdString());
+    if (env.serviceTargets) for (const auto& path : env.serviceTargets()) inventory.referenced_paths.push_back(path.toStdString());
+    if (env.runEntries) for (const auto& entry : env.runEntries()) inventory.referenced_paths.push_back(command_target(entry.command.toStdString()));
+    if (env.processPaths) for (const auto& path : env.processPaths()) inventory.running_paths.push_back(path.toStdString());
+    recheck.pathExists = env.pathExists;
+    recheck.roots = env.folderRoots;
+    return recheck;
+}
+
+QString leftoverRecheckProblem(const LeftoverRecheck& recheck, Kind kind, const QString& name, const QString& path) {
+    const auto exists = [&recheck](const std::string& p) { return !recheck.pathExists || recheck.pathExists(fromUtf8(p)); };
+    Assessment a;
+    switch (kind) {
+    case Kind::run_entry:
+        return QObject::tr("Startup entries are registry values; this version does not remove them");
+    case Kind::folder: {
+        const auto parent = normalize_path(QFileInfo(QDir::fromNativeSeparators(path)).absolutePath().toStdString());
+        const bool underRoot = std::any_of(recheck.roots.begin(), recheck.roots.end(),
+                                           [&parent](const LeftoverRoot& root) { return normalize_path(root.path.toStdString()) == parent; });
+        if (!underRoot) return QObject::tr("Not a direct child of a leftover location; refused");
+        a = assess(Candidate{Kind::folder, name.toStdString(), QDir::toNativeSeparators(path).toStdString()}, recheck.inventory, exists);
+        break;
+    }
+    case Kind::registry_key:
+        a = assess(Candidate{Kind::registry_key, name.toStdString(), path.toStdString()}, recheck.inventory, exists);
+        break;
+    case Kind::uninstall_entry: {
+        const auto wanted = normalize_path(path.toStdString());
+        const auto& apps = recheck.inventory.apps;
+        const auto app = std::find_if(apps.begin(), apps.end(), [&wanted](const InstalledApp& entry) {
+            return !entry.registry_path.empty() && normalize_path(entry.registry_path) == wanted;
+        });
+        if (app == apps.end()) return QObject::tr("The uninstall entry is no longer present");
+        const auto orphans = orphaned_apps(recheck.inventory, exists);
+        if (std::find(orphans.begin(), orphans.end(), &*app) == orphans.end())
+            return QObject::tr("Its install folder or uninstaller exists again, so it is no longer an orphan");
+        a = assess_missing_target(Candidate{Kind::uninstall_entry, app->name, app->key}, recheck.inventory, exists, app->uninstall_target);
+        break;
+    }
+    }
+    const auto why = reasonList(a.reasons).join(QStringLiteral("; "));
+    if (a.verdict == Verdict::excluded) return QObject::tr("No longer offered for removal: %1").arg(why);
+    if (a.verdict == Verdict::protected_item) return QObject::tr("Protected now: %1").arg(why);
+    return {};
 }
 
 } // namespace zeroday

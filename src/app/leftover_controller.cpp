@@ -251,4 +251,10 @@ bool LeftoverController::reveal(const QString& path) {
     return false;
 }
 
+QList<LeftoverItem> LeftoverModel::selectedItems() const {
+    QList<LeftoverItem> out;
+    for (int item = 0; item < items_.size(); ++item)
+        if (selected_[static_cast<std::size_t>(item)] && refusal(item).isEmpty()) out.append(items_[item]);
+    return out;
+}
 } // namespace zeroday

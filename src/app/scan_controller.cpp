@@ -961,7 +961,14 @@ ScanController::ScanController(bool storage_ready, QString database_path, QObjec
       duplicates_(storage_ready_ ? database_path_ : QString(), &ui_, this),
       cleanup_(storage_ready_ ? QFileInfo(database_path_).absolutePath() : QString(), &elevation_, this),
       dependencies_(this), leftovers_(this),
-      packages_(storage_ready_ ? database_path_ : QString(), this) {
+      packages_(storage_ready_ ? database_path_ : QString(), this),
+      removal_(storage_ready_, storage_ready_ ? database_path_ : QString(), storage_ready_ ? QFileInfo(database_path_).absolutePath() : QString(), this) {
+    removal_.setSources(&storage_, &duplicates_, &cleanup_, &dependencies_, &leftovers_);
+    // Removal results: counts only, never paths.
+    connect(&removal_, &RemovalController::finished, this, [this](const QString& page, int removed, int skipped, int failed) {
+        notifications_.post(NoticeKind::action_finished, failed ? NoticeSeverity::warning : NoticeSeverity::info, tr("Removal finished"),
+                            tr("%1 removed, %2 skipped, %3 failed.").arg(removed).arg(skipped).arg(failed), page);
+    });
     connect(&packages_, &PackageController::finished, this, [this](bool complete, const QString& summary) {
         notifications_.post(NoticeKind::scan_finished, complete ? NoticeSeverity::info : NoticeSeverity::warning,
                             complete ? tr("Package scan finished") : tr("Package scan partly finished"), summary,

@@ -315,4 +315,10 @@ bool DependencyController::reveal(const QString& path) {
     return false;
 }
 
+QList<DependencyFolderInfo> DependencyFolderModel::selectedFolders() const {
+    QList<DependencyFolderInfo> out;
+    for (int item = 0; item < folders_.size(); ++item)
+        if (selected_[static_cast<std::size_t>(item)] && folders_[item].selectable) out.append(folders_[item]);
+    return out;
+}
 } // namespace zeroday

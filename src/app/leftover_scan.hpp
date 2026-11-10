@@ -62,4 +62,15 @@ struct LeftoverScanResult {
 LeftoverScanResult runLeftoverScan(const LeftoverEnvironment& environment, const std::atomic_bool& cancel,
                                    const std::function<void(const QString&)>& progress = {});
 
+// Batch removal (M19): the same rules applied again right before an item is removed,
+// against a fresh inventory (installed apps, services, Run entries, processes).
+struct LeftoverRecheck {
+    leftovers::Inventory inventory;
+    std::function<bool(const QString&)> pathExists;
+    std::vector<LeftoverRoot> roots;
+};
+LeftoverRecheck prepareLeftoverRecheck(const LeftoverEnvironment& environment);
+// Empty when the item would still be listed and selectable; otherwise why it is not.
+QString leftoverRecheckProblem(const LeftoverRecheck& recheck, leftovers::Kind kind, const QString& name, const QString& path);
+
 } // namespace zeroday

@@ -9,6 +9,7 @@ TRUST = SCHEMA.with_name("003_trust.sql")
 JOBS = SCHEMA.with_name("004_jobs.sql")
 CACHE = SCHEMA.with_name("005_hash_cache.sql")
 NOTICES = SCHEMA.with_name("006_notifications.sql")
+CLEANUP = SCHEMA.with_name("007_cleanup_journal.sql")
 DIGEST = "a" * 64
 NOW = "2026-11-07T00:00:00Z"
 
@@ -20,10 +21,10 @@ class SchemaTests(unittest.TestCase):
         self.db.execute("BEGIN")
         for statement in SCHEMA.read_text(encoding="utf-8").split("-- statement-break"):
             self.db.execute(statement)
-        for migration in (REPORTS, TRUST, JOBS, CACHE, NOTICES):
+        for migration in (REPORTS, TRUST, JOBS, CACHE, NOTICES, CLEANUP):
             for statement in migration.read_text(encoding="utf-8").split("-- statement-break"):
                 self.db.execute(statement)
-        self.db.execute("PRAGMA user_version=6")
+        self.db.execute("PRAGMA user_version=7")
         self.db.commit()
         self.db.execute("INSERT INTO scans(id, started_utc, platform, mode, state) VALUES(?,?,?,?,?)",
                         ("scan-1", NOW, "fixture", "custom", "running"))
@@ -48,7 +49,7 @@ class SchemaTests(unittest.TestCase):
              "needs_review", "fixture", "fixture-rule", "1", NOW, "Synthetic match"))
 
     def test_migration_version_and_integrity(self):
-        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 6)
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 7)
         self.assertEqual(self.db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
 
     def test_partial_hash_is_rejected(self):
@@ -211,6 +212,46 @@ class SchemaTests(unittest.TestCase):
                 add("n-bad", **bad)
         columns = {row[1] for row in self.db.execute("PRAGMA table_info(notifications)")}
         self.assertNotIn("path", columns)
+
+    def add_batch(self, identifier="batch-1", source="duplicates", mode="recycle_bin"):
+        self.db.execute("INSERT INTO cleanup_batches(id,source,mode,item_count,total_bytes,state,confirmed_utc) VALUES(?,?,?,?,?,?,?)",
+                        (identifier, source, mode, 1, 10, "running", NOW))
+
+    def add_action(self, identifier, kind="file", action="permanent_delete", state="pending", backup=None, digest=None,
+                   position=0, batch="batch-1"):
+        self.db.execute("""INSERT INTO cleanup_actions(id,batch_id,position,target_kind,action,target,state,
+            backup_path,backup_sha256,expected_sha256,updated_utc) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+            (identifier, batch, position, kind, action, "C:/fixture/item", state, backup,
+             DIGEST if backup else None, digest, NOW))
+
+    def test_cleanup_journal_accepts_only_known_sources_modes_and_states(self):
+        self.add_batch()
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.add_batch("batch-2", source="scheduled_cleanup")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.add_batch("batch-3", mode="secure_erase")
+        self.add_action("a1")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.add_action("a2", state="done", position=1)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.add_action("a3", action="shred", position=2)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.add_action("a4", position=0)  # one row per listed position
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.add_action("a5", batch="missing", position=3)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.add_action("a6", digest="ABC", position=4)
+
+    def test_registry_key_is_never_touched_without_a_verified_backup(self):
+        self.add_batch(source="leftover_registry")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.add_action("r1", kind="file", action="registry_delete")
+        self.add_action("r2", kind="registry_key", action="registry_delete", state="skipped", position=1)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.add_action("r3", kind="registry_key", action="registry_delete", state="started", position=2)
+        self.add_action("r4", kind="registry_key", action="registry_delete", state="started", backup="C:/vault/r4.json", position=3)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("UPDATE cleanup_actions SET backup_sha256=NULL WHERE id='r4'")
 
     def test_hash_history_does_not_store_a_global_malicious_flag(self):
         columns = {row[1] for row in self.db.execute("PRAGMA table_info(file_contents)")}

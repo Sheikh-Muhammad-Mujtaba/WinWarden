@@ -184,8 +184,16 @@ PageFrame {
         }
         RowLayout {
             Layout.fillWidth: true
-            AppButton { text: qsTr("Remove selected…"); iconName: "trash-2"; enabled: false; tip: qsTr("Available with the batch removal update") }
-            UiText { text: qsTr("Removal comes with the batch removal update: a confirmation listing every item, Recycle Bin by default, and each file checked again before it is touched."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true }
+            AppButton {
+                objectName: "removeCleanup"
+                readonly property var sources: ["caches", "history", "logs"]
+                readonly property int selected: results.view === 0 ? page.rules.selectedCount : results.view === 1 ? page.history.selectedCount : page.logs.selectedCount
+                text: results.view === 0 ? qsTr("Clean selected caches…") : results.view === 1 ? qsTr("Remove selected history…") : qsTr("Remove selected logs…")
+                iconName: "trash-2"
+                enabled: selected > 0 && !page.cleanup.busy && page.app.scanner.removal.supported
+                onClicked: page.app.requestRemoval(sources[results.view])
+            }
+            UiText { text: qsTr("A confirmation lists every item first; the Recycle Bin is the default. Caches lose only files old enough for their rule; settings, links and newer files stay. Files in use and apps that are running are skipped, and each file is checked again before it is touched."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true }
         }
     }
     Item { Layout.fillWidth: true; implicitHeight: Theme.spacing24 }

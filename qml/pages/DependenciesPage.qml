@@ -160,8 +160,13 @@ PageFrame {
         }
         RowLayout {
             Layout.fillWidth: true
-            AppButton { text: qsTr("Remove marked folders…"); iconName: "trash-2"; enabled: false; tip: qsTr("Available with the batch removal update") }
-            UiText { text: qsTr("Removal comes with the batch removal update: a confirmation listing every folder, links removed without following them, and each folder checked again first. Re-create a removed folder with the project's install command."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true }
+            AppButton {
+                objectName: "removeDependencies"
+                text: qsTr("Remove marked folders…"); iconName: "trash-2"
+                enabled: page.folders.selectedCount > 0 && !page.deps.busy && page.app.scanner.removal.supported
+                onClicked: page.app.requestRemoval("dependencies")
+            }
+            UiText { text: qsTr("A confirmation lists every folder first. Junctions and links inside are removed as links, never followed, and nothing outside the folder is touched. Re-create a removed folder with the project's install command."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true }
         }
     }
     Item { Layout.fillWidth: true; implicitHeight: Theme.spacing24 }

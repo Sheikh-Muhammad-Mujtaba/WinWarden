@@ -9,6 +9,22 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ### Added
 
+- **Batch removal** (M19): the remove buttons of Storage usage (new file picks),
+  Duplicates, Storage & caches (caches, AI history, old logs), `node_modules` and
+  Leftovers open one shared confirmation popup listing every item with its full
+  path, the count and total size. The Recycle Bin is the default (through
+  `IFileOperation`, refused rather than turned into permanent deletion when the
+  shell cannot recycle); "Delete permanently" needs a separate "I understand this
+  cannot be undone" acknowledgement; drives without a Recycle Bin are flagged and
+  their items skipped unless permanent delete is chosen. Items run one at a time on
+  a worker thread with progress and stop, each revalidated through handles just
+  before acting (size, time, hash for duplicates plus a byte-for-byte compare with
+  the kept copy, no links or hard links, inside the confirmed root, not protected).
+  Folders are removed without following junctions or links. Leftover registry keys
+  are exported to a verified backup first and can be restored. A new
+  `cleanup_batches`/`cleanup_actions` journal (schema version 7) records every item
+  and is recovered after a crash without repeating anything. Packages keep per-file
+  quarantine; whole-package removal is not offered.
 - **Package scanner** (M18): a new Packages page in the Scan group statically
   checks npm packages, Python packages, editor extensions and project install
   scripts for install-time execution, decode-then-execute code, credential access

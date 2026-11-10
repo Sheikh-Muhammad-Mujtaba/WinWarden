@@ -10,7 +10,7 @@ include(CTest)
 add_library(zeroday_core STATIC src/core/domain.cpp src/core/file_rules.cpp src/core/scan_profiles.cpp
     src/core/resource_policy.cpp src/core/notification_policy.cpp src/core/html_report.cpp
     src/core/storage_usage.cpp src/core/duplicates.cpp src/core/cleanup_policy.cpp
-    src/core/dependency_folders.cpp src/core/leftovers.cpp src/core/package_rules.cpp)
+    src/core/dependency_folders.cpp src/core/leftovers.cpp src/core/package_rules.cpp src/core/removal_policy.cpp)
 target_include_directories(zeroday_core PUBLIC src)
 if(MSVC)
     target_compile_options(zeroday_core PRIVATE /W4 /permissive- /utf-8)
@@ -53,6 +53,12 @@ if(BUILD_TESTING)
         target_compile_options(zeroday_package_tests PRIVATE /W4 /permissive- /utf-8)
     endif()
     add_test(NAME core_package_rules COMMAND zeroday_package_tests)
+    add_executable(zeroday_removal_tests tests/core_removal_tests.cpp)
+    target_link_libraries(zeroday_removal_tests PRIVATE zeroday_core)
+    if(MSVC)
+        target_compile_options(zeroday_removal_tests PRIVATE /W4 /permissive- /utf-8)
+    endif()
+    add_test(NAME core_removal_policy COMMAND zeroday_removal_tests)
 endif()
 
 if(ZERODAY_BUILD_GUI)
@@ -101,6 +107,8 @@ if(ZERODAY_BUILD_GUI)
         src/app/package_findings.hpp
         src/app/package_controller.cpp
         src/app/package_controller.hpp
+        src/app/removal_controller.cpp
+        src/app/removal_controller.hpp
         src/app/indicator_store.cpp
         src/app/geo_store.cpp
         src/platform/local_paths.cpp
@@ -121,6 +129,8 @@ if(ZERODAY_BUILD_GUI)
         src/platform/dns_events.cpp
         src/platform/network.cpp
         src/response/response_service.cpp
+        src/response/removal_service.cpp
+        src/response/registry_backup.cpp
     )
     target_include_directories(zeroday_backend PUBLIC src)
     target_link_libraries(zeroday_backend PUBLIC zeroday_core Qt6::Core Qt6::Gui Qt6::Sql Qt6::Network)
@@ -165,7 +175,7 @@ if(ZERODAY_BUILD_GUI)
     qt_add_resources(zeroday_backend storage_resources
         PREFIX "/storage"
         BASE src/storage
-        FILES src/storage/001_initial.sql src/storage/002_reports.sql src/storage/003_trust.sql src/storage/004_jobs.sql src/storage/005_hash_cache.sql src/storage/006_notifications.sql
+        FILES src/storage/001_initial.sql src/storage/002_reports.sql src/storage/003_trust.sql src/storage/004_jobs.sql src/storage/005_hash_cache.sql src/storage/006_notifications.sql src/storage/007_cleanup_journal.sql
     )
     qt_add_resources(zeroday_backend indicator_resources PREFIX "/indicators"
         BASE assets/indicators FILES assets/indicators/adfection_iocs.txt assets/indicators/package_iocs.txt)
@@ -234,7 +244,7 @@ if(ZERODAY_BUILD_GUI)
         add_test(NAME responsive_qml_200pct COMMAND zeroday_ui_tests)
         set_tests_properties(responsive_qml_layout responsive_qml_highdpi responsive_qml_125pct responsive_qml_200pct PROPERTIES
             ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
-            TIMEOUT 120)
+            TIMEOUT 180)
         set_property(TEST responsive_qml_layout PROPERTY ENVIRONMENT "QT_SCALE_FACTOR=1")
         set_property(TEST responsive_qml_highdpi PROPERTY ENVIRONMENT "QT_SCALE_FACTOR=1.5")
         set_property(TEST responsive_qml_125pct PROPERTY ENVIRONMENT "QT_SCALE_FACTOR=1.25")

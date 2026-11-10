@@ -357,4 +357,17 @@ bool CleanupController::reveal(const QString& path) {
     return false;
 }
 
+QList<CleanupRuleResult> CleanupRuleModel::selectedRules() const {
+    QList<CleanupRuleResult> out;
+    for (int row = 0; row < rules_.size(); ++row)
+        if (isSelected(row) && selectable(row)) out.append(rules_[row]);
+    return out;
+}
+
+QList<CleanupItem> CleanupItemModel::selectedItems() const {
+    QList<CleanupItem> out;
+    for (int item = 0; item < items_.size(); ++item)
+        if (selected_[static_cast<std::size_t>(item)] && blockedReason(item).isEmpty()) out.append(items_[item]);
+    return out;
+}
 } // namespace zeroday

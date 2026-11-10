@@ -73,8 +73,23 @@ PageFrame {
         description: qsTr("Choose a drive or folder and select Start. Results stay until you close the app and are not saved.")
     }
     StorageViews { objectName: "storageResults"; visible: page.storage.hasResult; app: page.app; Layout.fillWidth: true }
+    RowLayout {
+        visible: page.storage.hasResult
+        Layout.fillWidth: true
+        AppButton {
+            objectName: "removeStoragePicks"
+            text: qsTr("Remove picked files…"); iconName: "trash-2"
+            enabled: page.storage.pickedCount > 0 && !page.storage.busy && page.app.scanner.removal.supported
+            onClicked: page.app.requestRemoval("storage")
+        }
+        AppButton { text: qsTr("Clear picks"); size: "sm"; enabled: page.storage.pickedCount > 0; onClicked: page.storage.clearPicks() }
+        UiText {
+            text: qsTr("%1 files picked · %2").arg(Format.count(page.storage.pickedCount)).arg(Format.bytes(page.storage.pickedBytes))
+            color: Theme.textSecondary; Layout.fillWidth: true
+        }
+    }
     UiText {
-        text: qsTr("Nothing on this page changes your files. Removing selected items will come with the batch removal update, behind a confirmation that lists every item.")
+        text: qsTr("Measuring never changes your files. Files you pick are removed only after a confirmation that lists every one; the Recycle Bin is the default and each file is checked again first. Cloud files and system locations can't be picked.")
         color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true; bottomPadding: Theme.spacing24
     }
 }

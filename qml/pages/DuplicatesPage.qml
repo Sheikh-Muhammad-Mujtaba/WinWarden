@@ -174,8 +174,13 @@ PageFrame {
         }
         RowLayout {
             Layout.fillWidth: true
-            AppButton { text: qsTr("Remove marked copies…"); iconName: "trash-2"; enabled: false; tip: qsTr("Available with the batch removal update") }
-            UiText { text: qsTr("Removal will come with the batch removal update: a confirmation listing every file, Recycle Bin by default, and a byte-for-byte check against the kept copy first."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true }
+            AppButton {
+                objectName: "removeDuplicates"
+                text: qsTr("Remove marked copies…"); iconName: "trash-2"
+                enabled: page.dupes.summary.selectedFiles > 0 && !page.dupes.busy && page.app.scanner.removal.supported
+                onClicked: page.app.requestRemoval("duplicates")
+            }
+            UiText { text: qsTr("A confirmation lists every file first; the Recycle Bin is the default. Right before each copy is removed it is checked again and compared byte for byte with the kept copy; any difference skips it."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true }
         }
     }
     Item { Layout.fillWidth: true; implicitHeight: Theme.spacing24 }

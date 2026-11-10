@@ -65,6 +65,11 @@ ApplicationWindow {
         else notify(investigation.status)
     }
     function markSafe(entries) { dialogs.trustFindings(entries) }
+    // Batch removal: the page's marks become a request; the shared popup lists every item.
+    function requestRemoval(source) {
+        if (scanner.removal.prepare(source)) batchRemoval.open()
+        else notify(scanner.removal.status)
+    }
     function revokeTrust(sha256) {
         if (investigation.revokeTrust(sha256)) notify(qsTr("Trust removed; matching findings return to review"))
         else notify(investigation.status)
@@ -88,6 +93,7 @@ ApplicationWindow {
     }
     Connections { target: root.scanner.ui; function onCopied() { root.notify(qsTr("Copied to clipboard")) } }
     Connections { target: root.scanner.jobs; function onBatchFinished(label, summary) { root.notify(summary) } }
+    Connections { target: root.scanner.removal; function onRestoreFinished(ok, message) { root.notify(message) } }
     Connections {
         target: root.response
         function onOperationFinished(ok, message) {
@@ -117,6 +123,7 @@ ApplicationWindow {
         }
     }
     WorkspaceDialogs { id: dialogs; app: root }
+    BatchConfirmDialog { id: batchRemoval; app: root }
     CommandPalette { id: commands; app: root; parent: Overlay.overlay }
     Toast { id: toast; parent: Overlay.overlay }
 }

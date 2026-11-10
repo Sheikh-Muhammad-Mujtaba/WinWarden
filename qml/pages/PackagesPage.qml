@@ -158,8 +158,8 @@ PageFrame {
         }
         RowLayout {
             Layout.fillWidth: true
-            AppButton { text: qsTr("Remove package…"); iconName: "trash-2"; enabled: false; tip: qsTr("Available with the batch removal update") }
-            UiText { text: qsTr("Whole-package removal comes with the batch removal update. Single files can be quarantined from the Findings page now."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true }
+            AppButton { text: qsTr("Open Findings"); iconName: "shield"; size: "sm"; onClicked: page.app.openPage("FindingsPage") }
+            UiText { text: qsTr("Flagged files are quarantined one by one from the Findings page, with a verified recovery copy. Whole packages are not removed from this page: a single package folder is not one of the approved batch-removal sources. Remove the whole node_modules folder from the node_modules page, or run npm uninstall / pip uninstall yourself, and rotate any credentials the package could read."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true }
         }
     }
     Item { Layout.fillWidth: true; implicitHeight: Theme.spacing24 }

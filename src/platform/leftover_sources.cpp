@@ -84,6 +84,8 @@ std::vector<leftovers::InstalledApp> readUninstallEntries() {
             if (RegOpenKeyExW(view.root, reinterpret_cast<LPCWSTR>(full.utf16()), 0, KEY_READ | view.wow, &key) != ERROR_SUCCESS) return;
             leftovers::InstalledApp app;
             app.key = utf8(name);
+            app.registry_path = utf8(QString::fromLatin1(view.root == HKEY_CURRENT_USER ? "HKCU\\SOFTWARE\\" : view.wow == KEY_WOW64_32KEY ? "HKLM\\SOFTWARE\\WOW6432Node\\" : "HKLM\\SOFTWARE\\") +
+                                     QStringLiteral("Microsoft\\Windows\\CurrentVersion\\Uninstall\\") + name);
             app.name = utf8(readString(key, L"DisplayName"));
             app.publisher = utf8(readString(key, L"Publisher"));
             app.install_location = utf8(readString(key, L"InstallLocation"));

@@ -9,6 +9,9 @@
 #include "platform/collectors.hpp"
 #include "platform/local_paths.hpp"
 #include "response/response_service.hpp"
+#include "response/removal_service.hpp"
+#include "response/registry_backup.hpp"
+#include "app/removal_controller.hpp"
 #include "app/geo_store.hpp"
 #include "platform/file_probe.hpp"
 #include "platform/file_signature.hpp"
@@ -101,7 +104,7 @@ int main(int argc, char** argv) {
     check(!zeroday::GeoStore::landPolygons().isEmpty(), "Bundled map outlines parse");
     const auto dbPath = root + "/database/test.sqlite";
     auto status = zeroday::initialize_database(dbPath); check(status.ready, "Schema: " + status.message);
-    { Db db(dbPath); check(db.scalar("PRAGMA user_version").toInt() == 6, "Version 6");
+    { Db db(dbPath); check(db.scalar("PRAGMA user_version").toInt() == 7, "Version 7");
       db.exec("INSERT INTO scans(id,started_utc,platform,mode,state,configuration_json) VALUES('old','2026-01-01','windows','custom','running','{}')"); }
     check(zeroday::initialize_database(dbPath).ready, "Migration idempotent");
     { Db db(dbPath); check(db.scalar("SELECT state FROM scans WHERE id='old'") == "interrupted", "Interrupted scan recovered"); }
@@ -111,7 +114,7 @@ int main(int argc, char** argv) {
       db.exec("PRAGMA user_version=1");
       db.exec("INSERT INTO file_contents VALUES('" + hash("legacy bytes") + "',12,'2026-01-01','2026-01-01')"); }
     const auto upgraded = zeroday::initialize_database(v1Path);
-    check(upgraded.ready, "Version 1 upgrades to 6");
+    check(upgraded.ready, "Version 1 upgrades to 7");
     check(!upgraded.backup.isEmpty() && QFileInfo::exists(upgraded.backup), "Database backed up before migration");
     { Db backup(upgraded.backup); check(backup.scalar("PRAGMA user_version").toInt() == 1, "Backup keeps the old schema version"); }
     check(zeroday::initialize_database(v1Path).backup.isEmpty(), "No backup when no migration runs");
@@ -1694,6 +1697,340 @@ int main(int argc, char** argv) {
             QDir(root + "/pkgbench").removeRecursively();
         }
         QDir(tree).removeRecursively();
+    }
+    {
+        // Batch removal (M19): real actions on synthetic fixtures only, under the temporary folder.
+        // Recycle Bin moves are not exercised (they would add items to the developer's real Recycle
+        // Bin); the Recycle Bin path is tested through its gate (no-Recycle-Bin drives are skipped).
+        namespace RM = zeroday::removal;
+        const auto base = root + "/removal";
+        const auto rdb = base + "/db/zeroday.sqlite3";
+        check(zeroday::initialize_database(rdb).ready, "Removal journal database");
+        const auto nativeOf = [](const QString& p) { return QDir::toNativeSeparators(p).toStdWString(); };
+        zeroday::RemovalOptions opt;
+        opt.database = rdb;
+        opt.backupFolder = base + "/appdata/registry-backups";
+        opt.protectedRoots = zeroday::defaultProtectedRoots();
+        opt.neverInside = {rdb, opt.backupFolder};
+        opt.neverContain = {QDir::homePath()};
+        opt.hasRecycleBin = [](const QString&) { return true; };
+        opt.registryTestParents = {"HKCU\\SOFTWARE\\ZeroDayScannerTests"};
+        std::atomic_bool noCancel{false};
+        const auto setTime = [](const QString& path, const QDateTime& when) {
+            QFile file(path);
+            check(file.open(QIODevice::ReadWrite) && file.setFileTime(when, QFileDevice::FileModificationTime), "Fixture time set: " + path);
+        };
+        const auto fileItem = [](const QString& path, RM::Source source) {
+            zeroday::RemovalTarget t;
+            t.source = source; t.target = RM::Target::file; t.path = path;
+            t.root = QFileInfo(path).absolutePath(); t.bytes = static_cast<quint64>(QFileInfo(path).size());
+            t.modifiedMs = QFileInfo(path).lastModified().toMSecsSinceEpoch();
+            return t;
+        };
+        const auto run = [&](RM::Source source, RM::Mode mode, const QList<zeroday::RemovalTarget>& items, const zeroday::RemovalOptions& o) {
+            return zeroday::runRemovalBatch(o, source, mode, items, noCancel);
+        };
+        const auto journalState = [&](const QString& target) {
+            Db db(rdb); QSqlQuery q(db.db);
+            q.prepare("SELECT state FROM cleanup_actions WHERE target=? ORDER BY updated_utc DESC LIMIT 1"); q.addBindValue(target);
+            return q.exec() && q.next() ? q.value(0).toString() : QString();
+        };
+        const auto makeJunction = [&](const QString& link, const QString& target) {
+            QDir().mkpath(link);
+            bool made = false;
+            if (HANDLE h = CreateFileW(nativeOf(link).c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+                                       FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr); h != INVALID_HANDLE_VALUE) {
+                const auto print = QDir::toNativeSeparators(target);
+                const auto substitute = QString("\\??\\") + print;
+                const auto subBytes = substitute.size() * 2, printBytes = print.size() * 2;
+                QByteArray buffer(16 + subBytes + 2 + printBytes + 2, '\0');
+                const DWORD tag = IO_REPARSE_TAG_MOUNT_POINT;
+                const WORD dataSize = static_cast<WORD>(buffer.size() - 8), subOffset = 0, subLength = static_cast<WORD>(subBytes),
+                    printOffset = static_cast<WORD>(subBytes + 2), printLength = static_cast<WORD>(printBytes);
+                std::memcpy(buffer.data(), &tag, 4); std::memcpy(buffer.data() + 4, &dataSize, 2);
+                std::memcpy(buffer.data() + 8, &subOffset, 2); std::memcpy(buffer.data() + 10, &subLength, 2);
+                std::memcpy(buffer.data() + 12, &printOffset, 2); std::memcpy(buffer.data() + 14, &printLength, 2);
+                std::memcpy(buffer.data() + 16, substitute.utf16(), subBytes);
+                std::memcpy(buffer.data() + 16 + printOffset, print.utf16(), printBytes);
+                DWORD returned = 0;
+                made = DeviceIoControl(h, FSCTL_SET_REPARSE_POINT, buffer.data(), static_cast<DWORD>(buffer.size()), nullptr, 0, &returned, nullptr) != FALSE;
+                CloseHandle(h);
+            }
+            return made;
+        };
+
+        // Plain permanent delete, then revalidation: changed size, content, time; hard link; outside the root.
+        const auto files = base + "/files";
+        write(files + "/plain.bin", "plain synthetic bytes");
+        auto plain = fileItem(files + "/plain.bin", RM::Source::storage_usage);
+        auto batch = run(RM::Source::storage_usage, RM::Mode::permanent, {plain}, opt);
+        check(batch.error.isEmpty() && batch.tally.removed == 1 && !QFileInfo::exists(files + "/plain.bin"), "Permanent delete removes a confirmed file: " + batch.error);
+        check(journalState(plain.path) == "removed", "Journal records the removed file");
+        write(files + "/grown.bin", "12345");
+        auto grown = fileItem(files + "/grown.bin", RM::Source::storage_usage);
+        write(files + "/grown.bin", "123456789");
+        batch = run(RM::Source::storage_usage, RM::Mode::permanent, {grown}, opt);
+        check(batch.tally.skipped == 1 && QFileInfo::exists(files + "/grown.bin") && batch.results.value(0).reason.contains("Size"), "File whose size changed is skipped");
+        write(files + "/edited.bin", "original");
+        auto edited = fileItem(files + "/edited.bin", RM::Source::duplicates);
+        edited.sha256 = hash("original");
+        write(files + "/edited.bin", "ORIGINAL");
+        setTime(files + "/edited.bin", QDateTime::fromMSecsSinceEpoch(edited.modifiedMs));
+        batch = run(RM::Source::duplicates, RM::Mode::permanent, {edited}, opt);
+        check(batch.tally.skipped == 1 && QFileInfo::exists(files + "/edited.bin") && batch.results.value(0).reason.contains("Content"), "Same size and time but different content is skipped");
+        write(files + "/touched.bin", "same");
+        auto touched = fileItem(files + "/touched.bin", RM::Source::old_logs);
+        setTime(files + "/touched.bin", QDateTime::currentDateTimeUtc().addDays(-3));
+        batch = run(RM::Source::old_logs, RM::Mode::permanent, {touched}, opt);
+        check(batch.tally.skipped == 1 && QFileInfo::exists(files + "/touched.bin"), "File modified since listing is skipped");
+        write(files + "/linked.bin", "hard linked");
+        const bool linked = CreateHardLinkW(nativeOf(files + "/linked-alias.bin").c_str(), nativeOf(files + "/linked.bin").c_str(), nullptr) != FALSE;
+        batch = run(RM::Source::storage_usage, RM::Mode::permanent, {fileItem(files + "/linked.bin", RM::Source::storage_usage)}, opt);
+        check(!linked || (batch.tally.skipped == 1 && QFileInfo::exists(files + "/linked.bin")), "Hard-linked file is refused");
+        write(files + "/locked.bin", "in use");
+        {
+            QFile holder(files + "/locked.bin");
+            check(holder.open(QIODevice::ReadWrite), "Lock fixture opened for writing");
+            batch = run(RM::Source::old_logs, RM::Mode::permanent, {fileItem(files + "/locked.bin", RM::Source::old_logs)}, opt);
+            check(batch.tally.skipped == 1 && batch.results.value(0).reason.contains("In use"), "File another program writes is skipped, not forced");
+        }
+        check(QFileInfo::exists(files + "/locked.bin"), "In-use file is left in place");
+        write(files + "/elsewhere.bin", "outside");
+        auto outside = fileItem(files + "/elsewhere.bin", RM::Source::storage_usage);
+        outside.root = base + "/other-root";
+        batch = run(RM::Source::storage_usage, RM::Mode::permanent, {outside}, opt);
+        check(batch.tally.skipped == 1 && QFileInfo::exists(files + "/elsewhere.bin"), "Item outside its confirmed root is refused");
+        auto escaping = outside; escaping.root = files; escaping.path = files + "/sub/../elsewhere.bin";
+        check(!zeroday::removalPathProblem(escaping, opt).isEmpty(), "Dot-dot path is refused");
+        auto own = fileItem(rdb, RM::Source::storage_usage);
+        check(!zeroday::removalPathProblem(own, opt).isEmpty(), "The app's own database is never removed");
+        const auto protectedRoots = zeroday::defaultProtectedRoots();
+        if (!protectedRoots.isEmpty()) {
+            zeroday::RemovalTarget system; system.source = RM::Source::storage_usage; system.target = RM::Target::file;
+            system.path = protectedRoots.first() + "/win.ini"; system.root = protectedRoots.first();
+            check(!zeroday::removalPathProblem(system, opt).isEmpty(), "Protected Windows location refused (checked, never acted on)");
+        }
+        // Wrong source/target pairs never run.
+        auto wrong = fileItem(files + "/elsewhere.bin", RM::Source::storage_usage); wrong.target = RM::Target::folder_tree;
+        batch = run(RM::Source::storage_usage, RM::Mode::permanent, {wrong}, opt);
+        check(batch.tally.skipped == 1 && QFileInfo::exists(files + "/elsewhere.bin"), "A page cannot remove another kind of item");
+
+        // Recycle Bin mode on a drive without a Recycle Bin: skipped, never deleted permanently.
+        auto noBin = opt; noBin.hasRecycleBin = [](const QString&) { return false; };
+        batch = run(RM::Source::storage_usage, RM::Mode::recycle_bin, {fileItem(files + "/elsewhere.bin", RM::Source::storage_usage)}, noBin);
+        check(batch.tally.skipped == 1 && QFileInfo::exists(files + "/elsewhere.bin") && journalState(QDir::fromNativeSeparators(files + "/elsewhere.bin")) == "skipped",
+              "No Recycle Bin: skipped and journaled, never a silent permanent delete");
+
+        // Duplicates: byte-for-byte compare with the kept copy right before acting.
+        const auto dup = base + "/dupes";
+        const QByteArray same(200000, 'd');
+        write(dup + "/keep.bin", same); write(dup + "/copy.bin", same);
+        auto copy = fileItem(dup + "/copy.bin", RM::Source::duplicates); copy.sha256 = hash(same); copy.keptPath = dup + "/keep.bin";
+        QByteArray differs = same; differs[150000] = 'x';
+        write(dup + "/keep.bin", differs);
+        batch = run(RM::Source::duplicates, RM::Mode::permanent, {copy}, opt);
+        check(batch.tally.skipped == 1 && QFileInfo::exists(dup + "/copy.bin") && batch.results.value(0).reason.contains("differ"), "Kept copy with different bytes refuses removal");
+        QFile::remove(dup + "/keep.bin");
+        batch = run(RM::Source::duplicates, RM::Mode::permanent, {copy}, opt);
+        check(batch.tally.skipped == 1 && QFileInfo::exists(dup + "/copy.bin"), "Missing kept copy refuses removal");
+        write(dup + "/keep.bin", same);
+        batch = run(RM::Source::duplicates, RM::Mode::permanent, {copy}, opt);
+        check(batch.tally.removed == 1 && !QFileInfo::exists(dup + "/copy.bin") && QFileInfo::exists(dup + "/keep.bin"), "Identical copy removed, kept copy stays");
+
+        // node_modules: a junction inside is removed as a link; its target is untouched; read-only files inside the root are cleared.
+        const auto project = base + "/project";
+        const auto modules = project + "/node_modules";
+        write(modules + "/left-pad/index.js", "module.exports = 1;");
+        write(modules + "/left-pad/nested/deep/file.txt", "deep");
+        write(modules + "/.bin/tool.cmd", "@echo synthetic");
+        SetFileAttributesW(nativeOf(modules + "/left-pad/index.js").c_str(), FILE_ATTRIBUTE_READONLY);
+        write(base + "/store/pkg/keep.js", "store content that must survive");
+        const bool junctionMade = makeJunction(modules + "/linked-pkg", base + "/store/pkg");
+        check(junctionMade, "Removal junction fixture created");
+        zeroday::RemovalTarget tree; tree.source = RM::Source::dependency_folder; tree.target = RM::Target::folder_tree;
+        tree.path = modules; tree.root = modules; tree.bytes = 100; tree.files = 3;
+        auto notRegenerable = tree; notRegenerable.path = notRegenerable.root = project;
+        batch = run(RM::Source::dependency_folder, RM::Mode::permanent, {notRegenerable}, opt);
+        check(batch.tally.skipped == 1 && QFileInfo::exists(project + "/node_modules"), "Only catalog-defined regenerable folders are removed as a whole");
+        auto rootMismatch = tree; rootMismatch.root = project;
+        check(!zeroday::removalPathProblem(rootMismatch, opt).isEmpty(), "A folder item must be its own confirmed root");
+        batch = run(RM::Source::dependency_folder, RM::Mode::permanent, {tree}, opt);
+        check(batch.tally.removed == 1 && !QFileInfo::exists(modules), "node_modules removed permanently");
+        check(!junctionMade || (batch.results.value(0).links == 1 && QFileInfo::exists(base + "/store/pkg/keep.js")), "Junction removed without touching its target");
+        // A node_modules that is itself a junction is refused; its target is untouched.
+        write(base + "/real-modules/a.js", "a");
+        const bool rootJunction = makeJunction(project + "/node_modules", base + "/real-modules");
+        if (rootJunction) {
+            batch = run(RM::Source::dependency_folder, RM::Mode::permanent, {tree}, opt);
+            check(batch.tally.skipped == 1 && QFileInfo::exists(base + "/real-modules/a.js"), "node_modules that is a junction is refused");
+            check(RemoveDirectoryW(nativeOf(project + "/node_modules").c_str()), "Remove root junction fixture itself");
+        }
+
+        // Cache rule: only old matching files go; protected names, newer files, the folder and links stay.
+        const auto cache = base + "/cache";
+        write(cache + "/old.bin", "old"); write(cache + "/sub/old2.bin", "old2"); write(cache + "/new.bin", "new"); write(cache + "/settings.json", "{}");
+        for (const auto* name : {"/old.bin", "/sub/old2.bin", "/settings.json"})
+            setTime(cache + name, QDateTime::currentDateTimeUtc().addDays(-10));
+        const bool cacheJunction = makeJunction(cache + "/linked", base + "/store");
+        zeroday::RemovalTarget contents; contents.source = RM::Source::cleanup_cache; contents.target = RM::Target::folder_contents;
+        contents.path = contents.root = cache; contents.nowSecs = QDateTime::currentSecsSinceEpoch();
+        zeroday::cleanup::Rule rule; rule.id = "fixture.cache"; rule.app = "Fixture"; rule.min_age_days = 7; rule.processes = {"ZeroDayFixtureTool.exe"};
+        contents.rule = rule;
+        auto running = opt; running.runningProcesses = [] { return QStringList{"ZeroDayFixtureTool.exe"}; };
+        batch = run(RM::Source::cleanup_cache, RM::Mode::permanent, {contents}, running);
+        check(batch.tally.skipped == 1 && QFileInfo::exists(cache + "/old.bin"), "Cache of a running app is not touched");
+        batch = run(RM::Source::cleanup_cache, RM::Mode::permanent, {contents}, opt);
+        check(batch.tally.removed == 1 && !QFileInfo::exists(cache + "/old.bin") && !QFileInfo::exists(cache + "/sub/old2.bin"), "Old cache files removed");
+        check(QFileInfo::exists(cache + "/new.bin") && QFileInfo::exists(cache + "/settings.json") && QFileInfo::exists(cache + "/sub"), "Newer files, settings and folders stay");
+        check(!cacheJunction || (QFileInfo::exists(base + "/store/pkg/keep.js") && QFileInfo(cache + "/linked").exists()), "Cache link is kept and not followed");
+        if (cacheJunction) RemoveDirectoryW(nativeOf(cache + "/linked").c_str());
+
+        // Journal recovery after a simulated crash: never repeats an action.
+        write(files + "/crash-a.bin", "a"); write(files + "/crash-b.bin", "b");
+        auto crash = opt; crash.fault = zeroday::RemovalFault::after_started;
+        batch = run(RM::Source::storage_usage, RM::Mode::permanent,
+                    {fileItem(files + "/crash-a.bin", RM::Source::storage_usage), fileItem(files + "/crash-b.bin", RM::Source::storage_usage)}, crash);
+        check(!batch.error.isEmpty() && QFileInfo::exists(files + "/crash-a.bin") && QFileInfo::exists(files + "/crash-b.bin"), "Interrupted batch stops before acting");
+        check(journalState(QDir::fromNativeSeparators(files + "/crash-a.bin")) == "started" && journalState(QDir::fromNativeSeparators(files + "/crash-b.bin")) == "pending",
+              "Journal keeps started and pending rows for recovery");
+        write(files + "/crash-c.bin", "c");
+        crash.fault = zeroday::RemovalFault::after_removed;
+        batch = run(RM::Source::storage_usage, RM::Mode::permanent, {fileItem(files + "/crash-c.bin", RM::Source::storage_usage)}, crash);
+        check(!QFileInfo::exists(files + "/crash-c.bin") && journalState(QDir::fromNativeSeparators(files + "/crash-c.bin")) == "started", "Crash after removal leaves a started row");
+        const auto recovered = zeroday::recoverRemovalJournal(rdb);
+        check(recovered.size() == 3, "Recovery reports every unfinished item");
+        check(journalState(QDir::fromNativeSeparators(files + "/crash-a.bin")) == "interrupted" && journalState(QDir::fromNativeSeparators(files + "/crash-b.bin")) == "skipped" &&
+              journalState(QDir::fromNativeSeparators(files + "/crash-c.bin")) == "interrupted", "Started becomes interrupted, pending becomes skipped");
+        check(QFileInfo::exists(files + "/crash-a.bin") && QFileInfo::exists(files + "/crash-b.bin"), "Recovery never repeats a removal");
+        { Db db(rdb); check(db.scalar("SELECT count(*) FROM cleanup_batches WHERE state='running'").toInt() == 0, "No batch stays running after recovery"); }
+        check(zeroday::recoverRemovalJournal(rdb).isEmpty(), "Recovery is idempotent");
+
+        // Registry: backup, verified delete and restore of a key under the test-only root.
+        const auto keyName = "fixture-" + uuid();
+        const auto keyPath = QString("HKCU\\SOFTWARE\\ZeroDayScannerTests\\") + keyName;
+        const auto subkey = QString("Software\\ZeroDayScannerTests\\") + keyName;
+        bool keyMade = false;
+        {
+            HKEY key = nullptr, child = nullptr;
+            keyMade = RegCreateKeyExW(HKEY_CURRENT_USER, nativeOf(subkey).c_str(), 0, nullptr, 0, KEY_ALL_ACCESS, nullptr, &key, nullptr) == ERROR_SUCCESS;
+            if (keyMade) {
+                const std::wstring text = L"synthetic value";
+                const DWORD number = 42;
+                const BYTE blob[] = {1, 2, 3, 0, 255};
+                RegSetValueExW(key, L"Name", 0, REG_SZ, reinterpret_cast<const BYTE*>(text.c_str()), static_cast<DWORD>((text.size() + 1) * 2));
+                RegSetValueExW(key, nullptr, 0, REG_SZ, reinterpret_cast<const BYTE*>(text.c_str()), static_cast<DWORD>((text.size() + 1) * 2));
+                RegSetValueExW(key, L"Count", 0, REG_DWORD, reinterpret_cast<const BYTE*>(&number), sizeof(number));
+                RegSetValueExW(key, L"Blob", 0, REG_BINARY, blob, sizeof(blob));
+                if (RegCreateKeyExW(key, L"Child", 0, nullptr, 0, KEY_ALL_ACCESS, nullptr, &child, nullptr) == ERROR_SUCCESS) {
+                    RegSetValueExW(child, L"Inner", 0, REG_DWORD, reinterpret_cast<const BYTE*>(&number), sizeof(number));
+                    RegCloseKey(child);
+                }
+                RegCloseKey(key);
+            }
+        }
+        check(keyMade, "Test registry key created under HKCU\\Software\\ZeroDayScannerTests");
+        if (keyMade) {
+            zeroday::RemovalTarget regItem; regItem.source = RM::Source::leftover_registry; regItem.target = RM::Target::registry_key;
+            regItem.path = keyPath; regItem.root = keyPath; regItem.leftoverKind = zeroday::leftovers::Kind::registry_key; regItem.leftoverName = keyName;
+            auto noTestRoot = opt; noTestRoot.registryTestParents.clear();
+            batch = run(RM::Source::leftover_registry, RM::Mode::recycle_bin, {regItem}, noTestRoot);
+            check(batch.tally.skipped == 1 && zeroday::registryKeyExists(keyPath), "Key outside the allowed shapes is refused");
+            auto deeper = regItem; deeper.path = keyPath + "\\Child";
+            batch = run(RM::Source::leftover_registry, RM::Mode::recycle_bin, {deeper}, opt);
+            check(batch.tally.skipped == 1 && zeroday::registryKeyExists(deeper.path), "Nested key is refused");
+            batch = run(RM::Source::leftover_registry, RM::Mode::recycle_bin, {regItem}, opt);
+            const auto removed = batch.results.value(0);
+            check(batch.tally.removed == 1 && !zeroday::registryKeyExists(keyPath), "Registry key deleted after its backup");
+            check(QFileInfo::exists(removed.backupFile) && zeroday::fileSha256(removed.backupFile) == removed.backupSha256, "Backup file written and verified");
+            const auto backups = zeroday::registryBackups(rdb);
+            check(backups.size() == 1 && backups.value(0).toMap().value("path").toString() == keyPath, "Removed key is offered for restore");
+            const auto actionId = backups.value(0).toMap().value("id").toString();
+            auto restored = zeroday::restoreRegistryAction(opt, actionId);
+            check(restored.outcome == RM::Outcome::removed && zeroday::registryKeyExists(keyPath) && zeroday::registryKeyExists(keyPath + "\\Child"), "Key restored from its backup");
+            {
+                HKEY key = nullptr; DWORD value = 0, size = sizeof(value), type = 0;
+                const bool read = RegOpenKeyExW(HKEY_CURRENT_USER, nativeOf(subkey).c_str(), 0, KEY_READ, &key) == ERROR_SUCCESS &&
+                                  RegQueryValueExW(key, L"Count", nullptr, &type, reinterpret_cast<BYTE*>(&value), &size) == ERROR_SUCCESS;
+                if (key) RegCloseKey(key);
+                check(read && type == REG_DWORD && value == 42, "Restored values match");
+            }
+            check(zeroday::restoreRegistryAction(opt, actionId).outcome != RM::Outcome::removed, "A key is restored only once");
+            // Restore never overwrites a key that exists again.
+            batch = run(RM::Source::leftover_registry, RM::Mode::recycle_bin, {regItem}, opt);
+            check(batch.tally.removed == 1, "Registry key removed a second time");
+            HKEY again = nullptr;
+            RegCreateKeyExW(HKEY_CURRENT_USER, nativeOf(subkey).c_str(), 0, nullptr, 0, KEY_ALL_ACCESS, nullptr, &again, nullptr);
+            if (again) RegCloseKey(again);
+            const auto second = zeroday::registryBackups(rdb);
+            const auto secondId = second.isEmpty() ? QString() : second.value(0).toMap().value("id").toString();
+            check(zeroday::restoreRegistryAction(opt, secondId).outcome == RM::Outcome::failed, "Restore refuses to overwrite an existing key");
+            // A key that changed after its backup is not deleted.
+            const auto changedBackup = zeroday::backupRegistryKey(keyPath, opt.backupFolder, opt.registryTestParents);
+            check(changedBackup.error.isEmpty(), "Backup of the re-created key");
+            {
+                HKEY key = nullptr;
+                if (RegOpenKeyExW(HKEY_CURRENT_USER, nativeOf(subkey).c_str(), 0, KEY_SET_VALUE, &key) == ERROR_SUCCESS) {
+                    const DWORD added = 7;
+                    RegSetValueExW(key, L"Added", 0, REG_DWORD, reinterpret_cast<const BYTE*>(&added), sizeof(added));
+                    RegCloseKey(key);
+                }
+            }
+            check(!zeroday::deleteRegistryKey(keyPath, changedBackup.file, changedBackup.sha256, opt.registryTestParents).isEmpty() &&
+                      zeroday::registryKeyExists(keyPath), "Key changed after its backup is not deleted");
+        }
+        RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\ZeroDayScannerTests");
+        RegDeleteKeyW(HKEY_CURRENT_USER, L"Software\\ZeroDayScannerTests");
+        check(!zeroday::registryKeyExists("HKCU\\SOFTWARE\\ZeroDayScannerTests\\" + keyName), "Test registry root removed afterwards");
+
+        // Leftover recheck: an item that became referenced is no longer removable.
+        {
+            const auto programData = base + "/leftover-root";
+            QDir().mkpath(programData + "/Ghost Editor"); QDir().mkpath(programData + "/Keeper Data");
+            zeroday::LeftoverEnvironment env;
+            env.installedApps = [&] {
+                std::vector<zeroday::leftovers::InstalledApp> apps;
+                apps.push_back({"Keeper", "Keeper Software Inc.", QDir::toNativeSeparators(programData + "/Keeper Data").toStdString(), "", "Keeper", false, ""});
+                return apps;
+            };
+            env.folderRoots = {{"ProgramData", programData}};
+            env.pathExists = [](const QString& p) { return QFileInfo::exists(p); };
+            const auto recheck = zeroday::prepareLeftoverRecheck(env);
+            check(zeroday::leftoverRecheckProblem(recheck, zeroday::leftovers::Kind::folder, "Ghost Editor", programData + "/Ghost Editor").isEmpty(),
+                  "Still-orphaned leftover passes the recheck");
+            check(!zeroday::leftoverRecheckProblem(recheck, zeroday::leftovers::Kind::folder, "Keeper Data", programData + "/Keeper Data").isEmpty(),
+                  "Folder of an installed app fails the recheck");
+            check(!zeroday::leftoverRecheckProblem(recheck, zeroday::leftovers::Kind::folder, "Ghost Editor", base + "/elsewhere/Ghost Editor").isEmpty(),
+                  "Folder outside the leftover locations fails the recheck");
+            check(!zeroday::leftoverRecheckProblem(recheck, zeroday::leftovers::Kind::run_entry, "Tool", "HKCU Run \\ Tool").isEmpty(), "Startup values are not removed");
+        }
+
+        // The controller: popup gating and an end-to-end confirmed batch.
+        {
+            zeroday::RemovalController removal(true, rdb, base + "/appdata");
+            QCoreApplication::processEvents(); removal.waitForIdle();
+            removal.setTestOptions([](zeroday::RemovalOptions& o) { o.hasRecycleBin = [](const QString&) { return true; }; });
+            write(files + "/gate.bin", "gate");
+            removal.adoptRequest("storage", {fileItem(files + "/gate.bin", RM::Source::storage_usage)});
+            check(removal.phase() == "review" && removal.count() == 1 && removal.canConfirm(), "Recycle Bin request can be confirmed without acknowledgement");
+            removal.setPermanent(true);
+            check(!removal.canConfirm() && !removal.gateText().isEmpty(), "Permanent delete is blocked until acknowledged");
+            removal.setAcknowledged(true);
+            check(removal.canConfirm(), "Acknowledged permanent delete can be confirmed");
+            removal.setPermanent(false); removal.setPermanent(true);
+            check(!removal.acknowledged() && !removal.canConfirm(), "Switching modes clears the acknowledgement");
+            removal.setTestOptions([](zeroday::RemovalOptions& o) { o.hasRecycleBin = [](const QString&) { return false; }; });
+            removal.adoptRequest("storage", {fileItem(files + "/gate.bin", RM::Source::storage_usage)});
+            check(removal.noRecycleBinCount() == 1 && removal.skippedInMode() == 1 && !removal.canConfirm(), "Only no-Recycle-Bin items: recycle mode cannot run");
+            removal.setPermanent(true); removal.setAcknowledged(true);
+            check(removal.skippedInMode() == 0 && removal.canConfirm(), "Permanent mode runs them after acknowledgement");
+            check(removal.confirm(), "Confirmed batch starts");
+            removal.waitForIdle(); QCoreApplication::processEvents(); removal.waitForIdle();
+            check(removal.phase() == "done" && removal.summary().value("removed").toInt() == 1 && !QFileInfo::exists(files + "/gate.bin"), "Confirmed batch removes the item");
+            check(removal.results().size() == 1, "Results list every item");
+            removal.dismiss();
+            check(!removal.prepare("storage") && !removal.prepare("packages"), "Nothing marked or unknown page: no request");
+        }
+        QDir(base).removeRecursively();
     }
     std::cout << checks << " backend fixture assertions; " << failures << " failures.\n";
     return failures ? 1 : 0;

@@ -27,6 +27,7 @@ struct InstalledApp {
     std::string uninstall_target;   // executable the uninstall command runs, or empty
     std::string key;                // registry key name, for display
     bool system_component = false;  // SystemComponent=1 or an update/patch entry
+    std::string registry_path;      // full key path ("HKLM\SOFTWARE\WOW6432Node\...\Uninstall\Name"), or empty
 };
 
 struct Inventory {

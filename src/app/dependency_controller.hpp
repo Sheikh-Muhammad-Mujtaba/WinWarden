@@ -44,6 +44,8 @@ public:
     Q_INVOKABLE int selectAllShown();
     Q_INVOKABLE void clearSelection();
     [[nodiscard]] QString refusal(int item) const;
+    // Folders marked for removal that are still selectable (batch removal, M19).
+    [[nodiscard]] QList<DependencyFolderInfo> selectedFolders() const;
     qulonglong totalCount() const { return static_cast<qulonglong>(folders_.size()); }
     qulonglong totalBytes() const;
     qulonglong shownCount() const { return static_cast<qulonglong>(visible_.size()); }

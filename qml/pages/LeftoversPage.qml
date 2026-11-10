@@ -116,9 +116,56 @@ PageFrame {
         }
         RowLayout {
             Layout.fillWidth: true
-            AppButton { text: qsTr("Remove marked…"); iconName: "trash-2"; enabled: false; tip: qsTr("Available with the batch removal update") }
-            UiText { text: qsTr("Removal comes with the batch removal update: a confirmation listing every item, Recycle Bin by default for folders, and each registry key exported to a verified backup first with a Restore option. Every item is checked again just before it is touched."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true }
+            AppButton {
+                objectName: "removeLeftovers"
+                text: qsTr("Remove marked…"); iconName: "trash-2"
+                enabled: page.items.selectedCount > 0 && !page.leftovers.busy && page.app.scanner.removal.supported
+                onClicked: page.app.requestRemoval("leftovers")
+            }
+            UiText { text: qsTr("A confirmation lists every item first. Folders go to the Recycle Bin by default; each registry key is exported to a verified backup and deleted only if it still matches, and can be restored below. Every item is checked again just before it is touched (still orphaned, not used by an installed app, service, startup entry or running program). Startup entries are not removed in this version."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true }
         }
+    }
+    Panel {
+        objectName: "registryBackups"
+        visible: page.app.scanner.removal.backups.length > 0
+        Layout.fillWidth: true
+        UiText { text: qsTr("Removed registry keys"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }
+        UiText {
+            text: qsTr("Each key was exported to a verified backup before it was deleted. Restore re-creates it from that backup and never overwrites a key that exists again.")
+            color: Theme.textSecondary; Layout.fillWidth: true
+        }
+        Repeater {
+            model: page.app.scanner.removal.backups
+            ColumnLayout {
+                required property var modelData
+                Layout.fillWidth: true; spacing: Theme.spacing4
+                RowLayout {
+                    Layout.fillWidth: true
+                    UiText { text: modelData.path; mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
+                    AppButton {
+                        text: qsTr("Restore"); iconName: "rotate-ccw"; size: "sm"
+                        enabled: !page.app.scanner.removal.busy
+                        onClicked: restoreConfirm.ask(modelData)
+                    }
+                }
+                UiText {
+                    text: (modelData.state === "interrupted" ? qsTr("Interrupted while it was being removed; check it before restoring. ") : "") + qsTr("Backup: %1").arg(modelData.backup)
+                    color: Theme.textMuted; font.pixelSize: Theme.caption; mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere
+                }
+            }
+        }
+    }
+    ConfirmDialog {
+        id: restoreConfirm
+        objectName: "restoreRegistryDialog"
+        property var entry: ({})
+        function ask(row) { entry = row; open() }
+        title: qsTr("Restore registry key?")
+        message: qsTr("The key is re-created from its verified backup. If a key with this name exists again, nothing is changed.")
+        confirmText: qsTr("Restore"); variant: "primary"
+        canConfirm: !page.app.scanner.removal.busy && !!entry.id
+        UiText { text: restoreConfirm.entry.path || ""; mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
+        onConfirmed: if (!page.app.scanner.removal.restore(entry.id)) page.app.notify(page.app.scanner.removal.status)
     }
     Item { Layout.fillWidth: true; implicitHeight: Theme.spacing24 }
 }

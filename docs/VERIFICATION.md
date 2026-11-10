@@ -6,6 +6,59 @@ Verification results are recorded after execution below. An unexecuted check is
 not a pass. Qt 6.8.3 MSVC x64 is now installed locally and the desktop target
 has been built, linted, deployed, and startup-smoke tested.
 
+## M19 Batch removal — 2026-11-10
+
+Branch `feat/m19-batch-removal`. No compiler warnings in the new files. Full run
+`build.ps1 -Preset desktop-release -QtRoot C:/Qt/6.8.3/msvc2022_64` (no filter):
+CTest 11/12 passed — core_policy_and_counts, html_report_rendering,
+core_cleanup_catalog, core_dependency_folders, core_leftovers, core_package_rules,
+core_removal_policy (78 checks), backend_synthetic_fixtures (24,892 assertions,
+0 failures), responsive_qml_layout, _highdpi, _125pct (448 scenarios each, 0
+failures); `responsive_qml_200pct` reported 1 horizontal overflow on the Storage
+usage page at 1280x800 (the intermittent M13 overflow already recorded below) and
+passed when rerun alone through CTest (448 scenarios, 0 failures, 126.9 s). The
+first full attempt showed the 200% run taking 126 s against the 120 s CTest limit
+(0 failures when run directly), so the UI test timeout was raised to 180 s.
+Because CTest failed, `build.ps1` skipped deployment; `windeployqt` was then run
+by hand and `zeroday_scanner.exe --smoke-test` exited 0.
+`python tests/test_schema.py`: 23 tests OK (two new: journal sources/modes/states,
+and no registry action without a verified backup).
+
+Core (`tests/core_removal_tests.cpp`): source allow-list, popup gate (empty,
+acknowledgement, nothing runnable), plans (no Recycle Bin = skipped, never a silent
+permanent delete; registry always backed up), path normalization and containment
+(dot-dot, sibling prefixes, drive roots, UNC/streams/ambiguous names), regenerable
+folder names, registry key parsing and eligibility (protected names, nested keys,
+own key, test root only with the test parent), journal recovery states.
+
+Backend (synthetic files under the temporary folder; registry only under
+`HKCU\Software\ZeroDayScannerTests\fixture-<uuid>`, deleted afterwards): permanent
+delete and its journal row; skips for changed size, same size/time with changed
+content (hash), changed time, a hard-linked file, a file held open for writing
+("in use"), an item outside its root, dot-dot paths, the app database, a Windows
+location and a wrong source/target pair; Recycle Bin mode on a drive without one
+is skipped and journaled; duplicates refused when the kept copy differs by one
+byte or is missing, removed when identical; `node_modules` with a read-only file
+and a junction to an outside folder removed with the junction removed as a link
+and its target intact; a non-regenerable folder and a `node_modules` that is
+itself a junction refused; a cache rule removing only old matching files
+(settings, newer files, folders and a junction kept) and skipped while its owner
+"runs"; injected crashes after `started` and after removal leave `started`/
+`pending` rows that recovery turns into `interrupted`/`skipped` without repeating
+anything; registry backup, verified delete, restore (values compared), single
+restore, restore refused over an existing key, delete refused after the key
+changed; leftover recheck; controller gating (acknowledgement, mode switch clears
+it, no-Recycle-Bin items) and one confirmed end-to-end batch.
+
+UI: the popup with 12 prepared items (one flagged without a Recycle Bin) opens,
+fits 840x640, gates confirm on the acknowledgement and closes with Escape without
+removing anything (screenshot `dialog-batch-removal.png`).
+
+Not verified: real Recycle Bin moves (tests never add items to the developer's
+Recycle Bin), removable drives, locked files held by real apps, administrator-mode
+removal under Program Files, ProgramData or Windows logs, HKLM keys, very large
+trees, and the pages by hand. No benchmarks were run for removal.
+
 ## M18 Package scanner — 2026-11-10
 
 Branch `feat/m18-package-scanner`. Desktop build with no compiler warnings in the

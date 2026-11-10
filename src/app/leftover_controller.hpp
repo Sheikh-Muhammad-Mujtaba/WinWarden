@@ -43,6 +43,8 @@ public:
     Q_INVOKABLE int selectHighShown();
     Q_INVOKABLE void clearSelection();
     [[nodiscard]] QString refusal(int item) const;
+    // Items marked for removal that are still selectable (batch removal, M19).
+    [[nodiscard]] QList<LeftoverItem> selectedItems() const;
     qulonglong totalCount() const { return static_cast<qulonglong>(items_.size()); }
     qulonglong shownCount() const { return static_cast<qulonglong>(visible_.size()); }
     qulonglong shownBytes() const;
