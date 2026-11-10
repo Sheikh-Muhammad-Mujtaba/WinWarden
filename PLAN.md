@@ -1553,6 +1553,44 @@ trees, and the pages by hand.
 Schedules page, in-app scheduler, idle/AC/full-screen/missed-run rules, then the
 optional Task Scheduler task. Schedules start only read-only profiles.
 
+**Status 2026-11-10: implemented on `feat/m20-schedules` (phase 1 only).** Policy
+lives in `core/schedule.*` (no Qt, no clock): next-run computation for daily,
+weekly (day mask) and interval cadences through an injected `TimeZoneRules` (a
+skipped local time such as a 02:30 spring-forward runs once after the gap; a repeated
+local time runs once, at its first occurrence), the run conditions (idle for 5
+minutes, AC power, no full-screen app or presentation: a condition that was asked for
+but cannot be read counts as not met) and the decision rule. A due slot stays valid
+for 2 hours; inside it an unmet condition only delays the run, after it the slot is
+"missed" and the per-schedule rule applies (run when possible, one run and no backlog,
+or skip). Every handled slot moves the schedule's anchor, so a slot never runs twice,
+and editing or re-enabling a schedule never replays earlier slots. `ScheduleController`
+(`src/app/`) persists schedules (migration `008_schedules.sql`, schema version 8),
+checks them every 30 s with a `QTimer` and starts the named profile through the
+existing `JobRunner` (one at a time: it waits while another scan runs), only while
+the app runs, window or tray. Only built-in or saved profiles made of the read-only
+checks can be named (`profile_checks_schedulable` pins that list), and a schedule
+cannot name a removal, quarantine or repair. A skipped or failed-to-start run posts
+one counts-only notification (kind `check_failed`, no path); a finished run reuses the
+existing "Scan finished" notification and stores its summary as the last result; a
+run still going when the app closed is shown as interrupted at the next start. The
+Schedules page (Scan group, after Packages) creates, edits, enables and deletes
+schedules and states what they can and cannot do. "Start with Windows" (Settings) is
+a per-user HKCU Run entry (`--background --no-elevate`): off by default, created only
+after a confirmation dialog (`StartupController::enable(false)` writes nothing), shown
+and removable in Settings, behind a `StartupBackend` interface so tests use a fake;
+`--background` starts the window hidden in the tray (never hidden without a tray
+icon) and the app runs in limited mode. The installer's uninstaller removes the Run
+value. Differences from the plan: the Task Scheduler task (phase 2) is not built, and
+a Run entry was used instead of a task, because a highest-privilege task would start
+the app elevated at sign-in without a UAC prompt, which AGENTS.md forbids; monthly,
+once-only and at-login schedules, a maximum run time, pause on battery saver, the
+tray "Pause all jobs" item and the Dashboard "next run" line are not built (the next
+run is shown on the Schedules page). Not verified: a real sign-in start through the
+Run key, the real Windows idle, power and full-screen readings (only the policy is
+tested with injected states), DST on a machine set to a DST zone (tested with a
+fake zone), the Schedules page by hand, and the installer script was edited but not
+compiled with Inno Setup.
+
 ### M21 — Watched folders (optional)
 
 User-chosen folders, bounded change queue, scan of new files, notifications.

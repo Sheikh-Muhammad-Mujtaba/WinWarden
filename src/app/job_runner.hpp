@@ -33,7 +33,7 @@ public:
     int queued() const { return static_cast<int>(queue_.size()); }
     bool active() const { return current_.has_value() || !queue_.isEmpty(); }
 
-    // Each returns {ok, message, queued}. Targets are validated before queueing.
+    // Each returns {ok, message, queued, batch}. Targets are validated before queueing.
     Q_INVOKABLE QVariantMap startProfile(const QString& id, const QString& target);
     Q_INVOKABLE QVariantMap startChecks(const QStringList& checks, const QString& target, const QString& label = {});
     Q_INVOKABLE QVariantMap saveProfile(const QString& name, const QStringList& checks, const QString& target);
@@ -45,6 +45,8 @@ signals:
     void changed();
     void profilesChanged();
     void batchFinished(const QString& label, const QString& summary);
+    // Every queued batch ends exactly once with this (finished or cancelled); schedules use it.
+    void batchCompleted(const QString& batch, const QString& summary);
     void checkFailed(const QString& checkName);
 
 private:

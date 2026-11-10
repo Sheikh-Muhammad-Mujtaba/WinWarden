@@ -77,6 +77,13 @@ See [PLAN.md](PLAN.md), [docs/UPSTREAM_PARITY.md](docs/UPSTREAM_PARITY.md),
   removal, a crash-recoverable cleanup journal and registry backup/restore for
   leftover keys. Tested on synthetic fixtures only; Recycle Bin moves are not
   exercised by tests (M19).
+- Implemented: Schedules page and in-app scheduler: daily, weekly (chosen days)
+  or every-few-hours read-only scans with idle, AC-power and full-screen
+  conditions and a missed-run rule, running only while the app is open (window
+  or tray); an optional per-user "Start with Windows" entry (off by default,
+  created only from Settings after confirmation, limited mode, minimized to the
+  tray) that the uninstaller removes. No Task Scheduler task and nothing runs
+  when the app is closed (M20).
 
 ## Build the portable core now (Windows)
 

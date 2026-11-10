@@ -10,6 +10,7 @@ JOBS = SCHEMA.with_name("004_jobs.sql")
 CACHE = SCHEMA.with_name("005_hash_cache.sql")
 NOTICES = SCHEMA.with_name("006_notifications.sql")
 CLEANUP = SCHEMA.with_name("007_cleanup_journal.sql")
+SCHEDULES = SCHEMA.with_name("008_schedules.sql")
 DIGEST = "a" * 64
 NOW = "2026-11-07T00:00:00Z"
 
@@ -21,10 +22,10 @@ class SchemaTests(unittest.TestCase):
         self.db.execute("BEGIN")
         for statement in SCHEMA.read_text(encoding="utf-8").split("-- statement-break"):
             self.db.execute(statement)
-        for migration in (REPORTS, TRUST, JOBS, CACHE, NOTICES, CLEANUP):
+        for migration in (REPORTS, TRUST, JOBS, CACHE, NOTICES, CLEANUP, SCHEDULES):
             for statement in migration.read_text(encoding="utf-8").split("-- statement-break"):
                 self.db.execute(statement)
-        self.db.execute("PRAGMA user_version=7")
+        self.db.execute("PRAGMA user_version=8")
         self.db.commit()
         self.db.execute("INSERT INTO scans(id, started_utc, platform, mode, state) VALUES(?,?,?,?,?)",
                         ("scan-1", NOW, "fixture", "custom", "running"))
@@ -49,7 +50,7 @@ class SchemaTests(unittest.TestCase):
              "needs_review", "fixture", "fixture-rule", "1", NOW, "Synthetic match"))
 
     def test_migration_version_and_integrity(self):
-        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 7)
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 8)
         self.assertEqual(self.db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
 
     def test_partial_hash_is_rejected(self):
@@ -252,6 +253,25 @@ class SchemaTests(unittest.TestCase):
         self.add_action("r4", kind="registry_key", action="registry_delete", state="started", backup="C:/vault/r4.json", position=3)
         with self.assertRaises(sqlite3.IntegrityError):
             self.db.execute("UPDATE cleanup_actions SET backup_sha256=NULL WHERE id='r4'")
+
+    def add_schedule(self, sid="sch-1", **over):
+        row = dict(id=sid, name="Nightly quick scan", profile_id="quick", target=None, cadence="daily", weekdays=127,
+                   minute_of_day=120, interval_minutes=360, enabled=1, only_when_idle=0, only_on_ac_power=0,
+                   skip_when_fullscreen=1, missed_policy="run", created_utc=NOW, anchor_utc=NOW)
+        row.update(over)
+        self.db.execute("INSERT INTO schedules(%s) VALUES(%s)" % (",".join(row), ",".join("?" * len(row))), tuple(row.values()))
+
+    def test_schedules_accept_only_known_cadences_and_bounded_values(self):
+        self.add_schedule()
+        self.add_schedule("sch-2", cadence="weekly", weekdays=5, name="Weekdays")
+        self.add_schedule("sch-3", cadence="interval", interval_minutes=15)
+        for bad in (dict(cadence="monthly"), dict(cadence="weekly", weekdays=0), dict(weekdays=128), dict(minute_of_day=1440),
+                    dict(interval_minutes=14), dict(interval_minutes=10081), dict(enabled=2), dict(missed_policy="later"),
+                    dict(name="   "), dict(name="x" * 61), dict(profile_id=""), dict(last_result="x" * 501)):
+            with self.subTest(bad=bad), self.assertRaises(sqlite3.IntegrityError):
+                self.add_schedule("sch-bad", **bad)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.add_schedule("sch-1")  # ids are unique
 
     def test_hash_history_does_not_store_a_global_malicious_flag(self):
         columns = {row[1] for row in self.db.execute("PRAGMA table_info(file_contents)")}

@@ -76,7 +76,9 @@ int main(int argc, char* argv[]) {
         {QStringLiteral("scanner"), QVariant::fromValue(&scanner)},
         {QStringLiteral("storageReady"), database.ready},
         {QStringLiteral("storageMessage"), database.message},
-        {QStringLiteral("storagePath"), database.path}
+        {QStringLiteral("storagePath"), database.path},
+        // "Start with Windows" launches with --background: hidden in the tray, never without a tray icon.
+        {QStringLiteral("startMinimized"), hasArgument(argc, argv, "--background") && !smokeTest && zeroday::TrayController::available()}
     });
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed,
                      &application, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);

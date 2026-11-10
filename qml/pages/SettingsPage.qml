@@ -158,6 +158,36 @@ PageFrame {
         UiText { text: qsTr("Administrator rights never skip confirmations or protected-location checks, and scans stay read-only."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true }
     }
     Panel {
+        id: startupPanel; objectName: "startupSettings"
+        Layout.fillWidth: true
+        readonly property var startup: page.app.scanner.startup
+        UiText { text: qsTr("Start with Windows"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }
+        UiText { text: qsTr("Off by default. When on, ZeroDay Scanner starts minimized in the notification area each time you sign in, so your schedules can run. It starts in limited mode without asking for administrator rights. Nothing scans until a schedule or you start it."); color: Theme.textSecondary; Layout.fillWidth: true }
+        RowLayout {
+            Layout.fillWidth: true; spacing: Theme.spacing12
+            Badge { text: startupPanel.startup.enabled ? qsTr("On") : qsTr("Off"); kind: startupPanel.startup.enabled ? "success" : "info" }
+            UiText { visible: !startupPanel.startup.available; text: qsTr("Not available on this platform."); color: Theme.textMuted; Layout.fillWidth: true }
+            Item { Layout.fillWidth: true }
+        }
+        Flow {
+            Layout.fillWidth: true; spacing: Theme.spacing8
+            AppButton { objectName: "startupTurnOn"; visible: !startupPanel.startup.enabled; text: qsTr("Turn on..."); iconName: "play"; enabled: startupPanel.startup.available; onClicked: startupConfirm.open() }
+            AppButton { objectName: "startupTurnOff"; visible: startupPanel.startup.enabled; text: qsTr("Turn off and remove the entry"); iconName: "x"; onClicked: page.app.notify(startupPanel.startup.disable().message) }
+        }
+        InlineBanner { visible: startupPanel.startup.status !== ""; Layout.fillWidth: true; kind: "warning"; text: startupPanel.startup.status }
+        UiText { visible: startupPanel.startup.enabled; text: startupPanel.startup.command; mono: true; font.pixelSize: Theme.caption; color: Theme.textMuted; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
+        UiText { text: qsTr("This adds one entry under your account's Windows startup list (HKCU Run). The setup program's uninstaller removes it. A task that starts the app with administrator rights was not used, because it would skip the UAC prompt."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true }
+    }
+    ConfirmDialog {
+        id: startupConfirm
+        objectName: "startupConfirmDialog"
+        title: qsTr("Start ZeroDay Scanner with Windows?")
+        message: qsTr("This adds a startup entry for your Windows account. The app will open minimized in the notification area at sign-in, in limited mode, and only run scans you scheduled. You can remove the entry here at any time.")
+        confirmText: qsTr("Add startup entry"); variant: "primary"
+        UiText { text: startupPanel.startup.command; mono: true; font.pixelSize: Theme.caption; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
+        onConfirmed: page.app.notify(startupPanel.startup.enable(true).message)
+    }
+    Panel {
         objectName: "trustedFiles"
         Layout.fillWidth: true
         UiText { text: qsTr("Trusted files"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }

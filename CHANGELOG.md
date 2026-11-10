@@ -9,6 +9,13 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ### Added
 
+- **Schedules** (M20): a Schedules page and in-app scheduler for read-only scan
+  profiles (daily, weekly days, every few hours) with idle, AC-power and
+  full-screen conditions and a missed-run rule; next-run policy in the portable
+  core, tested across DST. Results are stored (migration 008) and notifications
+  show counts only. Optional "Start with Windows" per-user entry from Settings
+  (off by default, confirmation first, limited mode, minimized to the tray),
+  removed by the uninstaller.
 - **Batch removal** (M19): the remove buttons of Storage usage (new file picks),
   Duplicates, Storage & caches (caches, AI history, old logs), `node_modules` and
   Leftovers open one shared confirmation popup listing every item with its full

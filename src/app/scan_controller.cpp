@@ -1,4 +1,5 @@
 #include "app/scan_controller.hpp"
+#include <QCoreApplication>
 #include "platform/local_paths.hpp"
 #include "platform/file_signature.hpp"
 #include "core/file_rules.hpp"
@@ -962,7 +963,9 @@ ScanController::ScanController(bool storage_ready, QString database_path, QObjec
       cleanup_(storage_ready_ ? QFileInfo(database_path_).absolutePath() : QString(), &elevation_, this),
       dependencies_(this), leftovers_(this),
       packages_(storage_ready_ ? database_path_ : QString(), this),
-      removal_(storage_ready_, storage_ready_ ? database_path_ : QString(), storage_ready_ ? QFileInfo(database_path_).absolutePath() : QString(), this) {
+      removal_(storage_ready_, storage_ready_ ? database_path_ : QString(), storage_ready_ ? QFileInfo(database_path_).absolutePath() : QString(), this),
+      schedule_jobs_(&jobs_, this), schedules_(storage_ready_, database_path_, nullptr, &schedule_jobs_, this),
+      startup_(makeRunKeyBackend(), QCoreApplication::applicationFilePath(), this) {
     removal_.setSources(&storage_, &duplicates_, &cleanup_, &dependencies_, &leftovers_);
     // Removal results: counts only, never paths.
     connect(&removal_, &RemovalController::finished, this, [this](const QString& page, int removed, int skipped, int failed) {
@@ -1028,6 +1031,12 @@ ScanController::ScanController(bool storage_ready, QString database_path, QObjec
     connect(&investigation_, &InvestigationController::dispositionChanged, this, [this](const QString& id, bool ignored) {
         const bool updated = finding_model_.markIgnored(id, ignored); Q_UNUSED(updated);
     });
+    // Scheduled runs that were skipped or could not start: names and counts only, never paths.
+    connect(&schedules_, &ScheduleController::eventRaised, this, [this](const QString& title, const QString& body, bool warning) {
+        notifications_.post(NoticeKind::check_failed, warning ? NoticeSeverity::warning : NoticeSeverity::info, title, body,
+                            QStringLiteral("SchedulesPage"));
+    });
+    if (storage_ready_) schedules_.start();
     // Notifications (PLAN.md §13): counts only, never file paths.
     connect(&jobs_, &JobRunner::batchFinished, this, [this](const QString& label, const QString& summary) {
         Q_UNUSED(label);

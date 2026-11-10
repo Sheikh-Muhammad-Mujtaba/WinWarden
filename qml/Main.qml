@@ -8,6 +8,7 @@ ApplicationWindow {
     required property bool storageReady
     required property string storageMessage
     required property string storagePath
+    property bool startMinimized: false
     readonly property var investigation: scanner.investigation
     readonly property var response: scanner.response
     readonly property bool busy: scanner.running || investigation.busy || response.busy
@@ -19,6 +20,7 @@ ApplicationWindow {
         {title: qsTr("Dashboard"), icon: "layout-dashboard", file: "OverviewPage", group: ""},
         {title: qsTr("Scan center"), icon: "play", file: "ScanCenterPage", group: qsTr("Scan")},
         {title: qsTr("Packages"), icon: "shield-check", file: "PackagesPage", group: qsTr("Scan")},
+        {title: qsTr("Schedules"), icon: "clock", file: "SchedulesPage", group: qsTr("Scan")},
         {title: qsTr("Findings"), icon: "shield", file: "FindingsPage", group: qsTr("Results")},
         {title: qsTr("Files"), icon: "files", file: "FilesPage", group: qsTr("Results")},
         {title: qsTr("Network"), icon: "globe", file: "NetworkPage", group: qsTr("Results")},
@@ -38,7 +40,7 @@ ApplicationWindow {
     title: qsTr("ZeroDay Scanner")
     width: Theme.initialWidth; height: Theme.initialHeight
     minimumWidth: Theme.minWidth; minimumHeight: Theme.minHeight
-    visible: true
+    visible: !startMinimized
     color: Theme.background
     font.family: Theme.sans
     font.pixelSize: Theme.body

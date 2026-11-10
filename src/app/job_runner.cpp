@@ -195,7 +195,7 @@ QVariantMap JobRunner::enqueue(const QString& label, const QStringList& checkNam
     }
     emit changed();
     scheduleDispatch();
-    return {{"ok", added > 0}, {"queued", added},
+    return {{"ok", added > 0}, {"queued", added}, {"batch", added > 0 ? batch : QString()},
             {"message", added ? tr("%1: %2 check(s) queued").arg(label).arg(added) : tr("%1: nothing could run").arg(label)}};
 }
 
@@ -241,8 +241,10 @@ void JobRunner::finishCurrent(const QString& state, const QString& message) {
             ++total;
             ok += done.state == "completed";
         }
-        emit batchFinished(job.profile, tr("%1 finished: %2 of %3 checks completed fully. Review coverage for the rest.")
-                                            .arg(job.profile).arg(ok).arg(total));
+        const auto summary = tr("%1 finished: %2 of %3 checks completed fully. Review coverage for the rest.")
+                                 .arg(job.profile).arg(ok).arg(total);
+        emit batchFinished(job.profile, summary);
+        emit batchCompleted(job.batch, summary);
     }
     emit changed();
     scheduleDispatch();
@@ -263,6 +265,10 @@ void JobRunner::cancelJob(const QString& id) {
         persist(job, false);
         record(job);
         emit changed();
+        // Cancelling the last waiting check of a batch ends it without a notification.
+        const bool batchOpen = std::any_of(queue_.begin(), queue_.end(), [&](const Job& queued) { return queued.batch == job.batch; }) ||
+                               (current_ && current_->batch == job.batch);
+        if (!batchOpen) emit batchCompleted(job.batch, tr("%1 was cancelled before it finished.").arg(job.profile));
         return;
     }
     if (current_ && current_->id == id) {

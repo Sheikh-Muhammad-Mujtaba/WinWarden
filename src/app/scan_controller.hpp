@@ -19,6 +19,8 @@
 #include "app/leftover_controller.hpp"
 #include "app/package_controller.hpp"
 #include "app/removal_controller.hpp"
+#include "app/schedule_controller.hpp"
+#include "app/startup_entry.hpp"
 
 #include <QAbstractListModel>
 #include <QDateTime>
@@ -259,6 +261,8 @@ class ScanController final : public QObject {
     Q_PROPERTY(QObject* leftovers READ leftovers CONSTANT)
     Q_PROPERTY(QObject* packages READ packages CONSTANT)
     Q_PROPERTY(QObject* removal READ removal CONSTANT)
+    Q_PROPERTY(QObject* schedules READ schedules CONSTANT)
+    Q_PROPERTY(QObject* startup READ startup CONSTANT)
     Q_PROPERTY(bool darkTheme READ darkTheme WRITE setDarkTheme NOTIFY themeChanged)
 
 public:
@@ -301,6 +305,9 @@ public:
     [[nodiscard]] QObject* dependencies() { return &dependencies_; }
     [[nodiscard]] QObject* leftovers() { return &leftovers_; }
     [[nodiscard]] QObject* packages() { return &packages_; }
+    [[nodiscard]] QObject* schedules() { return &schedules_; }
+    [[nodiscard]] QObject* startup() { return &startup_; }
+    ScheduleController& scheduleController() { return schedules_; }
     [[nodiscard]] QObject* removal() { return &removal_; }
     bool darkTheme() const { return dark_theme_; }
     void setDarkTheme(bool value);
@@ -366,6 +373,9 @@ private:
     LeftoverController leftovers_;
     PackageController packages_;
     RemovalController removal_;
+    JobRunnerSchedules schedule_jobs_;
+    ScheduleController schedules_;
+    StartupController startup_;
     quint64 scan_review_findings_ = 0, scan_known_malicious_ = 0;
     QPointer<QThread> scan_thread_;
     QPointer<FileScanWorker> worker_;

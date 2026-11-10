@@ -170,8 +170,17 @@ begin
   Result := ExpandConstant('{localappdata}\ZeroDayScanner\ZeroDayScanner');
 end;
 
+{ "Start with Windows" (Settings) writes one per-user Run value. Remove it on uninstall so no entry
+  points at a deleted program. This reaches the account that runs the uninstaller; another account's
+  value would only start nothing (the file is gone) and can be removed from that account's Settings. }
+procedure RemoveStartupEntry();
+begin
+  RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'ZeroDayScanner');
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
+  if CurUninstallStep = usUninstall then RemoveStartupEntry();
   if (CurUninstallStep = usPostUninstall) and DirExists(WorkspacePath()) and not UninstallSilent() then
     MsgBox('ZeroDay Scanner was removed. Your workspace was kept:' + #13#10 + #13#10 +
       WorkspacePath() + #13#10 + #13#10 +

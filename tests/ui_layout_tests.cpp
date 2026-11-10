@@ -154,7 +154,7 @@ int main(int argc, char** argv) {
         }
     }
     const auto pageOf = [&pageFiles](const char* file) { return static_cast<int>(pageFiles.indexOf(QString::fromLatin1(file))); };
-    for (const auto* file : {"OverviewPage", "ScanCenterPage", "FindingsPage", "FilesPage", "StoragePage", "DuplicatesPage", "CleanupPage", "DependenciesPage", "LeftoversPage", "PackagesPage", "SettingsPage"})
+    for (const auto* file : {"OverviewPage", "ScanCenterPage", "FindingsPage", "FilesPage", "StoragePage", "DuplicatesPage", "CleanupPage", "DependenciesPage", "LeftoversPage", "PackagesPage", "SchedulesPage", "SettingsPage"})
         check(pageOf(file) >= 0, QStringLiteral("Navigation lists %1").arg(QString::fromLatin1(file)));
     const QDir captures(QDir::current().filePath(QStringLiteral("redesign-%1pct").arg(qRound(window->devicePixelRatio()*100))));
     QDir().mkpath(captures.path());
@@ -324,6 +324,13 @@ int main(int argc, char** argv) {
                 packageResult.packages.append(package);
             }
             qobject_cast<zeroday::PackageController*>(scanner.packages())->adoptResult(packageResult);
+            // Schedules: prepared rows with long names, a waiting run and a finished run; nothing is read or started.
+            qobject_cast<zeroday::ScheduleController*>(scanner.schedules())->adoptForTest({
+                QVariantMap{{"name", QString(70, 'N')}, {"profileId", "filesystem"}, {"target", "C:/Synthetic/" + QString(90, QChar('x'))},
+                            {"cadence", "weekly"}, {"weekdays", 21}, {"minuteOfDay", 570}, {"onlyIdle", true}, {"onlyAc", true},
+                            {"waiting", "Waiting for AC power"}, {"lastResult", "File system scan finished: 1 of 1 checks completed fully. Review coverage for the rest."}},
+                QVariantMap{{"name", "Nightly quick scan"}, {"profileId", "quick"}, {"cadence", "daily"}, {"minuteOfDay", 150}, {"running", true}},
+                QVariantMap{{"name", "Paused"}, {"profileId", "network"}, {"cadence", "interval"}, {"intervalMinutes", 720}, {"enabled", false}, {"missed", "skip"}}});
         }
         for (bool dark : {false,true}) {
             window->setProperty("darkMode", dark);
@@ -394,6 +401,13 @@ int main(int argc, char** argv) {
                     if (populated && page == pageOf("PackagesPage")) {
                         auto* list = visualItem(window->contentItem(), "packageList");
                         check(list && list->property("count").toInt() == 4, scenario + " flagged packages listed");
+                    }
+                    if (populated && page == pageOf("SchedulesPage")) {
+                        // Open the editor so its layout is checked as well.
+                        if (auto* create = visualItem(window->contentItem(), "newSchedule")) { QMetaObject::invokeMethod(create, "clicked"); settle(); }
+                        auto* editor = visualItem(window->contentItem(), "scheduleEditor");
+                        check(editor && editor->isVisible(), scenario + " schedule editor opens");
+                        inspect(window->contentItem(), window, scenario + " schedule editor");
                     }
                     if (populated && page == pageOf("LeftoversPage")) {
                         auto* list = visualItem(window->contentItem(), "leftoverItems");

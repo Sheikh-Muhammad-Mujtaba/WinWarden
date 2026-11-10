@@ -18,6 +18,9 @@
 #include "app/investigation_controller.hpp"
 #include "app/job_runner.hpp"
 #include "app/elevation.hpp"
+#include "app/schedule_controller.hpp"
+#include "app/startup_entry.hpp"
+#include <memory>
 #include <QEventLoop>
 #include <QSettings>
 #include <QTimer>
@@ -69,6 +72,49 @@ struct Db {
     QVariant scalar(const QString& sql) { QSqlQuery q(db); check(q.exec(sql), q.lastError().text()); return q.next() ? q.value(0) : QVariant{}; }
     void exec(const QString& sql) { QSqlQuery q(db); check(q.exec(sql), q.lastError().text()); }
 };
+// Schedules (M20): a fake clock and fake job runner; nothing real is started or scheduled.
+class FakeScheduleEnv final : public zeroday::ScheduleEnvironment {
+public:
+    qint64 now = 0;
+    zeroday::FixedOffsetZone utc{0};
+    zeroday::SystemState state{600, zeroday::Tri::yes, zeroday::Tri::no};
+    qint64 nowMs() const override { return now; }
+    const zeroday::TimeZoneRules& zone() const override { return utc; }
+    zeroday::SystemState systemState() const override { return state; }
+};
+class FakeScheduleJobs final : public zeroday::ScheduleJobs {
+public:
+    QStringList started;
+    QStringList targets;
+    bool isBusy = false;
+    bool accept = true;
+    int counter = 0;
+    QVariantMap startProfile(const QString& id, const QString& target) override {
+        started.append(id); targets.append(target);
+        if (!accept) return {{"ok", false}, {"message", "Local storage is unavailable"}};
+        return {{"ok", true}, {"batch", QString("batch-%1").arg(++counter)}};
+    }
+    bool busy() const override { return isBusy; }
+    QVariantList profiles() const override {
+        return {QVariantMap{{"id", "quick"}, {"name", "Quick scan"}, {"checks", QStringList{"registry", "browser", "host"}}, {"needsTarget", false}},
+                QVariantMap{{"id", "filesystem"}, {"name", "File system scan"}, {"checks", QStringList{"filesystem"}}, {"needsTarget", true}},
+                QVariantMap{{"id", "mutating"}, {"name", "Bad"}, {"checks", QStringList{"registry", "quarantine"}}, {"needsTarget", false}}};
+    }
+};
+class FakeStartupBackend final : public zeroday::StartupBackend {
+public:
+    bool present = false;
+    QString stored;
+    int writes = 0, erases = 0;
+    bool failWrites = false;
+    bool read(QString* command) const override { if (present && command) *command = stored; return present; }
+    bool write(const QString& command, QString* error) override {
+        if (failWrites) { *error = "denied"; return false; }
+        ++writes; present = true; stored = command; return true;
+    }
+    bool erase(QString*) override { ++erases; present = false; stored.clear(); return true; }
+};
+qint64 utcMs(int y, int mo, int d, int h, int mi) { return QDateTime(QDate(y, mo, d), QTime(h, mi), QTimeZone::UTC).toMSecsSinceEpoch(); }
 }
 int main(int argc, char** argv) {
     QCoreApplication::setLibraryPaths({QStringLiteral(ZERODAY_TEST_PLUGIN_DIR)});
@@ -104,7 +150,7 @@ int main(int argc, char** argv) {
     check(!zeroday::GeoStore::landPolygons().isEmpty(), "Bundled map outlines parse");
     const auto dbPath = root + "/database/test.sqlite";
     auto status = zeroday::initialize_database(dbPath); check(status.ready, "Schema: " + status.message);
-    { Db db(dbPath); check(db.scalar("PRAGMA user_version").toInt() == 7, "Version 7");
+    { Db db(dbPath); check(db.scalar("PRAGMA user_version").toInt() == 8, "Version 8");
       db.exec("INSERT INTO scans(id,started_utc,platform,mode,state,configuration_json) VALUES('old','2026-01-01','windows','custom','running','{}')"); }
     check(zeroday::initialize_database(dbPath).ready, "Migration idempotent");
     { Db db(dbPath); check(db.scalar("SELECT state FROM scans WHERE id='old'") == "interrupted", "Interrupted scan recovered"); }
@@ -114,7 +160,7 @@ int main(int argc, char** argv) {
       db.exec("PRAGMA user_version=1");
       db.exec("INSERT INTO file_contents VALUES('" + hash("legacy bytes") + "',12,'2026-01-01','2026-01-01')"); }
     const auto upgraded = zeroday::initialize_database(v1Path);
-    check(upgraded.ready, "Version 1 upgrades to 7");
+    check(upgraded.ready, "Version 1 upgrades to 8");
     check(!upgraded.backup.isEmpty() && QFileInfo::exists(upgraded.backup), "Database backed up before migration");
     { Db backup(upgraded.backup); check(backup.scalar("PRAGMA user_version").toInt() == 1, "Backup keeps the old schema version"); }
     check(zeroday::initialize_database(v1Path).backup.isEmpty(), "No backup when no migration runs");
@@ -2031,6 +2077,158 @@ int main(int argc, char** argv) {
             check(!removal.prepare("storage") && !removal.prepare("packages"), "Nothing marked or unknown page: no request");
         }
         QDir(base).removeRecursively();
+    }
+    {   // Schedules (M20): persistence, firing with a fake clock, conditions, missed runs, startup entry fake.
+        const auto path = root + "/schedules.sqlite3";
+        check(zeroday::initialize_database(path).ready, "Schedule database migrates");
+        { Db db(path); check(db.scalar("SELECT count(*) FROM schedules").toInt() == 0, "Schedules start empty (nothing runs on its own)"); }
+        FakeScheduleEnv env; FakeScheduleJobs jobs; QStringList events;
+        env.now = utcMs(2026, 11, 10, 8, 0);
+        auto controller = std::make_unique<zeroday::ScheduleController>(true, path, &env, &jobs);
+        QObject::connect(controller.get(), &zeroday::ScheduleController::eventRaised, [&](const QString& title, const QString& body, bool) { events.append(title + "|" + body); });
+        const QVariantMap daily{{"name", "Nightly"}, {"profileId", "quick"}, {"cadence", "daily"}, {"minuteOfDay", 9 * 60}, {"skipFullscreen", true}};
+        auto bad = daily; bad["profileId"] = "nope";
+        check(!controller->save(bad).value("ok").toBool(), "Unknown profile refused");
+        bad = daily; bad["profileId"] = "mutating";
+        check(!controller->save(bad).value("ok").toBool(), "A profile with a non-read-only check cannot be scheduled");
+        bad = daily; bad["profileId"] = "filesystem";
+        check(!controller->save(bad).value("ok").toBool(), "A file scan schedule needs a target");
+        bad["target"] = root + "/missing-folder";
+        check(!controller->save(bad).value("ok").toBool(), "A missing target folder is refused");
+        bad = daily; bad["cadence"] = "weekly"; bad["weekdays"] = 0;
+        check(!controller->save(bad).value("ok").toBool(), "Weekly with no day refused");
+        bad = daily; bad["cadence"] = "monthly";
+        check(!controller->save(bad).value("ok").toBool(), "Unknown cadence refused");
+        bad = daily; bad["name"] = "  ";
+        check(!controller->save(bad).value("ok").toBool(), "Blank name refused");
+        check(controller->schedules().isEmpty(), "Refused schedules are not stored");
+        const auto saved = controller->save(daily);
+        check(saved.value("ok").toBool(), "Daily schedule saved");
+        const auto id = saved.value("id").toString();
+        check(controller->schedules().size() == 1 && controller->schedules().first().toMap().value("cadenceText") == "Every day at 09:00", "Schedule listed with its cadence");
+        check(controller->nextRunSummary().contains("Nightly"), "Next run summary names the schedule");
+        controller->tick();
+        check(jobs.started.isEmpty(), "Nothing starts before the scheduled time");
+        env.now = utcMs(2026, 11, 10, 9, 0);
+        controller->tick();
+        check(jobs.started == QStringList{"quick"}, "Due schedule starts its profile once");
+        check(controller->schedules().first().toMap().value("running").toBool() && controller->schedules().first().toMap().value("lastResult") == "Running", "Run is shown as running");
+        controller->tick(); controller->tick();
+        check(jobs.started.size() == 1, "A running schedule is not started again");
+        emit jobs.finished("batch-1", "Quick scan finished: 3 of 3 checks completed fully. Review coverage for the rest.");
+        check(controller->schedules().first().toMap().value("lastResult").toString().startsWith("Quick scan finished: 3 of 3"), "Finished result recorded");
+        check(!controller->schedules().first().toMap().value("running").toBool(), "Finished run is no longer running");
+        env.now = utcMs(2026, 11, 10, 9, 30); controller->tick();
+        check(jobs.started.size() == 1, "The handled slot does not fire again");
+        {   Db db(path);
+            check(db.scalar("SELECT last_result FROM schedules").toString().startsWith("Quick scan finished"), "Result persisted");
+            check(db.scalar("SELECT last_run_utc FROM schedules").toString().startsWith("2026-11-10T09:00:00"), "Last run persisted");
+        }
+        controller.reset();
+        controller = std::make_unique<zeroday::ScheduleController>(true, path, &env, &jobs);
+        QObject::connect(controller.get(), &zeroday::ScheduleController::eventRaised, [&](const QString& title, const QString& body, bool) { events.append(title + "|" + body); });
+        check(controller->schedules().size() == 1 && controller->schedules().first().toMap().value("lastResult").toString().startsWith("Quick scan finished"), "Schedules reload after restart");
+        env.now = utcMs(2026, 11, 11, 9, 0); controller->tick();
+        check(jobs.started.size() == 2, "Next day's slot fires after a restart");
+        // The app closed while that run was going: the stored "Running" becomes an honest message.
+        controller.reset();
+        controller = std::make_unique<zeroday::ScheduleController>(true, path, &env, &jobs);
+        QObject::connect(controller.get(), &zeroday::ScheduleController::eventRaised, [&](const QString& title, const QString& body, bool) { events.append(title + "|" + body); });
+        check(controller->schedules().first().toMap().value("lastResult").toString().startsWith("Interrupted"), "A run cut short by closing the app is reported as interrupted");
+        // Conditions.
+        auto picky = daily; picky["id"] = id; picky["onlyAc"] = true;
+        env.now = utcMs(2026, 11, 12, 8, 0);
+        check(controller->save(picky).value("ok").toBool(), "Edit keeps the schedule");
+        env.state.on_ac_power = zeroday::Tri::no;
+        env.now = utcMs(2026, 11, 12, 9, 0); controller->tick();
+        check(jobs.started.size() == 2 && controller->schedules().first().toMap().value("waiting").toString().contains("AC power"), "On battery the run waits and says why");
+        env.state.on_ac_power = zeroday::Tri::yes; env.now += 60'000; controller->tick();
+        check(jobs.started.size() == 3, "The deferred run starts once AC power returns");
+        emit jobs.finished("batch-3", "Quick scan finished: 3 of 3 checks completed fully.");
+        // Busy job runner.
+        env.now = utcMs(2026, 11, 13, 9, 0); jobs.isBusy = true; controller->tick();
+        check(jobs.started.size() == 3 && controller->schedules().first().toMap().value("waiting").toString().contains("another scan"), "A busy job runner delays the scheduled run");
+        jobs.isBusy = false; controller->tick();
+        check(jobs.started.size() == 4, "It starts when the runner is free");
+        emit jobs.finished("batch-4", "done");
+        // Disabled schedules never run, and re-enabling does not replay the time it was off.
+        check(controller->setEnabled(id, false), "Schedule disabled");
+        env.now = utcMs(2026, 11, 14, 9, 30); controller->tick();
+        check(jobs.started.size() == 4, "A disabled schedule does not run");
+        check(controller->setEnabled(id, true), "Schedule re-enabled");
+        controller->tick();
+        check(jobs.started.size() == 4, "Re-enabling does not replay passed slots");
+        // Missed runs: skip policy.
+        auto skipping = daily; skipping["id"] = id; skipping["missed"] = "skip";
+        env.now = utcMs(2026, 11, 14, 10, 0);
+        check(controller->save(skipping).value("ok").toBool(), "Skip policy saved");
+        env.now = utcMs(2026, 11, 15, 12, 30); events.clear(); controller->tick();
+        check(jobs.started.size() == 4, "A run missed by more than 2 hours is skipped under the skip policy");
+        check(controller->schedules().first().toMap().value("lastResult").toString().startsWith("Skipped"), "The skip is recorded");
+        check(events.size() == 1 && events.first().startsWith("Scheduled scan skipped"), "A skipped run raises one notice");
+        check(!events.first().contains(root) && !events.first().contains("C:/"), "Notice holds names, not paths");
+        env.now += 60'000; controller->tick();
+        check(jobs.started.size() == 4, "A skipped slot is not retried");
+        // Missed runs: run when possible.
+        auto catchUp = daily; catchUp["id"] = id; catchUp["missed"] = "run";
+        env.now = utcMs(2026, 11, 16, 8, 0);
+        check(controller->save(catchUp).value("ok").toBool(), "Run-when-possible saved");
+        env.now = utcMs(2026, 11, 18, 14, 0); controller->tick();
+        check(jobs.started.size() == 5, "A missed run starts when the app is running again (one run, no backlog)");
+        emit jobs.finished("batch-5", "done");
+        env.now += 60'000; controller->tick();
+        check(jobs.started.size() == 5, "Missed days are not replayed one by one");
+        // A start that fails is reported, not retried every tick.
+        jobs.accept = false; events.clear();
+        env.now = utcMs(2026, 11, 19, 9, 0); controller->tick(); controller->tick();
+        check(jobs.started.size() == 6 && events.size() == 1 && events.first().startsWith("Scheduled scan could not start"), "A failed start is reported once");
+        check(controller->schedules().first().toMap().value("lastResult").toString().startsWith("Could not start"), "Failure recorded as the last result");
+        // Only profiles and targets chosen by the user are ever started.
+        for (const auto& started : jobs.started) check(started == "quick", "Scheduler starts only the named read-only profile");
+        // Weekly schedules honour the weekday list; the file scan target is passed on.
+        QDir().mkpath(root + "/sched-target");
+        const QVariantMap weekly{{"name", "Weekend files"}, {"profileId", "filesystem"}, {"target", root + "/sched-target"}, {"cadence", "weekly"},
+                                 {"weekdays", 32 | 64}, {"minuteOfDay", 600}, {"skipFullscreen", false}};
+        jobs.accept = true; jobs.started.clear(); jobs.targets.clear();
+        controller->remove(id);
+        env.now = utcMs(2026, 11, 16, 0, 0);  // a Monday
+        check(controller->save(weekly).value("ok").toBool(), "Weekly schedule saved");
+        env.now = utcMs(2026, 11, 20, 10, 0); controller->tick();
+        check(jobs.started.isEmpty(), "Friday is not in the weekday list");
+        env.now = utcMs(2026, 11, 21, 10, 0); controller->tick();
+        check(jobs.started == QStringList{"filesystem"} && jobs.targets.first() == QDir::cleanPath(root + "/sched-target"), "Saturday runs the file scan on its saved target");
+        // Removal.
+        const auto weeklyId = controller->schedules().first().toMap().value("id").toString();
+        check(controller->remove(weeklyId) && controller->schedules().isEmpty(), "Schedule removed");
+        { Db db(path); check(db.scalar("SELECT count(*) FROM schedules").toInt() == 0, "Removal persisted"); }
+        // Storage unavailable: schedules are disabled and nothing starts.
+        zeroday::ScheduleController offline(false, {}, &env, &jobs);
+        check(!offline.save(daily).value("ok").toBool(), "No schedules without storage");
+        offline.tick();
+        // Start with Windows: only through a confirmation, against a fake backend.
+        auto backendPtr = std::make_unique<FakeStartupBackend>(); auto* backend = backendPtr.get();
+        const auto exe = QDir::fromNativeSeparators(root + "/zeroday_scanner.exe");
+        zeroday::StartupController startup(std::move(backendPtr), exe);
+        check(!startup.enabled() && startup.available(), "Start with Windows is off by default");
+        check(!startup.enable(false).value("ok").toBool() && backend->writes == 0 && !backend->present, "Nothing is written without confirmation");
+        const auto on = startup.enable(true);
+        check(on.value("ok").toBool() && startup.enabled() && backend->writes == 1, "Confirmed entry is created");
+        check(backend->stored.startsWith('"') && backend->stored.endsWith(" --background --no-elevate"), "Entry is quoted and starts minimized without elevation: " + backend->stored);
+        check(!backend->stored.contains("--elevated") && !backend->stored.contains("runas", Qt::CaseInsensitive), "Entry never asks for elevation");
+        check(startup.status().isEmpty(), "Matching entry shows no warning");
+        backend->stored = "\"C:\\Other\\copy.exe\" --background --no-elevate"; startup.refresh();
+        check(startup.enabled() && !startup.status().isEmpty(), "An entry that points to another copy is flagged");
+        check(startup.disable().value("ok").toBool() && !startup.enabled() && backend->erases == 1 && !backend->present, "Entry removed from Settings");
+        backend->failWrites = true;
+        check(!startup.enable(true).value("ok").toBool() && !startup.enabled(), "A refused write is reported and leaves it off");
+        zeroday::StartupController unusable(std::make_unique<FakeStartupBackend>(), "relative/app.exe");
+        check(!unusable.enable(true).value("ok").toBool(), "A relative executable path gets no entry");
+        zeroday::StartupController quoted(std::make_unique<FakeStartupBackend>(), root + "/a\"b.exe");
+        check(!quoted.enable(true).value("ok").toBool(), "A path containing a quote gets no entry");
+        zeroday::StartupController none(nullptr, exe);
+        check(!none.available() && !none.enable(true).value("ok").toBool(), "No backend means unavailable");
+        check(zeroday::startupCommand("C:/Program Files/ZeroDay Scanner/zeroday_scanner.exe") ==
+              "\"C:\\Program Files\\ZeroDay Scanner\\zeroday_scanner.exe\" --background --no-elevate", "Command quotes a path with spaces");
     }
     std::cout << checks << " backend fixture assertions; " << failures << " failures.\n";
     return failures ? 1 : 0;

@@ -6,6 +6,64 @@ Verification results are recorded after execution below. An unexecuted check is
 not a pass. Qt 6.8.3 MSVC x64 is now installed locally and the desktop target
 has been built, linted, deployed, and startup-smoke tested.
 
+## M20 Schedules — 2026-11-10
+
+Branch `feat/m20-schedules`. No compiler warnings in the new files. Quick run
+`build.ps1 -Preset desktop-release -QtRoot C:/Qt/6.8.3/msvc2022_64 -SkipDeploy
+-TestFilter 'core|cleanup|report|backend|responsive_qml_layout$|schedule'`: CTest
+10/10 passed — core_policy_and_counts, html_report_rendering, core_cleanup_catalog,
+core_dependency_folders, core_leftovers, core_package_rules, core_removal_policy,
+core_schedule_policy (91 checks, 0 failures), backend_synthetic_fixtures (24,969
+assertions, 0 failures), responsive_qml_layout (one run, 840–1600 px, light and dark,
+including the Schedules page with prepared rows and its editor open). The three
+extra scale runs (`_highdpi`, `_125pct`, `_200pct`) were not run for this
+milestone. A second, deploying build (`build.ps1 ... -TestFilter core_schedule`)
+ran `windeployqt`, and `zeroday_scanner.exe --smoke-test` and
+`--smoke-test --background` both exited 0. `python tests/test_schema.py`: 24 tests
+OK (one new: schedule cadences, ranges, weekday and interval bounds, missed-run
+values, name and result length). Backend "Version 1 upgrades to 8" passes.
+
+Core (`tests/core_schedule_tests.cpp`, fake US Eastern zone for 2026 and fixed
+offsets): calendar arithmetic and leap days; daily, weekly day lists (Tuesday to
+Thursday, Thursday slot to Monday, weekend list, a single weekday), weekday taken
+from the local calendar and not UTC, intervals and their bounds; disabled and
+invalid schedules never produce a next run; DST — the nonexistent 02:30 runs once
+after the gap at 03:30, the repeated 01:30 runs once at its first occurrence, a
+handled slot is not repeated; conditions (unreadable idle, power and full-screen
+states count as not met); decisions (wait, run, defer with a reason, skip after
+the 2-hour window, run-when-possible after it, conditions still honoured for a
+catch-up, no backlog after several missed days); descriptions; unknown or mutating
+check names cannot be scheduled.
+
+Backend (fake clock, fake job runner, fake startup backend; temporary database):
+invalid schedules refused (unknown, non-read-only or target-less profile, missing
+target folder, weekly with no day, unknown cadence, blank name); a due schedule
+starts its profile exactly once and is not started again while running; the
+finished result and last run persist and reload; a run left "Running" when the app
+closed reloads as interrupted; AC condition defers and then starts; a busy runner
+delays the run; disabled schedules do not run and re-enabling does not replay;
+skip and run-when-possible missed rules, one notice for a skipped run with no
+path in it; a failed start is reported once and not retried every tick; the
+scheduler only ever starts the named profile with its saved target; weekday list
+respected; removal persists; no storage means no schedules. Start with Windows:
+off by default, nothing written without confirmation, the stored command is quoted
+and ends in `--background --no-elevate` with no elevation switch, an entry for
+another copy is flagged, removal, a refused write, a relative path or a path with
+a quote gets no entry, no backend means unavailable. These tests never touch the
+real registry or Task Scheduler.
+
+Not verified: a real sign-in start through the HKCU Run key (the real
+`QSettings` registry backend is untested by design); the real Windows idle time,
+power source and full-screen/presentation readings (`SHQueryUserNotificationState`,
+`GetSystemPowerStatus`, `GetLastInputInfo`) — only the policy is tested with
+injected states; DST on a machine whose time zone observes it (only a fake zone
+and fixed offsets are tested; the Qt zone adapter is untested); sleep/resume and
+clock changes with the real timer; the Schedules page and the Settings
+confirmation dialog by hand; the Inno Setup script change (uninstall removes the
+Run value) was edited but not compiled or run; Task Scheduler, monthly or
+once-only schedules, a maximum run time, "Pause all jobs" in the tray and the
+Dashboard next-run line are not built.
+
 ## M19 Batch removal — 2026-11-10
 
 Branch `feat/m19-batch-removal`. No compiler warnings in the new files. Full run
