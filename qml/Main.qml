@@ -49,7 +49,7 @@ ApplicationWindow {
         const index = pages.findIndex(page => page.file === file)
         if (index >= 0) currentPage = index
     }
-    title: qsTr("ZeroDay Scanner")
+    title: qsTr("WinWarden")
     width: Theme.initialWidth; height: Theme.initialHeight
     minimumWidth: Theme.minWidth; minimumHeight: Theme.minHeight
     visible: !startMinimized && !waitForChrome

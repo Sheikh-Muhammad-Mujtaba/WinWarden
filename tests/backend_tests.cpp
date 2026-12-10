@@ -8,6 +8,7 @@
 #include "platform/storage_walk.hpp"
 #include "app/leftover_scan.hpp"
 #include "app/duplicate_scan.hpp"
+#include "app/workspace_migration.hpp"
 #include "platform/collectors.hpp"
 #include "platform/local_paths.hpp"
 #include "response/response_service.hpp"
@@ -173,8 +174,8 @@ int main(int argc, char** argv) {
     check(zeroday::initialize_database(v1Path).backup.isEmpty(), "No backup when no migration runs");
     {
         const auto programFiles = QDir::fromNativeSeparators(qEnvironmentVariable("ProgramFiles"));
-        check(programFiles.isEmpty() || zeroday::runsFromProtectedFolder(programFiles + "/ZeroDay Scanner"), "Program Files install is protected");
-        check(programFiles.isEmpty() || !zeroday::runsFromProtectedFolder(programFiles + " Evil/ZeroDay Scanner"), "Lookalike folder is not protected");
+        check(programFiles.isEmpty() || zeroday::runsFromProtectedFolder(programFiles + "/WinWarden"), "Program Files install is protected");
+        check(programFiles.isEmpty() || !zeroday::runsFromProtectedFolder(programFiles + " Evil/WinWarden"), "Lookalike folder is not protected");
         check(!zeroday::runsFromProtectedFolder(root), "Temporary folder is not protected");
         check(!zeroday::currentAccount().isEmpty(), "Current Windows account is known");
     }
@@ -984,6 +985,53 @@ int main(int argc, char** argv) {
             zeroday::walkStorage(tree, parentOnly, stop, {}, exclusions);
             check(parentOnly.empty_folders(10).size() == 1, "Empty-folder list is stable");
             QDir(tree).removeRecursively();
+        }
+        {
+            // v0.3.0 rename (ZeroDay Scanner -> WinWarden): workspace, settings and startup entry.
+            const auto base = root + "/rename";
+            const auto legacy = base + "/ZeroDayScanner/ZeroDayScanner", current = base + "/WinWarden/WinWarden";
+            write(legacy + "/zeroday.sqlite3", "synthetic database");
+            write(legacy + "/registry-backups/key.reg", "synthetic backup");
+            auto choice = zeroday::resolveWorkspace(legacy, current);
+            check(choice.moved && choice.path == current && QFile::exists(current + "/zeroday.sqlite3") &&
+                  QFile::exists(current + "/registry-backups/key.reg") && !QFileInfo::exists(legacy) &&
+                  !QFileInfo::exists(base + "/ZeroDayScanner"), "Old workspace moved whole to the new folder");
+            write(legacy + "/zeroday.sqlite3", "older copy");
+            choice = zeroday::resolveWorkspace(legacy, current);
+            check(!choice.moved && choice.path == current && QFile::exists(legacy + "/zeroday.sqlite3"),
+                  "An existing new workspace is used and the old one is left alone");
+            QDir(base).removeRecursively();
+            write(legacy + "/zeroday.sqlite3", "synthetic database");
+            QFile blocker(base + "/WinWarden");  // a file where the new parent folder should be
+            check(blocker.open(QIODevice::WriteOnly), "Fixture blocker");
+            blocker.close();
+            choice = zeroday::resolveWorkspace(legacy, current);
+            check(!choice.moved && choice.path == legacy && !choice.note.isEmpty() && QFile::exists(legacy + "/zeroday.sqlite3"),
+                  "When the move fails the old workspace stays in use, unsplit");
+            check(zeroday::resolveWorkspace(base + "/none", base + "/fresh").path == base + "/fresh", "A first install uses the new folder");
+            QDir(base).removeRecursively();
+            QSettings oldSettings(base + "/old.ini", QSettings::IniFormat), newSettings(base + "/new.ini", QSettings::IniFormat);
+            oldSettings.setValue("elevation/promptAtLaunch", false);
+            oldSettings.setValue("ui/theme", "dark");
+            check(zeroday::migrateSettings(oldSettings, newSettings) == 2 && newSettings.value("ui/theme").toString() == "dark" &&
+                  !newSettings.value("elevation/promptAtLaunch").toBool() && oldSettings.allKeys().isEmpty(), "Settings carried over once");
+            oldSettings.setValue("ui/theme", "light");
+            check(zeroday::migrateSettings(oldSettings, newSettings) == 0 && newSettings.value("ui/theme").toString() == "dark",
+                  "Existing new settings are never overwritten");
+            FakeStartupBackend oldEntry, newEntry;
+            check(zeroday::migrateLegacyStartupEntry(oldEntry, newEntry, "C:/Program Files/WinWarden/WinWarden.exe").isEmpty() &&
+                  newEntry.writes == 0 && !newEntry.present, "No old startup entry: nothing is created");
+            oldEntry.present = true;
+            oldEntry.stored = "\"C:\\Program Files\\ZeroDay Scanner\\zeroday_scanner.exe\" --background --no-elevate";
+            check(zeroday::migrateLegacyStartupEntry(oldEntry, newEntry, "C:/Program Files/WinWarden/WinWarden.exe").isEmpty() &&
+                  !oldEntry.present && newEntry.stored == "\"C:\\Program Files\\WinWarden\\WinWarden.exe\" --background --no-elevate",
+                  "An old startup entry moves to the new name and program");
+            FakeStartupBackend failingOld, failingNew;
+            failingOld.present = true;
+            failingNew.failWrites = true;
+            check(!zeroday::migrateLegacyStartupEntry(failingOld, failingNew, "C:/Program Files/WinWarden/WinWarden.exe").isEmpty() &&
+                  failingOld.present, "If the new entry can't be written the old one is kept");
+            QDir(base).removeRecursively();
         }
         {
             // Duplicates: a stray package.json in a home folder must not hide the whole profile,
@@ -2311,8 +2359,8 @@ int main(int argc, char** argv) {
         check(!quoted.enable(true).value("ok").toBool(), "A path containing a quote gets no entry");
         zeroday::StartupController none(nullptr, exe);
         check(!none.available() && !none.enable(true).value("ok").toBool(), "No backend means unavailable");
-        check(zeroday::startupCommand("C:/Program Files/ZeroDay Scanner/zeroday_scanner.exe") ==
-              "\"C:\\Program Files\\ZeroDay Scanner\\zeroday_scanner.exe\" --background --no-elevate", "Command quotes a path with spaces");
+        check(zeroday::startupCommand("C:/Program Files/WinWarden/zeroday_scanner.exe") ==
+              "\"C:\\Program Files\\WinWarden\\zeroday_scanner.exe\" --background --no-elevate", "Command quotes a path with spaces");
     }
     {   // Watched folders (M21): real ReadDirectoryChangesW on a synthetic folder; checks are read-only.
         const auto base = root + "/watchtest";

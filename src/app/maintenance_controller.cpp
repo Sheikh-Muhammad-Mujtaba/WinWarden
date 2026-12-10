@@ -380,7 +380,7 @@ QVariantMap MaintenanceController::runRepair(const QVariantMap& request) {
     plan.wizard = wizardStep;
     plan.input = maintenance::chkdsk_answers(cmd.id, prepared.system_volume);
     const auto d = maintenance::describe_repair(cmd, prepared.system_volume);
-    plan.header << QStringLiteral("Confirmed by the user in ZeroDay Scanner: yes (exact command shown and confirmed)")
+    plan.header << QStringLiteral("Confirmed by the user in WinWarden: yes (exact command shown and confirmed)")
                 << QStringLiteral("Windows Update contact: %1").arg(d.contacts_windows_update ? QStringLiteral("yes, acknowledged by the user") : QStringLiteral("no"))
                 << QStringLiteral("Drive holds the running Windows: %1").arg(cmd.drive.empty() ? QStringLiteral("not applicable") : prepared.system_volume ? QStringLiteral("yes") : QStringLiteral("no"));
     if (!d.answers.empty()) plan.header << QStringLiteral("Answers given to the tool's questions: %1").arg(QString::fromStdString(d.answers));
@@ -437,8 +437,8 @@ QVariantMap MaintenanceController::launch(const maintenance::ResolvedCommand& cm
                 if (plan.repair) file.flush();  // a repair log must survive the app being closed part-way
             }
         };
-        write(plan.repair ? QStringLiteral("ZeroDay Scanner system repair (changes Windows)")
-                          : QStringLiteral("ZeroDay Scanner system health check (read-only)"));
+        write(plan.repair ? QStringLiteral("WinWarden system repair (changes Windows)")
+                          : QStringLiteral("WinWarden system health check (read-only)"));
         write(QStringLiteral("%1: %2").arg(plan.repair ? QStringLiteral("Repair") : QStringLiteral("Check"), title));
         write(QStringLiteral("Command: %1").arg(QString::fromStdString(maintenance::command_text(cmd))));
         write(QStringLiteral("Program: %1").arg(QDir::toNativeSeparators(spec.executable)));
@@ -490,7 +490,7 @@ QVariantMap MaintenanceController::launch(const maintenance::ResolvedCommand& cm
 
         if (run.abandoned) {
             write(QString());
-            write(QStringLiteral("ZeroDay Scanner closed at %1 (UTC) while this repair was running. The tool was not stopped; it kept "
+            write(QStringLiteral("WinWarden closed at %1 (UTC) while this repair was running. The tool was not stopped; it kept "
                                  "running without this app watching it, so its result is not in this log.").arg(nowIso()));
             if (logging) file.close();
             return;
@@ -523,7 +523,7 @@ QVariantMap MaintenanceController::launch(const maintenance::ResolvedCommand& cm
         if (run.started) write(QStringLiteral("Exit code: %1").arg(run.exit_code));
         if (run.stop_refused) write(QStringLiteral("A stop was requested after the tool had started working, so it was not stopped."));
         write(QStringLiteral("Output encoding: %1").arg(run.utf16 ? QStringLiteral("UTF-16") : QStringLiteral("UTF-8 or OEM code page")));
-        write(QStringLiteral("Result as read by ZeroDay Scanner: %1").arg(QString::fromStdString(result.text)));
+        write(QStringLiteral("Result as read by WinWarden: %1").arg(QString::fromStdString(result.text)));
         if (logging) file.close();
         const bool wizardStep = plan.wizard;
         QMetaObject::invokeMethod(this, [this, shared, runId, title, result, wizardStep] {

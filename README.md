@@ -1,9 +1,14 @@
 <a id="readme-top"></a>
 
 <div align="center">
-  <img src="assets/brand/zeroday-mark.png" alt="ZeroDay Scanner logo" width="96" height="96">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/winwarden-logo-dark.png">
+    <img src="assets/brand/winwarden-logo.png" alt="WinWarden" width="420">
+  </picture>
 
-  <h1>ZeroDay Scanner</h1>
+  <h1>WinWarden</h1>
+
+  <p><em>Formerly ZeroDay Scanner.</em></p>
 
   <p>
     A Windows desktop app that checks your PC against published threat indicators,
@@ -17,9 +22,9 @@
   ![Status][status-badge]
 
   <p>
-    <a href="https://github.com/Sheikh-Muhammad-Mujtaba/zeroday-scanner/releases">Download</a>
+    <a href="https://github.com/Sheikh-Muhammad-Mujtaba/WinWarden/releases">Download</a>
     ·
-    <a href="https://github.com/Sheikh-Muhammad-Mujtaba/zeroday-scanner/issues">Report a bug</a>
+    <a href="https://github.com/Sheikh-Muhammad-Mujtaba/WinWarden/issues">Report a bug</a>
     ·
     <a href="docs/VERIFICATION.md">What has been tested</a>
   </p>
@@ -52,11 +57,15 @@
 
 ## About the project
 
-![ZeroDay Scanner dashboard][screenshot-dashboard]
+![WinWarden dashboard][screenshot-dashboard]
 
-ZeroDay Scanner runs entirely on your PC. It does not upload files, hashes,
+WinWarden runs entirely on your PC. It does not upload files, hashes,
 network addresses or reports, and it never asks an online reputation service
 about anything it finds.
+
+Versions up to 0.2.0 were called ZeroDay Scanner. Version 0.3.0 renamed it to
+WinWarden; upgrading moves your existing history, settings and quarantine vault to
+the new name automatically.
 
 It started as a Windows port of the ideas in
 [Zero Breach](https://github.com/interplains/zero-breach) and grew a disk-cleanup
@@ -127,7 +136,7 @@ System:
 - Folders the app could not read, or skipped on purpose, are reported as gaps. They
   are never counted as clean.
 - Scan history and reports stay in a local SQLite database under
-  `%LOCALAPPDATA%\ZeroDayScanner`. The database is not encrypted, so treat it as
+  `%LOCALAPPDATA%\WinWarden`. The database is not encrypted, so treat it as
   sensitive. Settings shows its exact path.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
@@ -146,11 +155,11 @@ System:
 
 ### Install
 
-1. Download `ZeroDayScanner-Setup-<version>-x64.exe` from
-   [Releases](https://github.com/Sheikh-Muhammad-Mujtaba/zeroday-scanner/releases).
+1. Download `WinWarden-Setup-<version>-x64.exe` from
+   [Releases](https://github.com/Sheikh-Muhammad-Mujtaba/WinWarden/releases).
 2. Compare its SHA-256 with the `.sha256` file published next to it:
    ```powershell
-   Get-FileHash .\ZeroDayScanner-Setup-*-x64.exe -Algorithm SHA256
+   Get-FileHash .\WinWarden-Setup-*-x64.exe -Algorithm SHA256
    ```
 3. Run the setup. It installs for all users under `Program Files` and asks for
    administrator approval. Because the setup is unsigned, SmartScreen will warn you;
@@ -173,8 +182,8 @@ Prerequisites:
 Build, test and package from PowerShell:
 
 ```powershell
-git clone https://github.com/Sheikh-Muhammad-Mujtaba/zeroday-scanner.git
-cd zeroday-scanner
+git clone https://github.com/Sheikh-Muhammad-Mujtaba/WinWarden.git
+cd WinWarden
 
 # Portable core and its tests; does not need Qt
 ./scripts/build.ps1 -Preset core-debug
@@ -187,7 +196,7 @@ cd zeroday-scanner
 ```
 
 The scripts locate Visual Studio themselves and install nothing. The app is written to
-`build\desktop-release\zeroday_scanner.exe`.
+`build\desktop-release\WinWarden.exe`.
 
 The test suites use generated folders only; they never scan a real user profile or
 use real malware. The layout suite renders 544 page, theme, size and data
@@ -209,7 +218,7 @@ cmake --preset core-debug && cmake --build --preset core-debug && ctest --preset
 
 ## Usage
 
-1. Start ZeroDay Scanner and accept the administrator prompt, or decline it to run
+1. Start WinWarden and accept the administrator prompt, or decline it to run
    in limited mode, where folders that need administrator rights are reported as
    unreadable.
 2. On the Dashboard, choose **Start quick scan**, or open **Scan center** to pick a
@@ -221,7 +230,7 @@ cmake --preset core-debug && cmake --build --preset core-debug && ctest --preset
 5. Closing the window asks whether to keep the app in the notification area or quit
    it completely.
 
-`zeroday_scanner.exe --smoke-test` opens the interface with a throwaway database and
+`WinWarden.exe --smoke-test` opens the interface with a throwaway database and
 exits, which is useful to confirm an installation starts.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
@@ -247,7 +256,7 @@ exits, which is useful to confirm an installation starts.
 ## Contributing
 
 Bug reports with steps to reproduce are the most useful contribution right now:
-[open an issue](https://github.com/Sheikh-Muhammad-Mujtaba/zeroday-scanner/issues).
+[open an issue](https://github.com/Sheikh-Muhammad-Mujtaba/WinWarden/issues).
 
 For code changes, read [AGENTS.md](AGENTS.md) first. It sets the architecture and
 the rules for file actions, privacy and evidence that every change has to keep.
@@ -262,7 +271,7 @@ the rules for file actions, privacy and evidence that every change has to keep.
 
 ## License
 
-A license for ZeroDay Scanner's own code has not been chosen yet, so all rights are
+A license for WinWarden's own code has not been chosen yet, so all rights are
 reserved by the author for now.
 
 Third-party code and data keep their own licenses: adapted Zero Breach code
@@ -277,7 +286,7 @@ See [docs/ATTRIBUTION.md](docs/ATTRIBUTION.md) and
 Sheikh Muhammad Mujtaba:
 [@Sheikh-Muhammad-Mujtaba](https://github.com/Sheikh-Muhammad-Mujtaba)
 
-Project: <https://github.com/Sheikh-Muhammad-Mujtaba/zeroday-scanner>
+Project: <https://github.com/Sheikh-Muhammad-Mujtaba/WinWarden>
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -292,10 +301,10 @@ Project: <https://github.com/Sheikh-Muhammad-Mujtaba/zeroday-scanner>
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 <!-- MARKDOWN LINKS & IMAGES -->
-[ci-badge]: https://github.com/Sheikh-Muhammad-Mujtaba/zeroday-scanner/actions/workflows/windows.yml/badge.svg
-[ci-url]: https://github.com/Sheikh-Muhammad-Mujtaba/zeroday-scanner/actions/workflows/windows.yml
-[release-badge]: https://img.shields.io/github/v/release/Sheikh-Muhammad-Mujtaba/zeroday-scanner?include_prereleases&label=release
-[release-url]: https://github.com/Sheikh-Muhammad-Mujtaba/zeroday-scanner/releases
+[ci-badge]: https://github.com/Sheikh-Muhammad-Mujtaba/WinWarden/actions/workflows/windows.yml/badge.svg
+[ci-url]: https://github.com/Sheikh-Muhammad-Mujtaba/WinWarden/actions/workflows/windows.yml
+[release-badge]: https://img.shields.io/github/v/release/Sheikh-Muhammad-Mujtaba/WinWarden?include_prereleases&label=release
+[release-url]: https://github.com/Sheikh-Muhammad-Mujtaba/WinWarden/releases
 [platform-badge]: https://img.shields.io/badge/Windows%2010%20%7C%2011-x64-0f766e
 [status-badge]: https://img.shields.io/badge/status-development%20preview-b45309
 [screenshot-dashboard]: docs/ui/readme-dashboard.png

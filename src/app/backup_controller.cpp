@@ -70,7 +70,7 @@ QVariantMap BackupController::describe(const QString& target) const {
 QVariantMap BackupController::start(const QString& target, const QString& confirmedCommand) {
     const auto description = describe(target);
     if (!description.value("ok").toBool()) return description;
-    if (!elevated_) return {{"ok", false}, {"message", tr("Restart ZeroDay Scanner as administrator before creating an image backup.")}};
+    if (!elevated_) return {{"ok", false}, {"message", tr("Restart WinWarden as administrator before creating an image backup.")}};
     if (running()) return {{"ok", false}, {"message", tr("A Windows image backup is already running.")}};
     if (confirmedCommand != description.value("command").toString())
         return {{"ok", false}, {"message", tr("The confirmed command changed. Review it again; nothing was started.")}};

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(ZeroDayScanner VERSION 0.3.0 LANGUAGES CXX)
+project(WinWarden VERSION 0.3.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -108,6 +108,10 @@ if(ZERODAY_BUILD_GUI)
         src/app/html_export.cpp
         src/app/html_export.hpp
         src/app/storage_controller.cpp
+        src/app/workspace_migration.cpp
+        src/app/brand_icon.cpp
+        src/app/brand_icon.hpp
+        src/app/workspace_migration.hpp
         src/app/storage_controller.hpp
         src/app/duplicate_scan.cpp
         src/app/duplicate_scan.hpp
@@ -230,19 +234,21 @@ if(ZERODAY_BUILD_GUI)
         PREFIX "/brand"
         BASE assets/brand
         FILES
-            assets/brand/zeroday-logo.svg
-            assets/brand/zeroday-mark.svg
-            assets/brand/zeroday-logo.png
-            assets/brand/zeroday-mark.png
-            assets/brand/zeroday.ico
+            assets/brand/winwarden-mark.svg
+            assets/brand/winwarden-logo.png
+            assets/brand/winwarden-mark.png
+            assets/brand/winwarden.ico
+            assets/brand/winwarden-mark-dark.png
+            assets/brand/winwarden-dark.ico
     )
     qt_add_resources(zeroday_backend ui_assets PREFIX "/ui" BASE assets FILES assets/fonts/IBMPlexSans.ttf)
     target_include_directories(zeroday_scanner PRIVATE src)
     target_link_libraries(zeroday_scanner PRIVATE
         zeroday_backend Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::QuickDialogs2 Qt6::Svg Qt6::Widgets)
-    set_target_properties(zeroday_scanner PROPERTIES WIN32_EXECUTABLE TRUE)
+    # The app is WinWarden.exe; internal target, namespace and test names keep the zeroday prefix.
+    set_target_properties(zeroday_scanner PROPERTIES WIN32_EXECUTABLE TRUE OUTPUT_NAME WinWarden)
     if(WIN32)
-        target_sources(zeroday_scanner PRIVATE assets/brand/zeroday.rc)
+        target_sources(zeroday_scanner PRIVATE assets/brand/winwarden.rc)
         target_link_libraries(zeroday_scanner PRIVATE dwmapi user32 shell32)
     endif()
     if(MSVC)
@@ -287,7 +293,7 @@ if(ZERODAY_BUILD_GUI)
         endif()
         qt_add_resources(zeroday_ui_tests test_brand_resources
             PREFIX "/brand" BASE assets/brand
-            FILES assets/brand/zeroday-logo.png assets/brand/zeroday-mark.png)
+            FILES assets/brand/winwarden-logo.png assets/brand/winwarden-mark.png assets/brand/winwarden-mark-dark.png)
         add_test(NAME responsive_qml_layout COMMAND zeroday_ui_tests)
         add_test(NAME responsive_qml_highdpi COMMAND zeroday_ui_tests)
         add_test(NAME responsive_qml_125pct COMMAND zeroday_ui_tests)

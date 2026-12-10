@@ -84,7 +84,7 @@ int main() {
     key = parse_registry_path("HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{GONE-APP}");
     check(key && registry_problem(*key).empty(), "Uninstall entry is eligible");
     for (const char* refused : {"HKCU\\SOFTWARE\\Microsoft", "HKLM\\SOFTWARE\\Classes", "HKLM\\SOFTWARE\\Policies", "HKLM\\SOFTWARE\\Intel",
-                                "HKCU\\SOFTWARE\\OldVendor\\Sub", "HKCU\\SOFTWARE\\ZeroDay Scanner",
+                                "HKCU\\SOFTWARE\\OldVendor\\Sub", "HKCU\\SOFTWARE\\WinWarden",
                                 "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Windows Defender"}) {
         const auto parsed = parse_registry_path(refused);
         check(parsed && !registry_problem(*parsed).empty(), std::string("Refused key ") + refused);

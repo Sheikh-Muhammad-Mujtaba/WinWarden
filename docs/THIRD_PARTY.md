@@ -3,7 +3,7 @@
 Inventory for the Windows x64 build (2026-11-10). It lists what the portable
 folder and the installer ship, what they do not, and what the licence of each
 part asks of whoever redistributes it. This is an engineering inventory, not
-legal advice. No public licence for ZeroDay Scanner itself is selected yet, so
+legal advice. No public licence for WinWarden itself is selected yet, so
 the build is a development preview and has not been released publicly. The build
 is unsigned.
 
@@ -15,7 +15,7 @@ The packaged folder carries this file as `THIRD-PARTY-NOTICES.md`, plus the
 
 Source: official prebuilt MSVC 2022 x64 kit. Qt modules are offered under
 `LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only`
-(as declared in the shipped SBOMs). ZeroDay Scanner uses the LGPL-3.0 option.
+(as declared in the shipped SBOMs). WinWarden uses the LGPL-3.0 option.
 
 | Module (DLL) | Used for |
 |---|---|
@@ -33,7 +33,7 @@ version and plugin set come from `windeployqt` and are not edited by hand.
 LGPLv3 obligations for the redistributor of this build:
 
 - Qt is linked dynamically (separate DLLs and plugins in the install folder);
-  it is not statically linked or merged into `zeroday_scanner.exe`, so a user
+  it is not statically linked or merged into `WinWarden.exe`, so a user
   can replace the Qt DLLs with a modified build of the same Qt version. Do not
   repack the application so that this is no longer possible.
 - Ship the licence texts and say that Qt is used under LGPLv3. The Qt SBOMs and

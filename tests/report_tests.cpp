@@ -39,7 +39,7 @@ ReportData synthetic() {
     ReportData data;
     data.header = {"0.1.0-test", "2026-11-10T09:00:00Z", "11111111-2222-3333-4444-555555555555", "File system", "partial",
                    "2026-11-10T08:58:00.000Z", "2026-11-10T08:59:05.000Z", 65, true,
-                   "Synthetic indicator feed, curated 2026-01-01", "Built-in rules shipped with ZeroDay Scanner 0.1.0-test"};
+                   "Synthetic indicator feed, curated 2026-01-01", "Built-in rules shipped with WinWarden 0.1.0-test"};
     data.system.os_name = "Windows 10 Pro";
     data.system.os_version = "22H2 (build 19045.6456)";
     data.system.architecture = "x86_64";
@@ -83,7 +83,7 @@ ReportData synthetic() {
     medium.rule_id = "temp-executable";
     medium.indicator.clear();
     medium.tier = "heuristic";
-    medium.source = "ZeroDay file rules";
+    medium.source = "WinWarden file rules";
     medium.explanation = "Executable in a temporary folder.";
     medium.decision.clear();
     medium.severity = Severity::medium;

@@ -12,16 +12,17 @@ constexpr auto kRunKey = "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\Curre
 
 class RunKeyBackend final : public StartupBackend {
 public:
+    explicit RunKeyBackend(const char* valueName) : name_(QString::fromLatin1(valueName)) {}
     bool read(QString* command) const override {
         QSettings run(QString::fromLatin1(kRunKey), QSettings::NativeFormat);
-        const auto name = QString::fromLatin1(kStartupValueName);
+        const auto& name = name_;
         if (!run.contains(name)) return false;
         if (command) *command = run.value(name).toString();
         return true;
     }
     bool write(const QString& command, QString* error) override {
         QSettings run(QString::fromLatin1(kRunKey), QSettings::NativeFormat);
-        run.setValue(QString::fromLatin1(kStartupValueName), command);
+        run.setValue(name_, command);
         run.sync();
         if (run.status() == QSettings::NoError) return true;
         if (error) *error = QObject::tr("Windows refused to save the startup entry");
@@ -29,23 +30,36 @@ public:
     }
     bool erase(QString* error) override {
         QSettings run(QString::fromLatin1(kRunKey), QSettings::NativeFormat);
-        run.remove(QString::fromLatin1(kStartupValueName));
+        run.remove(name_);
         run.sync();
         if (run.status() == QSettings::NoError) return true;
         if (error) *error = QObject::tr("Windows refused to remove the startup entry");
         return false;
     }
+private:
+    QString name_;
 };
 #endif
 
 } // namespace
 
-std::unique_ptr<StartupBackend> makeRunKeyBackend() {
+std::unique_ptr<StartupBackend> makeRunKeyBackend(const char* valueName) {
 #ifdef Q_OS_WIN
-    return std::make_unique<RunKeyBackend>();
+    return std::make_unique<RunKeyBackend>(valueName);
 #else
+    Q_UNUSED(valueName);
     return nullptr;
 #endif
+}
+
+QString migrateLegacyStartupEntry(StartupBackend& legacy, StartupBackend& current, const QString& executablePath) {
+    if (!legacy.read(nullptr)) return {};
+    const auto command = startupCommand(executablePath);
+    if (command.isEmpty()) return QObject::tr("The program path cannot be used for the startup entry");
+    QString error;
+    if (!current.read(nullptr) && !current.write(command, &error)) return error;
+    if (!legacy.erase(&error)) return error;
+    return {};
 }
 
 QString startupCommand(const QString& executablePath) {
@@ -85,7 +99,7 @@ QVariantMap StartupController::enable(bool confirmed) {
         return {{"ok", false}, {"message", error}};
     }
     refresh();
-    return {{"ok", enabled_}, {"message", enabled_ ? tr("ZeroDay Scanner will start minimized in the notification area when you sign in. "
+    return {{"ok", enabled_}, {"message", enabled_ ? tr("WinWarden will start minimized in the notification area when you sign in. "
                                                        "Nothing scans until a schedule or you start it.")
                                                   : tr("The startup entry could not be verified after saving it.")}};
 }

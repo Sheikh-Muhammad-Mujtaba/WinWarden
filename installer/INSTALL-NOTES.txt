@@ -1,4 +1,4 @@
-ZeroDay Scanner 0.3.0 - development preview for Windows 10 (1809+) and Windows 11, 64-bit.
+WinWarden 0.3.0 - development preview for Windows 10 (1809+) and Windows 11, 64-bit.
 
 What it does
 - Read-only file inventory with SHA-256 hashing and published-indicator checks.
@@ -16,11 +16,11 @@ Installation
 - Installing over an existing copy upgrades it; an earlier per-user copy is
   removed first. Everything it needs, including the Microsoft C++ runtime, is bundled.
 - Your workspace (history, logs, quarantine vault) is stored under
-  %LOCALAPPDATA%\ZeroDayScanner and is kept when you uninstall.
+  %LOCALAPPDATA%\WinWarden and is kept when you uninstall.
 
 This installer is not code-signed. Windows SmartScreen may show "Windows
 protected your PC"; choose "More info" > "Run anyway" only if you trust the
 person who sent you this file.
 
 If the window stays blank on an older graphics card or a virtual machine, use
-the Start menu shortcut "ZeroDay Scanner (compatibility graphics)".
+the Start menu shortcut "WinWarden (compatibility graphics)".

@@ -15,7 +15,9 @@ namespace zeroday {
 // The entry is created only from Settings after the user confirms, is off by default, is listed
 // there, and the installer's uninstaller removes it.
 
-inline constexpr auto kStartupValueName = "ZeroDayScanner";
+inline constexpr auto kStartupValueName = "WinWarden";
+// The value name used before the product was renamed from ZeroDay Scanner (v0.3.0).
+inline constexpr auto kLegacyStartupValueName = "ZeroDayScanner";
 inline constexpr auto kStartupArguments = "--background --no-elevate";
 
 // The OS side, behind an interface so tests never touch the real registry.
@@ -29,7 +31,13 @@ public:
 };
 
 // HKCU\Software\Microsoft\Windows\CurrentVersion\Run on Windows; reports unavailable elsewhere.
-[[nodiscard]] std::unique_ptr<StartupBackend> makeRunKeyBackend();
+// `valueName` defaults to kStartupValueName.
+[[nodiscard]] std::unique_ptr<StartupBackend> makeRunKeyBackend(const char* valueName = kStartupValueName);
+
+// Product rename: a "Start with Windows" entry the user created under the old name is moved to
+// the new name and pointed at `executablePath` (the old program folder is removed by the
+// installer). Nothing is created when there was no old entry. Returns an error or empty.
+QString migrateLegacyStartupEntry(StartupBackend& legacy, StartupBackend& current, const QString& executablePath);
 
 // "C:\path\app.exe" --background --no-elevate. Empty when the path is unusable (empty, relative, or
 // containing a quote).

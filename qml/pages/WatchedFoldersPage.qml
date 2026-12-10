@@ -21,7 +21,7 @@ PageFrame {
 
     PageHeader {
         Layout.fillWidth: true; title: qsTr("Watched folders")
-        description: qsTr("Optionally check new and changed files in folders you choose, such as Downloads, while ZeroDay Scanner is open.")
+        description: qsTr("Optionally check new and changed files in folders you choose, such as Downloads, while WinWarden is open.")
     }
     Panel {
         objectName: "watchRules"

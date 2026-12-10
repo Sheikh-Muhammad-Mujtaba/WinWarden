@@ -31,7 +31,7 @@ jobs:
         shell: pwsh
         run: |
           $cmake = Get-Content CMakeLists.txt -Raw
-          if ($cmake -notmatch 'project\(ZeroDayScanner VERSION (\d+\.\d+\.\d+)') { throw 'No project VERSION in CMakeLists.txt' }
+          if ($cmake -notmatch 'project\(WinWarden VERSION (\d+\.\d+\.\d+)') { throw 'No project VERSION in CMakeLists.txt' }
           $version = $Matches[1]
           if ('${{ github.ref_type }}' -eq 'tag') {
             $tagVersion = '${{ github.ref_name }}'.TrimStart('v')
@@ -88,11 +88,11 @@ jobs:
       - name: Upload installer and portable archive
         uses: actions/upload-artifact@v7
         with:
-          name: ZeroDayScanner-${{ steps.version.outputs.value }}-windows-x64
+          name: WinWarden-${{ steps.version.outputs.value }}-windows-x64
           path: |
-            dist/ZeroDayScanner-Setup-*.exe
-            dist/ZeroDayScanner-Setup-*.exe.sha256
-            dist/ZeroDayScanner-*-windows-x64-*.zip
+            dist/WinWarden-Setup-*.exe
+            dist/WinWarden-Setup-*.exe.sha256
+            dist/WinWarden-*-windows-x64-*.zip
           if-no-files-found: error
           retention-days: 30
 
@@ -118,5 +118,5 @@ jobs:
             exit 0
           fi
           gh release create "$TAG" artifacts/* --repo "$GITHUB_REPOSITORY" \
-            --title "ZeroDay Scanner $TAG (development preview)" \
+            --title "WinWarden $TAG (development preview)" \
             --prerelease --generate-notes

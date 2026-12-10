@@ -16,7 +16,7 @@ Dialog {
     modal: true
     focus: true
     closePolicy: Popup.CloseOnEscape
-    title: qsTr("Close ZeroDay Scanner?")
+    title: qsTr("Close WinWarden?")
     Overlay.modal: Rectangle { color: Theme.overlay }
     background: Rectangle { color: Theme.surface; border.color: Theme.borderStrong; radius: Theme.radiusLg }
     header: UiText {

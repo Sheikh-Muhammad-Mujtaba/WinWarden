@@ -16,8 +16,8 @@ Rectangle {
     RowLayout {
         anchors.fill: parent; anchors.leftMargin: Theme.spacing16; anchors.rightMargin: root.app.customChrome ? Theme.spacing8 : Theme.spacing16
         spacing: Theme.spacing8
-        Image { source: "qrc:/brand/zeroday-mark.png"; sourceSize.width: Theme.iconLg * 2; sourceSize.height: Theme.iconLg * 2; fillMode: Image.PreserveAspectFit; Layout.preferredWidth: Theme.iconLg; Layout.preferredHeight: Theme.iconLg; Accessible.ignored: true }
-        UiText { visible: root.wide; text: qsTr("ZeroDay Scanner"); font.weight: Theme.semibold; wrapMode: Text.NoWrap }
+        Image { source: Theme.dark ? "qrc:/brand/winwarden-mark-dark.png" : "qrc:/brand/winwarden-mark.png"; sourceSize.width: Theme.iconLg * 2; sourceSize.height: Theme.iconLg * 2; fillMode: Image.PreserveAspectFit; Layout.preferredWidth: Theme.iconLg; Layout.preferredHeight: Theme.iconLg; Accessible.ignored: true }
+        UiText { visible: root.wide; text: qsTr("WinWarden"); font.weight: Theme.semibold; wrapMode: Text.NoWrap }
         AppIcon { name: "chevron-right"; visible: root.wide; implicitWidth: Theme.iconSm; implicitHeight: Theme.iconSm }
         UiText { objectName: "breadcrumb"; text: root.app.pages[root.app.currentPage].title; color: Theme.textSecondary; elide: Text.ElideRight; wrapMode: Text.NoWrap; Layout.fillWidth: true; Layout.minimumWidth: 0 }
         HeaderSearch { objectName: "headerSearch"; showText: root.roomy; onClicked: root.app.openCommands() }

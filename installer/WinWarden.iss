@@ -1,4 +1,4 @@
-; ZeroDay Scanner - Windows 10/11 x64 installer (Inno Setup 6.3+).
+; WinWarden (formerly ZeroDay Scanner) - Windows 10/11 x64 installer (Inno Setup 6.3+).
 ; Build through scripts\installer.ps1, which stages a deployed, validated
 ; release folder and passes StageDir/AppVersion/OutputDir on the command line.
 ;
@@ -26,9 +26,12 @@
   #define OutputDir "..\dist"
 #endif
 
-#define AppName "ZeroDay Scanner"
-#define AppExe "zeroday_scanner.exe"
-#define AppPublisher "ZeroDay Scanner project"
+#define AppName "WinWarden"
+#define AppExe "WinWarden.exe"
+#define AppPublisher "WinWarden project"
+; Before v0.3.0 the product was called ZeroDay Scanner. The AppId is unchanged so that
+; installs upgrade in place; the old program folder and shortcuts are removed below.
+#define LegacyName "ZeroDay Scanner"
 
 [Setup]
 AppId={{CC0C5AC4-EDDF-41F9-A0BE-37C9D505251D}
@@ -44,14 +47,15 @@ DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 DisableWelcomePage=no
 PrivilegesRequired=admin
-UsePreviousAppDir=yes
+; No: an upgrade from ZeroDay Scanner moves to the WinWarden folder.
+UsePreviousAppDir=no
 ; Qt 6.8 supports Windows 10 1809 (build 17763) and later, x64 only.
 MinVersion=10.0.17763
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#OutputDir}
-OutputBaseFilename=ZeroDayScanner-Setup-{#AppVersion}-x64
-SetupIconFile=..\assets\brand\zeroday.ico
+OutputBaseFilename=WinWarden-Setup-{#AppVersion}-x64
+SetupIconFile=..\assets\brand\winwarden.ico
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}
 InfoBeforeFile=INSTALL-NOTES.txt
@@ -96,6 +100,12 @@ Type: filesandordirs; Name: "{app}\generic"
 Type: filesandordirs; Name: "{app}\qmltooling"
 Type: filesandordirs; Name: "{app}\translations"
 Type: files; Name: "{app}\*.dll"
+; Renamed product: the ZeroDay Scanner program folder and its shortcuts. They hold only
+; program files; the workspace (history, vault) is in the user's profile and is moved
+; by the app on first launch.
+Type: filesandordirs; Name: "{autopf}\{#LegacyName}"
+Type: filesandordirs; Name: "{autoprograms}\{#LegacyName}"
+Type: files; Name: "{autodesktop}\{#LegacyName}.lnk"
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
@@ -171,7 +181,7 @@ end;
 
 function WorkspacePath(): String;
 begin
-  Result := ExpandConstant('{localappdata}\ZeroDayScanner\ZeroDayScanner');
+  Result := ExpandConstant('{localappdata}\WinWarden\WinWarden');
 end;
 
 { "Start with Windows" (Settings) writes one per-user Run value. Remove it on uninstall so no entry
@@ -179,6 +189,8 @@ end;
   value would only start nothing (the file is gone) and can be removed from that account's Settings. }
 procedure RemoveStartupEntry();
 begin
+  RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'WinWarden');
+  { The value name used before the rename, in case the app was never opened after upgrading. }
   RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'ZeroDayScanner');
 end;
 
@@ -186,7 +198,7 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then RemoveStartupEntry();
   if (CurUninstallStep = usPostUninstall) and DirExists(WorkspacePath()) and not UninstallSilent() then
-    MsgBox('ZeroDay Scanner was removed. Your workspace was kept:' + #13#10 + #13#10 +
+    MsgBox('WinWarden was removed. Your workspace was kept:' + #13#10 + #13#10 +
       WorkspacePath() + #13#10 + #13#10 +
       'It contains scan history, logs and any quarantine vault. Vault copies are ' +
       'encrypted for this Windows account. Restore anything you need before ' +

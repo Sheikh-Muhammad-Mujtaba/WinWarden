@@ -4,9 +4,13 @@
 #include <QSettings>
 #include <QApplication>
 #include "app/tray.hpp"
+#include "app/brand_icon.hpp"
+#include "app/startup_entry.hpp"
+#include "app/workspace_migration.hpp"
 #include "app/window_chrome.hpp"
 #include <memory>
 #include <QIcon>
+#include <QStyleHints>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
 #include <QQuickWindow>
@@ -47,6 +51,16 @@ zeroday::RelaunchResult askForAdministrator(int argc, char* argv[]) {
     return zeroday::relaunchElevated(forwarded);
 }
 }  // namespace
+// The administrator prompt setting, read before QApplication exists (organization not set yet).
+// Falls back to the value saved under the old product name.
+bool promptAtLaunch() {
+    const auto key = QString::fromLatin1(zeroday::kPromptAtLaunchKey);
+    QSettings current(QStringLiteral("WinWarden"), QStringLiteral("WinWarden"));
+    if (current.contains(key)) return current.value(key, true).toBool();
+    return QSettings(QString::fromLatin1(zeroday::kLegacyOrganization), QString::fromLatin1(zeroday::kLegacyApplication))
+        .value(key, true).toBool();
+}
+
 // How long worker threads get to stop after Quit before the process is ended.
 constexpr std::chrono::seconds kShutdownGrace{8};
 
@@ -56,8 +70,7 @@ int main(int argc, char* argv[]) {
     bool declined = false;
     if (!relaunched && !hasArgument(argc, argv, "--smoke-test") && !hasArgument(argc, argv, "--no-elevate") &&
         !zeroday::isProcessElevated() &&
-        QSettings(QStringLiteral("ZeroDayScanner"), QStringLiteral("ZeroDayScanner"))
-            .value(QString::fromLatin1(zeroday::kPromptAtLaunchKey), true).toBool()) {
+        promptAtLaunch()) {
         const auto result = askForAdministrator(argc, argv);
         if (result == zeroday::RelaunchResult::started) return 0;
         declined = result == zeroday::RelaunchResult::declined;
@@ -67,20 +80,41 @@ int main(int argc, char* argv[]) {
     }
     // QApplication (not QGuiApplication) because the tray icon uses Qt Widgets.
     QApplication application(argc, argv);
-    QCoreApplication::setOrganizationName(QStringLiteral("ZeroDayScanner"));
-    QCoreApplication::setApplicationName(QStringLiteral("ZeroDayScanner"));
+    QCoreApplication::setOrganizationName(QStringLiteral("WinWarden"));
+    QCoreApplication::setApplicationName(QStringLiteral("WinWarden"));
     QCoreApplication::setApplicationVersion(QStringLiteral("0.3.0-preview"));
     QQuickStyle::setStyle(QStringLiteral("Basic"));
-    application.setWindowIcon(QIcon(QStringLiteral(":/brand/zeroday.ico")));
+    // The taskbar may be dark while the app is light (or the reverse); follow the taskbar.
+    application.setWindowIcon(QIcon(zeroday::brandIconPath()));
+    QObject::connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, &application,
+                     [] { QGuiApplication::setWindowIcon(QIcon(zeroday::brandIconPath())); });
     const bool smokeTest = application.arguments().contains("--smoke-test");
     QTemporaryDir smokeDirectory;
     if (smokeTest && !smokeDirectory.isValid()) return 2;
-    const auto dataRoot = smokeTest ? smokeDirectory.path() : QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    // Renamed from ZeroDay Scanner in v0.3.0: carry over settings and the workspace once.
+    QString workspaceNote;
+    QString dataRoot = smokeDirectory.path();
+    if (!smokeTest) {
+        QSettings legacySettings(QString::fromLatin1(zeroday::kLegacyOrganization), QString::fromLatin1(zeroday::kLegacyApplication));
+        QSettings settings;
+        zeroday::migrateSettings(legacySettings, settings);
+        const auto current = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+        const auto legacy = QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation))
+                                .filePath(QStringLiteral("%1/%2").arg(QString::fromLatin1(zeroday::kLegacyOrganization),
+                                                                       QString::fromLatin1(zeroday::kLegacyApplication)));
+        const auto choice = zeroday::resolveWorkspace(legacy, current);
+        dataRoot = choice.path;
+        workspaceNote = choice.note;
+        if (const auto oldEntry = zeroday::makeRunKeyBackend(zeroday::kLegacyStartupValueName)) {
+            if (const auto newEntry = zeroday::makeRunKeyBackend())
+                zeroday::migrateLegacyStartupEntry(*oldEntry, *newEntry, QCoreApplication::applicationFilePath());
+        }
+    }
     QDir().mkpath(dataRoot);
     QLockFile instance(QDir(dataRoot).filePath("instance.lock"));
     instance.setStaleLockTime(0);
     // A relaunched administrator copy waits briefly for the first copy to release the workspace.
-    const auto database = instance.tryLock(relaunched ? 15000 : 0) ? zeroday::initialize_database(smokeTest ? dataRoot + "/zeroday.sqlite3" : QString{}) :
+    const auto database = instance.tryLock(relaunched ? 15000 : 0) ? zeroday::initialize_database(dataRoot + "/zeroday.sqlite3") :
         zeroday::DatabaseStatus{false, "Another instance is using this workspace. Close it before scanning or changing files.", {}};
     zeroday::ScanController scanner(database.ready, database.path);
     scanner.elevationState().setDeclined(declined);
@@ -88,7 +122,7 @@ int main(int argc, char* argv[]) {
     engine.setInitialProperties({
         {QStringLiteral("scanner"), QVariant::fromValue(&scanner)},
         {QStringLiteral("storageReady"), database.ready},
-        {QStringLiteral("storageMessage"), database.message},
+        {QStringLiteral("storageMessage"), workspaceNote.isEmpty() ? database.message : workspaceNote + QStringLiteral(" ") + database.message},
         {QStringLiteral("storagePath"), QDir::toNativeSeparators(database.path)},
         // Themed title bar with native caption behaviour; other platforms keep the system frame.
         {QStringLiteral("customChrome"), zeroday::WindowChrome::supported()},
@@ -121,7 +155,7 @@ int main(int argc, char* argv[]) {
     // crash-safe); after that the process ends anyway.
     std::thread([code] {
         std::this_thread::sleep_for(kShutdownGrace);
-        std::fputs("ZeroDay Scanner: background work did not stop in time; ending the process.\n", stderr);
+        std::fputs("WinWarden: background work did not stop in time; ending the process.\n", stderr);
 #ifdef Q_OS_WIN
         TerminateProcess(GetCurrentProcess(), static_cast<UINT>(code));
 #else

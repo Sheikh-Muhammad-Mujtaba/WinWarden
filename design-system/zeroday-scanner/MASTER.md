@@ -1,6 +1,6 @@
-# ZeroDay Scanner design system
+# WinWarden design system
 
-Project: ZeroDay Scanner  
+Project: WinWarden  
 Platform: Windows desktop, Qt 6 Quick/QML  
 Design dials: variance 4/10, motion 2/10, density 8/10  
 Antislop dials: ENERGY 2 / RHYTHM 2 / MOTION 1

@@ -29,11 +29,12 @@ compliance process. No public license for the new project is selected by this fi
 
 Official implementation references:
 
-Brand artwork comes from the user's supplied 1536 × 1024 logo sheet on 2026-11-07.
-It is retained under `assets/brand/reference.png`; FFmpeg crop coordinates and
-conversion steps are documented alongside it. The SVGs embed lossless crops,
-and the Windows icon is resized from the supplied artwork. No new artwork license
-is inferred from the upload.
+Brand artwork (WinWarden, from 2026-12-11) comes from two images the owner supplied:
+`assets/brand/winwarden-mark-source.webp` and `assets/brand/winwarden-wordmark-source.webp`.
+`scripts/prepare_brand.py` crops, scales and places their pixels without redrawing or
+recoloring them; only the lettering of the wordmark image is used. No new artwork
+license is inferred from the upload. The earlier ZeroDay Scanner artwork was removed
+from the working tree and remains in Git history.
 
 - https://doc.qt.io/qt-6/cmake-build-qml-application.html
 - https://doc.qt.io/qt-6/qt6-port-to-qt-add-qml-module.html

@@ -522,7 +522,7 @@ void InvestigationController::importTrust(const QUrl& source) {
     const auto document = QJsonDocument::fromJson(input.readAll()).toVariant().toMap();
     const auto entries = document.value("entries").toList();
     if (document.value("format") != "zeroday-trusted-content" || document.value("version").toInt() != 1 || entries.size() > kMaxTrustImportEntries) {
-        status_ = "Not a ZeroDay Scanner trusted list (version 1)"; emit changed(); return;
+        status_ = "Not a WinWarden trusted list (version 1)"; emit changed(); return;
     }
     Db db(database_); QString error; int added = 0, invalid = 0;
     if (!db.connection.transaction()) { status_ = db.connection.lastError().text(); emit changed(); return; }

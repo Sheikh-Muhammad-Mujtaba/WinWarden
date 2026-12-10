@@ -2,7 +2,7 @@
   "schema": "zeroday.cleanup-rules",
   "version": 2,
   "updated": "2026-12-10",
-  "provenance": "Written for ZeroDay Scanner M15 (PLAN.md §9). Rules marked \"verified\": true had every listed folder present on the Windows 10 development PC on 2026-11-10 (folder names checked only; no contents read). Rules marked \"verified\": false use the vendor's documented or standard Electron/Chromium layout that was not present on that PC, and say so in their note. Process names come from each app's installed executable name. Nothing here is removed by the scan; removal is the batch removal milestone (M19). Version 2 (2026-12-10) adds common Windows and app caches researched from Windows Disk Cleanup categories and other cleanup tools; their folder names were checked on the same PC the same way.",
+  "provenance": "Written for WinWarden M15 (PLAN.md §9). Rules marked \"verified\": true had every listed folder present on the Windows 10 development PC on 2026-11-10 (folder names checked only; no contents read). Rules marked \"verified\": false use the vendor's documented or standard Electron/Chromium layout that was not present on that PC, and say so in their note. Process names come from each app's installed executable name. Nothing here is removed by the scan; removal is the batch removal milestone (M19). Version 2 (2026-12-10) adds common Windows and app caches researched from Windows Disk Cleanup categories and other cleanup tools; their folder names were checked on the same PC the same way.",
   "rules": [
     {
       "id": "windows.temp", "app": "Windows temporary files", "view": "caches", "group": "system", "tier": "cache",
@@ -268,7 +268,7 @@
       "provenance": "npm debug logs, one per command."
     },
     {
-      "id": "zeroday.logs", "app": "ZeroDay Scanner", "view": "logs", "group": "zeroday", "tier": "cache",
+      "id": "zeroday.logs", "app": "WinWarden", "view": "logs", "group": "zeroday", "tier": "cache",
       "paths": ["%ZERODAY_DATA%\\logs"], "include": ["*.log", "*.log.*", "*.txt"], "verified": false,
       "provenance": "This app's own log folder in its data folder. The file currently being written is never selectable."
     },

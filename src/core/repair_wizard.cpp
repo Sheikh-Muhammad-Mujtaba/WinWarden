@@ -214,7 +214,7 @@ std::vector<std::string> RepairWizard::summary_lines() const {
         lines.push_back(std::move(line));
     }
     if (restart_suggested())
-        lines.emplace_back("Restart Windows when convenient: some repaired files are only replaced at restart. ZeroDay Scanner does not restart the PC.");
+        lines.emplace_back("Restart Windows when convenient: some repaired files are only replaced at restart. WinWarden does not restart the PC.");
     return lines;
 }
 

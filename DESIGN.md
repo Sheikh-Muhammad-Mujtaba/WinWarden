@@ -1,4 +1,4 @@
-# ZeroDay Scanner interface direction
+# WinWarden interface direction
 
 Reading this as: a Windows security investigation workspace for technically capable users, in an evidence-first editorial control-room style, dial ENERGY 2 / RHYTHM 2 / MOTION 1.
 

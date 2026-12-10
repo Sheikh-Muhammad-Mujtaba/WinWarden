@@ -795,7 +795,15 @@ RemovalResult restoreRegistryAction(const RemovalOptions& options, const QString
         query.prepare("SELECT target,backup_path,backup_sha256,state FROM cleanup_actions WHERE id=? AND action='registry_delete'");
         query.addBindValue(actionId);
         if (!query.exec() || !query.next()) return result(Outcome::skipped, QObject::tr("That registry backup is not in the journal"));
-        const auto target = query.value(0).toString(), file = query.value(1).toString(), sha = query.value(2).toString();
+        const auto target = query.value(0).toString(), sha = query.value(2).toString();
+        auto file = query.value(1).toString();
+        // The journal stores the full path. After the v0.3.0 workspace move (ZeroDay Scanner ->
+        // WinWarden) the file sits in the current backup folder under the same name; the SHA-256
+        // check in restoreRegistryKey still has to pass, so a wrong file is never used.
+        if (!QFileInfo::exists(file) && !options.backupFolder.isEmpty()) {
+            const auto moved = QDir(options.backupFolder).filePath(QFileInfo(file).fileName());
+            if (QFileInfo::exists(moved)) file = moved;
+        }
         const auto state = query.value(3).toString();
         query.finish();
         if (state != QStringLiteral("removed") && state != QStringLiteral("interrupted"))

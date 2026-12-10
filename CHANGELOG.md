@@ -9,6 +9,19 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ## [0.3.0] - 2026-12-10
 
+### Renamed
+
+- ZeroDay Scanner is now **WinWarden**. The program is `WinWarden.exe`, installs to
+  `Program Files\WinWarden`, and keeps its workspace in `%LOCALAPPDATA%\WinWarden`.
+- Upgrading is automatic. The setup keeps the same product ID, so it upgrades an
+  existing ZeroDay Scanner install and removes the old program folder and shortcuts.
+  On first launch the app moves the old workspace (history, logs, registry backups,
+  quarantine vault) and settings to the new name, and moves a "Start with Windows"
+  entry if you had one. If the workspace can't be moved (a file is in use), the old
+  folder stays in use and Settings says so; nothing is copied or split.
+- Internal names that existing data depends on are unchanged: the C++ namespace,
+  the database file name, stored finding-source IDs and the quarantine encryption label.
+
 ### Added
 
 - Storage usage: Caches and temporary files and Logs types, sort by size, age or

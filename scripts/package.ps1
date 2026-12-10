@@ -12,21 +12,21 @@ if (-not $SkipBuild) {
 $buildRoot = Join-Path $projectRoot 'build\desktop-release'
 # The version comes from project(... VERSION x.y.z) in CMakeLists.txt, never from a copy here.
 $cmakeText = Get-Content -LiteralPath (Join-Path $projectRoot 'CMakeLists.txt') -Raw
-if ($cmakeText -notmatch 'project\(ZeroDayScanner\s+VERSION\s+(\d+\.\d+\.\d+)') {
+if ($cmakeText -notmatch 'project\(WinWarden\s+VERSION\s+(\d+\.\d+\.\d+)') {
     throw 'Could not read the project version from CMakeLists.txt.'
 }
 $appVersion = $Matches[1]
-$name = "ZeroDayScanner-$appVersion-dev-windows-x64-" + (Get-Date -Format 'yyyyMMdd-HHmmss')
+$name = "WinWarden-$appVersion-dev-windows-x64-" + (Get-Date -Format 'yyyyMMdd-HHmmss')
 $distRoot = Join-Path $projectRoot 'dist'
 $stage = Join-Path $distRoot $name
 if (Test-Path -LiteralPath $stage) { throw "Package output already exists: $stage" }
 New-Item -ItemType Directory -Path $stage | Out-Null
-Copy-Item -LiteralPath (Join-Path $buildRoot 'zeroday_scanner.exe') -Destination $stage
+Copy-Item -LiteralPath (Join-Path $buildRoot 'WinWarden.exe') -Destination $stage
 if (Test-Path -LiteralPath (Join-Path $buildRoot 'yara_x_capi.dll')) {
     Copy-Item -LiteralPath (Join-Path $buildRoot 'yara_x_capi.dll') -Destination $stage
 }
 $deploy = Join-Path $QtRoot 'bin\windeployqt.exe'
-& $deploy --release --no-compiler-runtime --qmldir (Join-Path $projectRoot 'qml') (Join-Path $stage 'zeroday_scanner.exe')
+& $deploy --release --no-compiler-runtime --qmldir (Join-Path $projectRoot 'qml') (Join-Path $stage 'WinWarden.exe')
 if ($LASTEXITCODE -ne 0) { throw 'Clean-folder Qt deployment failed.' }
 # The app only uses the SQLite driver. windeployqt also copies the ODBC, PostgreSQL and
 # Mimer drivers, which need client libraries this package does not ship; remove them.
@@ -58,13 +58,13 @@ Copy-Item -LiteralPath (Join-Path $projectRoot 'docs\THIRD_PARTY.md') -Destinati
 Copy-Item -LiteralPath (Join-Path $projectRoot 'CHANGELOG.md') -Destination $stage
 Copy-Item -LiteralPath (Join-Path $QtRoot 'sbom') -Destination (Join-Path $notices 'Qt-SBOM') -Recurse
 @'
-ZeroDay Scanner - Windows 10 (1809+) / Windows 11 x64 development preview
+WinWarden - Windows 10 (1809+) / Windows 11 x64 development preview
 
-Open zeroday_scanner.exe. Keep this folder intact: Qt requires its DLLs,
+Open WinWarden.exe. Keep this folder intact: Qt requires its DLLs,
 plugins and qml directories. The Microsoft C++ runtime DLLs are bundled
 app-locally, so no separate runtime installation is required.
 If the window stays blank on an older GPU or a virtual machine, start it with
-zeroday_scanner.exe --software-renderer.
+WinWarden.exe --software-renderer.
 
 No scan starts automatically. Select a local folder or drive in Overview.
 Use Additional checks for registry, browser, host/DNS or optional research patterns.
@@ -84,7 +84,7 @@ SBOMs and dependency notices are included; Qt 6.8.3 sources and license terms:
 https://download.qt.io/official_releases/qt/6.8/6.8.3/submodules/
 https://www.qt.io/development/open-source-lgpl-obligations
 
-For a short isolated startup check, run zeroday_scanner.exe --smoke-test.
+For a short isolated startup check, run WinWarden.exe --smoke-test.
 It uses a disposable database and exits after rendering; no target scan runs.
 '@ | Set-Content -LiteralPath (Join-Path $stage 'START-HERE.txt') -Encoding utf8
 $files = Get-ChildItem -LiteralPath $stage -File -Recurse

@@ -142,7 +142,7 @@ PageFrame {
                 UiText { text: page.health.lastResult.title || ""; font.weight: Theme.semibold; Layout.fillWidth: true; wrapMode: Text.WordWrap }
             }
             UiText { text: page.health.lastResult.text || ""; Layout.fillWidth: true; wrapMode: Text.WordWrap }
-            UiText { text: qsTr("This is the tool's result, not a verdict from ZeroDay Scanner. A check that found nothing does not prove Windows is healthy."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+            UiText { text: qsTr("This is the tool's result, not a verdict from WinWarden. A check that found nothing does not prove Windows is healthy."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true; wrapMode: Text.WordWrap }
         }
         UiText { visible: page.health.currentLogPath !== ""; text: qsTr("Log file"); font.weight: Theme.semibold; Layout.fillWidth: true }
         UiText { visible: page.health.currentLogPath !== ""; text: Format.nativePath(page.health.currentLogPath); mono: true; font.pixelSize: Theme.caption; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
@@ -201,7 +201,7 @@ PageFrame {
             Badge { text: qsTr("Changes Windows"); kind: "warning" }
         }
         UiText {
-            text: qsTr("These tools change Windows, so they are kept apart from the read-only checks above. Run a check first. Each repair starts only after a confirmation that shows the exact command, what it changes, how long it takes, whether it contacts Windows Update and what happens at restart. Repairs never run from schedules, the tray or watched folders, and ZeroDay Scanner never restarts the PC.")
+            text: qsTr("These tools change Windows, so they are kept apart from the read-only checks above. Run a check first. Each repair starts only after a confirmation that shows the exact command, what it changes, how long it takes, whether it contacts Windows Update and what happens at restart. Repairs never run from schedules, the tray or watched folders, and WinWarden never restarts the PC.")
             color: Theme.textSecondary; Layout.fillWidth: true
         }
         Repeater {
@@ -320,7 +320,7 @@ PageFrame {
                 model: page.wizard.finished ? page.wizard.summary : []
                 UiText { required property string modelData; text: "• " + modelData; Layout.fillWidth: true; wrapMode: Text.WordWrap }
             }
-            UiText { text: qsTr("Each result is what the tool stated, not a verdict from ZeroDay Scanner."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true }
+            UiText { text: qsTr("Each result is what the tool stated, not a verdict from WinWarden."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true }
         }
         AppButton {
             visible: page.wizard.active
