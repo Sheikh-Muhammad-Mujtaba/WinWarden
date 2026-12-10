@@ -7,7 +7,39 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ## [Unreleased]
 
+### Added
+
+- Storage usage: Caches and temporary files and Logs types, sort by size, age or
+  name, a minimum-size filter for the largest files, a read-only Empty folders list
+  and a "Not scanned (protected)" list.
+- Leftovers: a local installed-app history (migration 012; names, publishers and
+  dates only, can be cleared) so apps uninstalled after the first scan are
+  recognised with high confidence.
+- Cache catalog version 2: 15 researched rules (Windows internet cache, thumbnail
+  cache and Delivery Optimization as report-only, per-user error reports, Chrome
+  and Edge site offline data, Opera, Vivaldi, Discord, Slack, Teams classic,
+  Spotify, Steam web cache, Go build cache, C/C++ IntelliSense cache).
+
 ### Changed
+
+- Storage usage and Duplicates no longer scan Windows, Program Files,
+  ProgramData, drive-root system folders, per-user Programs/WindowsApps or any
+  installed app's folder, and skip page, hibernation and swap files. Skipped
+  locations are reported as not scanned. Starting a measurement inside one of them
+  is refused with the reason.
+
+### Fixed
+
+- Quit now ends the whole app. Choosing Quit in the close dialog only closed the
+  window, and shutdown then waited without limit for background work, so
+  `zeroday_scanner.exe` could keep running with no window. Quit now asks every
+  scan, check, measurement and removal batch to stop, and ends the process after
+  an 8-second grace period if a worker has not reached a safe point. A running
+  Windows repair or image backup still blocks Quit, as before.
+- Collapsed-sidebar icons were squeezed into a 16-pixel slot; badges could stack
+  on top of each other in rows and wrapping groups; button labels sat above their
+  icons and, in wide buttons, far from them. The layout test now detects
+  overlapping items.
 
 - Refined the shared Qt Quick interface system for the current 17-page desktop
   app: quieter neutral evidence surfaces, teal reserved for primary action,

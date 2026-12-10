@@ -26,6 +26,31 @@ upgrading or uninstalling with the setup; running on a machine without Visual
 Studio or Qt; Linux, Android and Apple builds; the real-system items listed in
 PLAN.md "Roadmap completion record".
 
+## M27 protected locations, cache types, layout and Quit fixes — 2026-12-10
+
+Branch `feat/m25-ux-safety-workflows`, developer checkout, Windows 10 Pro 19045,
+`./scripts/installer.ps1` (full configure, build, CTest, windeployqt, package, Inno Setup):
+
+- CTest: 16/16 passed. `backend_synthetic_fixtures` (25,297+ assertions) covers the
+  storage walk skipping a synthetic install folder, cache/log types, empty folders and
+  installed-app history transitions (record, gone, empty read, reinstall, clear).
+- Responsive QML layout at 100%, 150%, 125% and 200%: 544 scenarios each, 0 failures,
+  now including a check that items placed by a layout do not overlap or spill out of
+  their row after a rendered frame. That check first reported 10,193 failures (collapsed
+  sidebar icons, badges stacking, list rows), all fixed. The run takes 141–182 s, so the
+  CTest limit was raised from 180 s to 420 s.
+- Core suites (core-debug, no Qt): 11/11 passed, including protected-location rules.
+- `python tests/test_schema.py`: 28 tests passed (migration 012).
+- `python tests/test_ui_contrast.py`: 72 pairs pass AA, minimum 4.94:1.
+- `zeroday_scanner.exe --smoke-test`: exit 0 after 3.6 s, no process left running.
+- Installer: `dist/ZeroDayScanner-Setup-0.2.0-x64.exe`, SHA-256
+  `56678d208467c3b1fed589c0c6889a7d1a1d0f33b05f42fab9717e65d26f3fb9`. Unsigned; not
+  installed or upgraded on a clean machine in this check.
+
+Not verified: storage or duplicate scans of real drives with the real exclusion list;
+the Quit watchdog under a stuck worker (it ends the process after 8 s by design, not
+exercised by a test); cache rules marked unverified; installing the new setup.
+
 ## M25 accessible selection and review workflows — 2026-11-25
 
 Branch `feat/m25-ux-safety-workflows`. The normal desktop output was locked by a

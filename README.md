@@ -115,6 +115,22 @@ See [PLAN.md](PLAN.md), [docs/UPSTREAM_PARITY.md](docs/UPSTREAM_PARITY.md),
   items included in a batch while switches are reserved for on/off settings;
   saved scans can be filtered by outcome and sorted by date or finding count;
   closing asks whether to run in the notification area or quit.
+- Implemented (M27, synthetic tests only): space scans leave out Windows and
+  installed programs. Storage usage and Duplicates never enter the Windows folder,
+  Program Files, ProgramData, drive-root system folders (Recycle Bin, System Volume
+  Information, recovery and update staging), per-user Programs and WindowsApps, or
+  the install folder of any app in the Windows uninstall list, and never count page,
+  hibernation or swap files; skipped locations are reported as not scanned, not as
+  clean. Storage usage adds Caches and temporary files and Logs types, sort and
+  minimum-size filters for the largest files, and a read-only Empty folders list.
+  Leftovers remember installed app names locally (names, publishers and dates; can
+  be cleared) so apps uninstalled later are recognised with high confidence. The
+  cache catalog (version 2, 60 rules) adds Windows internet, thumbnail, Delivery
+  Optimization and per-user error-report entries, browser offline data and common
+  app caches; most new rules are unverified on a real PC and say so. Layout fixes:
+  collapsed-sidebar icons, badges stacking inside rows, and button labels sitting
+  off-centre from their icons; the UI test now checks overlapping items. Quit
+  now ends the whole process instead of leaving it running without a window.
 - Implemented: a virtualized directory tree derived in C++ from the bounded live
   file preview, stored-scan identity filters on Findings, and a guarded one-time
   Windows image-backup workflow using an absolute System32 tool, a separately

@@ -1809,6 +1809,45 @@ Destination and command tests use synthetic inputs. At the owner's direction,
 disposable-VM acceptance is not a delivery gate; the UI permanently discloses
 that no restore drill has been completed, and no real backup was run in development.
 
+### M27 — Protected locations, cache types and layout fixes
+
+**Status 2026-12-10: implemented on `feat/m25-ux-safety-workflows` with synthetic
+tests; not yet run against real drives.**
+
+Owner request 2026-12-10: space scans must not list Windows or installed-program
+files, so they cannot be removed by accident.
+
+- `src/core/protected_locations.*` (portable): drive-root Windows/program/system
+  folders and files, cache folder names, and an `Exclusions` set that refuses
+  broad roots (a drive root, Users, the profile, Desktop/Documents/Downloads).
+- `src/platform/scan_exclusions.*`: the PC's Windows, Program Files (all),
+  ProgramData, `%LOCALAPPDATA%\Programs`, WindowsApps and every install location
+  from the uninstall registry (read only).
+- Storage usage and Duplicates never enter those folders, refuse a start inside
+  one, and report them as "not scanned", never as measured or clean.
+- Storage usage: Caches and temporary files and Logs types, sort (size, oldest,
+  newest, name) and minimum-size filters over the bounded largest-file lists, and
+  a read-only Empty folders list (no removal: not an owner-approved source).
+- Leftovers: migration 012 `installed_apps_seen` stores display names, publishers
+  and dates (no paths). A name seen earlier and no longer installed fills
+  `known_uninstalled` (high confidence). An empty uninstall read never marks apps
+  gone; users can clear the history from the page.
+- Cleanup catalog version 2 (60 rules): researched additions from Windows Disk
+  Cleanup categories and other cleaners. System locations in `%WINDIR%` stay
+  report-only with Settings guidance.
+- Layout: deterministic Badge sizing, collapsed-sidebar padding, grouped button
+  icon/label, single-line label metrics; the layout test now fails on overlapping
+  items and items spilling out of a row once a frame has rendered.
+
+- Quit (owner report 2026-12-10: the process stayed alive after Quit): the close
+  dialog calls `Qt.quit()`, `aboutToQuit` cancels every controller, and a detached
+  watchdog ends the process 8 seconds after the event loop if worker threads have
+  not stopped. Repairs and image backups still refuse Quit first.
+
+Not done: real-drive acceptance of the exclusion list, verification of the
+unverified cache rules on PCs that have those apps, and a duplicate-scan
+integration test with a synthetic protected folder.
+
 ### Decisions recorded 2026-11-09
 
 1. Batch removal is allowed with a confirmation popup; Recycle Bin by default,
