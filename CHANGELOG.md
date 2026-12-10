@@ -7,6 +7,8 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-11
+
 ### Fixed
 
 - The taskbar-theme check that picks the light or dark tray and window icon read a
