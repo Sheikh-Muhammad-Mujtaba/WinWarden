@@ -58,7 +58,7 @@ PageFrame {
 
     PageHeader {
         Layout.fillWidth: true; title: qsTr("Schedules")
-        description: qsTr("Run a read-only scan at set times while ZeroDay Scanner is open, including when it sits in the notification area.")
+        description: qsTr("Run a read-only scan at set times while WinWarden is open, including when it sits in the notification area.")
     }
     Panel {
         objectName: "scheduleRules"

@@ -50,7 +50,7 @@ try {
     if ($Preset -eq 'desktop-release' -and -not $SkipDeploy) {
         $deployTool = Join-Path $QtRoot 'bin\windeployqt.exe'
         if (-not (Test-Path -LiteralPath $deployTool)) { throw "windeployqt was not found under $QtRoot" }
-        $executable = Join-Path $projectRoot 'build\desktop-release\zeroday_scanner.exe'
+        $executable = Join-Path $projectRoot 'build\desktop-release\WinWarden.exe'
         if (-not (Test-Path -LiteralPath $executable)) { throw "Expected GUI executable was not created: $executable" }
         $qmlRoot = Join-Path $projectRoot 'qml'
         & $deployTool --release --compiler-runtime --qmldir $qmlRoot $executable

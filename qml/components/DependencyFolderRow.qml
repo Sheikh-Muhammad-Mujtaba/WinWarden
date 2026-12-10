@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import ".."
 import "Format.js" as Format
-// One dependency folder: metadata only. The keep/remove switch asks the C++ model;
+// One dependency folder: metadata only. The removal checkbox asks the C++ model;
 // a refused change (installed app, empty folder) snaps back with the reason.
 Column {
     id: root
@@ -34,10 +34,10 @@ Column {
     spacing: Theme.spacing4
     RowLayout {
         width: parent.width; spacing: Theme.spacing8
-        ToggleSwitch {
+        AppCheckBox {
             objectName: "removeFolder"
             enabled: root.selectable || root.selected
-            text: checked ? qsTr("Remove") : qsTr("Keep")
+            text: qsTr("Remove")
             checked: root.selected
             Accessible.name: qsTr("Mark %1 for removal").arg(root.path)
             onToggled: {
@@ -57,7 +57,7 @@ Column {
     UiText {
         width: parent.width; color: Theme.textSecondary; font.pixelSize: Theme.caption; wrapMode: Text.WordWrap
         text: qsTr("%1 files · %2 on disk · last changed %3 (%4 days ago)").arg(Format.count(root.files)).arg(Format.bytes(root.onDisk))
-            .arg(root.lastActivity || "—").arg(root.ageDays)
+            .arg(root.lastActivity || qsTr("unknown")).arg(root.ageDays)
     }
     UiText {
         width: parent.width; color: Theme.textSecondary; font.pixelSize: Theme.caption; wrapMode: Text.WordWrap

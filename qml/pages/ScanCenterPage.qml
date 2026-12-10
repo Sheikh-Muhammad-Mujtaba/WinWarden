@@ -18,7 +18,7 @@ PageFrame {
         app.notify(result.message)
     }
     function setCustom(id, value) { const next = Object.assign({}, customChecks); next[id] = value; customChecks = next }
-    PageHeader { Layout.fillWidth: true; title: qsTr("Scan center"); description: qsTr("Pick a scan and press Start. Nothing runs on its own, and every check only reads.") }
+    PageHeader { Layout.fillWidth: true; title: qsTr("Scan center"); description: qsTr("Choose a read-only scan. Nothing runs until you start it.") }
     Panel {
         Layout.fillWidth: true
         UiText { text: qsTr("Target for file scans"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }
@@ -54,7 +54,7 @@ PageFrame {
                     Layout.fillWidth: true; spacing: Theme.spacing8
                     AppButton {
                         objectName: card.modelData.id === "filesystem" ? "startInventory" : "start-" + card.modelData.id
-                        text: qsTr("Start"); iconName: "play"; variant: "primary"
+                        text: qsTr("Start %1").arg(card.modelData.name.toLowerCase()); iconName: "play"; variant: "primary"
                         enabled: page.app.storageReady && !card.missingTarget
                         tip: card.missingTarget ? qsTr("Choose a folder or drive first") : page.runner.active ? qsTr("Adds to the queue after the current check") : qsTr("Start now")
                         onClicked: page.start(card.modelData)
@@ -73,10 +73,10 @@ PageFrame {
         UiText { text: qsTr("Choose exactly which checks to run, then start them or save them as a profile."); color: Theme.textSecondary; Layout.fillWidth: true }
         Repeater {
             model: page.runner.checks
-            ToggleSwitch {
+            AppCheckBox {
                 required property var modelData
                 Layout.fillWidth: true
-                text: modelData.needsTarget ? qsTr("%1 — uses the target above").arg(modelData.name) : modelData.name
+                text: modelData.needsTarget ? qsTr("%1 (uses the target above)").arg(modelData.name) : modelData.name
                 checked: !!page.customChecks[modelData.id]
                 onToggled: page.setCustom(modelData.id, checked)
             }
@@ -98,10 +98,5 @@ PageFrame {
     }
     ScanStatusPanel { Layout.fillWidth: true; app: page.app }
     JobsPanel { Layout.fillWidth: true; app: page.app }
-    Panel {
-        Layout.fillWidth: true
-        UiText { text: qsTr("Planned scan types"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }
-        UiText { text: qsTr("Not built yet: duplicate finder, storage usage, cache and log cleanup, node_modules finder, uninstalled-app leftovers and package scanner. They will appear here when they work."); color: Theme.textSecondary; Layout.fillWidth: true }
-    }
     UiText { text: qsTr("Scans read only. Removing or quarantining a file always needs your separate confirmation."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true; bottomPadding: Theme.spacing24 }
 }

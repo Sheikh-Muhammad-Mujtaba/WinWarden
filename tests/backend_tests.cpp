@@ -6,6 +6,9 @@
 #include "app/package_controller.hpp"
 #include "platform/dir_listing.hpp"
 #include "platform/storage_walk.hpp"
+#include "app/leftover_scan.hpp"
+#include "app/duplicate_scan.hpp"
+#include "app/workspace_migration.hpp"
 #include "platform/collectors.hpp"
 #include "platform/local_paths.hpp"
 #include "response/response_service.hpp"
@@ -21,6 +24,7 @@
 #include "app/schedule_controller.hpp"
 #include "app/watch_controller.hpp"
 #include "app/maintenance_controller.hpp"
+#include "app/backup_controller.hpp"
 #include <QHash>
 #include <QDirIterator>
 #include "app/startup_entry.hpp"
@@ -154,7 +158,7 @@ int main(int argc, char** argv) {
     check(!zeroday::GeoStore::landPolygons().isEmpty(), "Bundled map outlines parse");
     const auto dbPath = root + "/database/test.sqlite";
     auto status = zeroday::initialize_database(dbPath); check(status.ready, "Schema: " + status.message);
-    { Db db(dbPath); check(db.scalar("PRAGMA user_version").toInt() == 11, "Version 11");
+    { Db db(dbPath); check(db.scalar("PRAGMA user_version").toInt() == 12, "Version 12");
       db.exec("INSERT INTO scans(id,started_utc,platform,mode,state,configuration_json) VALUES('old','2026-01-01','windows','custom','running','{}')"); }
     check(zeroday::initialize_database(dbPath).ready, "Migration idempotent");
     { Db db(dbPath); check(db.scalar("SELECT state FROM scans WHERE id='old'") == "interrupted", "Interrupted scan recovered"); }
@@ -170,8 +174,8 @@ int main(int argc, char** argv) {
     check(zeroday::initialize_database(v1Path).backup.isEmpty(), "No backup when no migration runs");
     {
         const auto programFiles = QDir::fromNativeSeparators(qEnvironmentVariable("ProgramFiles"));
-        check(programFiles.isEmpty() || zeroday::runsFromProtectedFolder(programFiles + "/ZeroDay Scanner"), "Program Files install is protected");
-        check(programFiles.isEmpty() || !zeroday::runsFromProtectedFolder(programFiles + " Evil/ZeroDay Scanner"), "Lookalike folder is not protected");
+        check(programFiles.isEmpty() || zeroday::runsFromProtectedFolder(programFiles + "/WinWarden"), "Program Files install is protected");
+        check(programFiles.isEmpty() || !zeroday::runsFromProtectedFolder(programFiles + " Evil/WinWarden"), "Lookalike folder is not protected");
         check(!zeroday::runsFromProtectedFolder(root), "Temporary folder is not protected");
         check(!zeroday::currentAccount().isEmpty(), "Current Windows account is known");
     }
@@ -950,6 +954,128 @@ int main(int argc, char** argv) {
             check(bench.summary().total.files == 10000 && bench.summary().folders == 200, "Benchmark tree fully counted");
             std::cout << "BENCH storage walk of 10,000 files in 200 folders: " << ms << " ms\n";
             QDir(wide).removeRecursively();
+        }
+        {
+            // Protected locations (Windows, installed programs) are never entered or listed.
+            const auto tree = root + "/storage-protected";
+            write(tree + "/Programs/App/app.exe", QByteArray(4096, 'a'));
+            write(tree + "/Programs/App/data.bin", QByteArray(8192, 'b'));
+            write(tree + "/Mine/video.mp4", QByteArray(2048, 'c'));
+            write(tree + "/Mine/Cache/blob_1", QByteArray(1024, 'd'));
+            write(tree + "/Mine/install.log", QByteArray(100, 'e'));
+            QDir().mkpath(tree + "/Mine/EmptyOne/EmptyInner");
+            zeroday::protect::Exclusions exclusions;
+            check(exclusions.add(QDir::fromNativeSeparators(tree + "/Programs/App").toStdString(),
+                                 zeroday::protect::Reason::installed_program), "Synthetic install folder accepted");
+            zeroday::storage::Analyzer guarded(QDir::toNativeSeparators(tree).toStdString());
+            std::atomic_bool stop{false};
+            zeroday::walkStorage(tree, guarded, stop, {}, exclusions);
+            const auto& s = guarded.summary();
+            check(s.total.files == 3 && s.protected_folders_skipped == 1, "Install folder not entered; its files not counted");
+            bool listedProtected = false;
+            for (const auto& entry : guarded.largest_files())
+                if (entry.path.find("Programs") != std::string::npos) listedProtected = true;
+            check(!listedProtected, "No file from a protected folder is listed");
+            check(guarded.protected_skipped().size() == 1, "Skipped folder reported as skipped");
+            check(s.categories[static_cast<std::size_t>(zeroday::storage::Category::cache)].files == 1 &&
+                  s.categories[static_cast<std::size_t>(zeroday::storage::Category::logs)].files == 1, "Cache and log types counted");
+            const auto empties = guarded.empty_folders(10);
+            check(empties.size() == 1 && guarded.folder(empties.front()).name == "EmptyOne", "Outermost empty folder listed");
+            zeroday::storage::Analyzer parentOnly(QDir::toNativeSeparators(tree).toStdString());
+            zeroday::walkStorage(tree, parentOnly, stop, {}, exclusions);
+            check(parentOnly.empty_folders(10).size() == 1, "Empty-folder list is stable");
+            QDir(tree).removeRecursively();
+        }
+        {
+            // v0.3.0 rename (ZeroDay Scanner -> WinWarden): workspace, settings and startup entry.
+            const auto base = root + "/rename";
+            const auto legacy = base + "/ZeroDayScanner/ZeroDayScanner", current = base + "/WinWarden/WinWarden";
+            write(legacy + "/zeroday.sqlite3", "synthetic database");
+            write(legacy + "/registry-backups/key.reg", "synthetic backup");
+            auto choice = zeroday::resolveWorkspace(legacy, current);
+            check(choice.moved && choice.path == current && QFile::exists(current + "/zeroday.sqlite3") &&
+                  QFile::exists(current + "/registry-backups/key.reg") && !QFileInfo::exists(legacy) &&
+                  !QFileInfo::exists(base + "/ZeroDayScanner"), "Old workspace moved whole to the new folder");
+            write(legacy + "/zeroday.sqlite3", "older copy");
+            choice = zeroday::resolveWorkspace(legacy, current);
+            check(!choice.moved && choice.path == current && QFile::exists(legacy + "/zeroday.sqlite3"),
+                  "An existing new workspace is used and the old one is left alone");
+            QDir(base).removeRecursively();
+            write(legacy + "/zeroday.sqlite3", "synthetic database");
+            QFile blocker(base + "/WinWarden");  // a file where the new parent folder should be
+            check(blocker.open(QIODevice::WriteOnly), "Fixture blocker");
+            blocker.close();
+            choice = zeroday::resolveWorkspace(legacy, current);
+            check(!choice.moved && choice.path == legacy && !choice.note.isEmpty() && QFile::exists(legacy + "/zeroday.sqlite3"),
+                  "When the move fails the old workspace stays in use, unsplit");
+            check(zeroday::resolveWorkspace(base + "/none", base + "/fresh").path == base + "/fresh", "A first install uses the new folder");
+            QDir(base).removeRecursively();
+            QSettings oldSettings(base + "/old.ini", QSettings::IniFormat), newSettings(base + "/new.ini", QSettings::IniFormat);
+            oldSettings.setValue("elevation/promptAtLaunch", false);
+            oldSettings.setValue("ui/theme", "dark");
+            check(zeroday::migrateSettings(oldSettings, newSettings) == 2 && newSettings.value("ui/theme").toString() == "dark" &&
+                  !newSettings.value("elevation/promptAtLaunch").toBool() && oldSettings.allKeys().isEmpty(), "Settings carried over once");
+            oldSettings.setValue("ui/theme", "light");
+            check(zeroday::migrateSettings(oldSettings, newSettings) == 0 && newSettings.value("ui/theme").toString() == "dark",
+                  "Existing new settings are never overwritten");
+            FakeStartupBackend oldEntry, newEntry;
+            check(zeroday::migrateLegacyStartupEntry(oldEntry, newEntry, "C:/Program Files/WinWarden/WinWarden.exe").isEmpty() &&
+                  newEntry.writes == 0 && !newEntry.present, "No old startup entry: nothing is created");
+            oldEntry.present = true;
+            oldEntry.stored = "\"C:\\Program Files\\ZeroDay Scanner\\zeroday_scanner.exe\" --background --no-elevate";
+            check(zeroday::migrateLegacyStartupEntry(oldEntry, newEntry, "C:/Program Files/WinWarden/WinWarden.exe").isEmpty() &&
+                  !oldEntry.present && newEntry.stored == "\"C:\\Program Files\\WinWarden\\WinWarden.exe\" --background --no-elevate",
+                  "An old startup entry moves to the new name and program");
+            FakeStartupBackend failingOld, failingNew;
+            failingOld.present = true;
+            failingNew.failWrites = true;
+            check(!zeroday::migrateLegacyStartupEntry(failingOld, failingNew, "C:/Program Files/WinWarden/WinWarden.exe").isEmpty() &&
+                  failingOld.present, "If the new entry can't be written the old one is kept");
+            QDir(base).removeRecursively();
+        }
+        {
+            // Duplicates: a stray package.json in a home folder must not hide the whole profile,
+            // and a copy inside a protected install folder is never listed.
+            const auto home = root + "/dupe-home";
+            const QByteArray payload(128 * 1024, 'q');
+            write(home + "/package.json", "{}");
+            write(home + "/Documents/report.pdf", payload);
+            write(home + "/Downloads/report (1).pdf", payload);
+            write(home + "/Apps/Tool/report.pdf", payload);
+            write(home + "/.toolcache/report.pdf", payload);
+            zeroday::DuplicateScanOptions options;
+            options.roots = {home};
+            options.protectedLocations.add(QDir::fromNativeSeparators(home + "/Apps/Tool").toStdString(),
+                                           zeroday::protect::Reason::installed_program);
+            std::atomic_bool stop{false};
+            const auto blocked = zeroday::runDuplicateScan(options, stop);
+            check(blocked.groups.isEmpty() && blocked.excluded[static_cast<std::size_t>(zeroday::dupes::Reason::code_project)] == 1,
+                  "Without the profile rule a stray package.json hides the folder");
+            options.neverProjectFolders = {home};
+            const auto found = zeroday::runDuplicateScan(options, stop);
+            check(found.groups.size() == 1 && found.groups.first().copies.size() == 2,
+                  "Home folder with a package.json is still compared; protected copy left out");
+            check(found.excluded[static_cast<std::size_t>(zeroday::dupes::Reason::installed_program)] == 1, "Install folder counted as skipped");
+            check(found.excluded[static_cast<std::size_t>(zeroday::dupes::Reason::tool_data)] == 1, "Hidden profile tool folder skipped as tool data");
+            QDir(home).removeRecursively();
+        }
+        {
+            // Installed-app history: an app seen earlier and gone now is reported once, then cleared.
+            std::vector<zeroday::leftovers::InstalledApp> apps(2);
+            apps[0].name = "Fixture Editor"; apps[0].publisher = "Fixture Ltd";
+            apps[1].name = "Fixture Player 2"; apps[1].publisher = "Fixture Ltd";
+            auto first = zeroday::updateInstalledAppHistory(dbPath, apps, "2026-12-01T00:00:00Z");
+            check(first.error.isEmpty() && first.recorded == 2 && first.gone.isEmpty(), "First history run records apps: " + first.error);
+            apps.pop_back();
+            auto second = zeroday::updateInstalledAppHistory(dbPath, apps, "2026-12-02T00:00:00Z");
+            check(second.gone == QStringList{"Fixture Player 2"}, "Uninstalled app recognised as gone");
+            auto empty = zeroday::updateInstalledAppHistory(dbPath, {}, "2026-12-03T00:00:00Z");
+            check(empty.gone.size() == 1, "An empty uninstall list never marks every app gone");
+            apps.push_back({}); apps.back().name = "Fixture Player 2";
+            auto third = zeroday::updateInstalledAppHistory(dbPath, apps, "2026-12-04T00:00:00Z");
+            check(third.gone.isEmpty(), "Reinstalled app is installed again");
+            check(zeroday::clearInstalledAppHistory(dbPath).isEmpty() &&
+                  zeroday::updateInstalledAppHistory(dbPath, {}, "2026-12-05T00:00:00Z").recorded == 0, "History can be cleared");
         }
 #ifdef Q_OS_WIN
         {
@@ -2233,8 +2359,8 @@ int main(int argc, char** argv) {
         check(!quoted.enable(true).value("ok").toBool(), "A path containing a quote gets no entry");
         zeroday::StartupController none(nullptr, exe);
         check(!none.available() && !none.enable(true).value("ok").toBool(), "No backend means unavailable");
-        check(zeroday::startupCommand("C:/Program Files/ZeroDay Scanner/zeroday_scanner.exe") ==
-              "\"C:\\Program Files\\ZeroDay Scanner\\zeroday_scanner.exe\" --background --no-elevate", "Command quotes a path with spaces");
+        check(zeroday::startupCommand("C:/Program Files/WinWarden/zeroday_scanner.exe") ==
+              "\"C:\\Program Files\\WinWarden\\zeroday_scanner.exe\" --background --no-elevate", "Command quotes a path with spaces");
     }
     {   // Watched folders (M21): real ReadDirectoryChangesW on a synthetic folder; checks are read-only.
         const auto base = root + "/watchtest";
@@ -2311,8 +2437,13 @@ int main(int argc, char** argv) {
             return out;
         };
         const auto before = snapshot();
-        check(waitUntil([&] { return observed("a.bin") == 1 && observed("sub/c.txt") == 1 && observed("invoice.pdf.exe") == 1; }, 20000), "New files are checked after they settle");
-        check(waitUntil([&] { return !findings.isEmpty(); }, 10000), "A flagged name produces a finding through the normal pipeline");
+        // Shared CI runners are about twice as slow as the development PC; the report names any file left unchecked.
+        const bool settled = waitUntil([&] { return observed("a.bin") == 1 && observed("sub/c.txt") == 1 && observed("invoice.pdf.exe") == 1; }, 60000);
+        check(settled, QStringLiteral("New files are checked after they settle (a.bin=%1 sub/c.txt=%2 invoice.pdf.exe=%3 queued=%4 state=%5)")
+                           .arg(observed("a.bin")).arg(observed("sub/c.txt")).arg(observed("invoice.pdf.exe"))
+                           .arg(controller.folders().first().toMap().value("queued").toInt())
+                           .arg(controller.folders().first().toMap().value("state").toString()));
+        check(waitUntil([&] { return !findings.isEmpty(); }, 30000), "A flagged name produces a finding through the normal pipeline");
         check(observed("big.zip.crdownload") == 0, "A partial download is not checked");
         check(observed("before.bin") == 0, "A file from while watching was off is still unchecked");
         // The finished download arrives under its final name.
@@ -2803,6 +2934,17 @@ int main(int argc, char** argv) {
           check(q.exec("INSERT INTO maintenance_runs(id,command_id,started_utc,state,outcome_kind) VALUES('ok','chkdsk_fix','2026-11-10','finished','scheduled_at_restart')"), "The schema accepts repair outcomes");
           check(!q.exec("INSERT INTO maintenance_runs(id,command_id,started_utc,state,outcome_kind) VALUES('bad','sfc_scan_now','2026-11-10','finished','fixed')"), "The schema still refuses 'fixed'"); }
         QDir(base).removeRecursively();
+    }
+    {
+        using zeroday::BackupController;
+        check(BackupController::targetProblem("C:", "C").contains("different"), "Image backup refuses the Windows system drive");
+        check(BackupController::targetProblem("not-a-drive", "C").contains("mounted"), "Image backup refuses free-text destinations");
+        check(BackupController::targetProblem("E:\\", "C").isEmpty(), "Image backup accepts a separate drive-letter target");
+        check(BackupController::commandText("E:\\") == "wbadmin.exe start backup -backupTarget:E: -allCritical -vssCopy -quiet",
+              "Image backup command is a fixed allow-listed vector shown for confirmation");
+        BackupController limited(false);
+        const auto refused = limited.start("E:", BackupController::commandText("E:"));
+        check(!refused.value("ok").toBool(), "Limited mode never launches Windows image backup");
     }
     std::cout << checks << " backend fixture assertions; " << failures << " failures.\n";
     return failures ? 1 : 0;

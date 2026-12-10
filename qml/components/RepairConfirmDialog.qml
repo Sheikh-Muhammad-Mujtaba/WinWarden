@@ -65,7 +65,7 @@ Dialog {
             spacing: Theme.spacing12
             InlineBanner { visible: control.info.ok !== true; Layout.fillWidth: true; kind: "danger"; text: control.info.message || "" }
             InlineBanner { visible: control.info.ok === true && (control.info.message || "") !== ""; Layout.fillWidth: true; kind: "warning"; text: control.info.message || "" }
-            InlineBanner { visible: control.info.ok === true; Layout.fillWidth: true; kind: "warning"; text: qsTr("This changes Windows. It runs only after you confirm, and ZeroDay Scanner never restarts the PC.") }
+            InlineBanner { visible: control.info.ok === true; Layout.fillWidth: true; kind: "warning"; text: qsTr("This changes Windows. It runs only after you confirm, and WinWarden never restarts the PC.") }
             UiText { text: qsTr("Command that will run"); font.weight: Theme.semibold; Layout.fillWidth: true }
             UiText { objectName: "repairCommand"; text: control.info.command || ""; mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
             ColumnLayout {

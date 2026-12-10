@@ -69,6 +69,15 @@ int main() {
     check(a.excluded == ExcludeReason::installed_app, "Folder inside an install location is excluded");
     a = assess(folder("Microsoft", "C:\\ProgramData\\Microsoft"), inv, exists);
     check(a.excluded == ExcludeReason::system_name, "Microsoft folder is excluded");
+    // The app's own folders under its current and former name are never offered, even when the
+    // former name is in the uninstalled-app history.
+    inv.known_uninstalled.push_back("ZeroDay Scanner");
+    for (const auto* own : {"ZeroDayScanner", "ZeroDay Scanner", "WinWarden"}) {
+        const auto mine = assess(folder(own, std::string("C:\\Users\\x\\AppData\\Local\\") + own), inv, exists);
+        check(mine.verdict == Verdict::excluded && is_own_name(own), std::string("Own folder never offered: ") + own);
+    }
+    check(!is_own_name("WinWardenHelper Tools") && !is_own_name("Zero"), "Only the app's exact names are its own");
+    inv.known_uninstalled.pop_back();
     a = assess(folder("Svc", "C:\\Tools\\Svc"), inv, exists);
     check(a.excluded == ExcludeReason::referenced, "Folder a service starts a file from is excluded");
     a = assess(folder("Live", "C:\\Tools\\Live"), inv, exists);

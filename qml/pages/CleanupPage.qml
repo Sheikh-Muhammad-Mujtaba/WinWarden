@@ -152,13 +152,13 @@ PageFrame {
             Layout.fillWidth: true
             UiText { text: qsTr("Old logs (%1 shown, %2)").arg(Format.count(page.logs.shownCount)).arg(Format.bytes(page.logs.shownBytes)); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }
             UiText {
-                text: qsTr("Windows, app and ZeroDay Scanner logs, by last modified time. Event logs are shown for information only. The log this app is writing is never selectable: %1").arg(page.cleanup.currentLog || qsTr("none"))
+                text: qsTr("Windows, app and WinWarden logs, by last modified time. Event logs are shown for information only. The log this app is writing is never selectable: %1").arg(page.cleanup.currentLog || qsTr("none"))
                 color: Theme.textSecondary; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere
             }
             GridLayout {
                 Layout.fillWidth: true; columns: page.compact ? 2 : 5
                 columnSpacing: Theme.spacing8; rowSpacing: Theme.spacing8
-                AppComboBox { id: logGroup; Layout.fillWidth: true; model: [qsTr("All groups"), qsTr("Windows"), qsTr("Apps"), qsTr("ZeroDay Scanner")]; currentIndex: 0; onActivated: page.applyLogFilter() }
+                AppComboBox { id: logGroup; Layout.fillWidth: true; model: [qsTr("All groups"), qsTr("Windows"), qsTr("Apps"), qsTr("WinWarden")]; currentIndex: 0; onActivated: page.applyLogFilter() }
                 AppComboBox { id: logApp; Layout.fillWidth: true; model: [qsTr("All apps")].concat(page.logs.apps); currentIndex: 0; onActivated: page.applyLogFilter() }
                 AppComboBox { id: logAge; objectName: "logAge"; Layout.fillWidth: true; model: page.ageLabels; currentIndex: Math.max(0, page.ages.indexOf(page.logs.olderThanDays)); onActivated: page.applyLogFilter() }
                 AppComboBox { id: logSize; Layout.fillWidth: true; model: page.sizeLabels; currentIndex: 0; onActivated: page.applyLogFilter() }

@@ -322,10 +322,10 @@ RepairDisclosure describe_repair(const ResolvedCommand& command, bool system_vol
         d.duration = "Usually 10 to 30 minutes, sometimes more than an hour. The percentage can stay still for a long time; that is normal.";
         d.network = local ? "Uses only the install image you chose (/Source with /LimitAccess), so DISM does not contact Windows Update. "
                             "The image must match your Windows version and edition."
-                          : "Contacts Windows Update (Microsoft's servers, not ZeroDay Scanner's) to download replacement files. "
-                            "ZeroDay Scanner itself sends nothing. If Windows Update is unavailable or blocked by policy, DISM fails "
+                          : "Contacts Windows Update (Microsoft's servers, not WinWarden's) to download replacement files. "
+                            "WinWarden itself sends nothing. If Windows Update is unavailable or blocked by policy, DISM fails "
                             "(often with 0x800F081F); then choose a local install image as the source.";
-        d.restart = "No restart is needed to run it, and ZeroDay Scanner never restarts the PC. Windows may finish some repairs at the next restart.";
+        d.restart = "No restart is needed to run it, and WinWarden never restarts the PC. Windows may finish some repairs at the next restart.";
         d.contacts_windows_update = !local;
         d.needs_update_ack = !local;
         break;
@@ -335,7 +335,7 @@ RepairDisclosure describe_repair(const ResolvedCommand& command, bool system_vol
                     "store. If DISM reported a component store problem, repair that first.";
         d.duration = "Usually 10 to 30 minutes.";
         d.network = "Works offline from the local component store; it does not contact Windows Update.";
-        d.restart = "Some replaced files are only put in place at the next restart; sfc says so when that happens. ZeroDay Scanner never restarts the PC.";
+        d.restart = "Some replaced files are only put in place at the next restart; sfc says so when that happens. WinWarden never restarts the PC.";
         break;
     case CommandId::chkdsk_fix:
     case CommandId::chkdsk_fix_bad_sectors: {
@@ -347,16 +347,16 @@ RepairDisclosure describe_repair(const ResolvedCommand& command, bool system_vol
                              : "Minutes to an hour, depending on the drive's size and number of files.";
         d.network = "Runs offline; nothing is sent anywhere.";
         const std::string cancel = " To cancel a scheduled check before restarting, run \"chkntfs /x " + drive +
-                                   "\" in an administrator command prompt. ZeroDay Scanner never restarts the PC.";
+                                   "\" in an administrator command prompt. WinWarden never restarts the PC.";
         if (system_volume) {
             d.restart = drive + " holds the running Windows, so chkdsk cannot lock it now. It will be scheduled to run at the next "
                         "restart, before Windows starts; nothing is repaired until you restart." + cancel;
-            d.answers = "chkdsk asks whether to schedule the check for the next restart; ZeroDay Scanner answers Y (yes), because you confirmed it here.";
+            d.answers = "chkdsk asks whether to schedule the check for the next restart; WinWarden answers Y (yes), because you confirmed it here.";
             d.schedules_at_restart = true;
         } else {
             d.restart = "If " + drive + " is not in use, chkdsk repairs it now. If it is in use, chkdsk schedules the check for the next "
                         "restart instead." + cancel;
-            d.answers = "If the drive is in use, chkdsk asks whether to force a dismount: ZeroDay Scanner answers N (no), because that "
+            d.answers = "If the drive is in use, chkdsk asks whether to force a dismount: WinWarden answers N (no), because that "
                         "would break open files. chkdsk then asks whether to check the drive at the next restart: the app answers Y (yes).";
             d.may_schedule_at_restart = true;
         }
@@ -497,7 +497,7 @@ Interpretation interpret_repair(CommandId id, std::optional<std::uint32_t> exit_
     // chkdsk /f or /r. The scheduling message wins: then nothing ran yet.
     if (any_line_has(lines, "will be checked the next time the system restarts"))
         return {Outcome::scheduled_at_restart, "chkdsk said this volume will be checked the next time the system restarts. Nothing has been "
-                                               "repaired yet, and ZeroDay Scanner does not restart the PC. To cancel it, run chkntfs /x "
+                                               "repaired yet, and WinWarden does not restart the PC. To cancel it, run chkntfs /x "
                                                "with the drive letter in an administrator command prompt before restarting."};
     if (any_line_has(lines, "cannot lock current drive") || any_line_has(lines, "volume is in use by another process"))
         return {Outcome::failed, "chkdsk could not lock the drive and did not schedule a check (" + code_text + "). Nothing was repaired. Read the log."};

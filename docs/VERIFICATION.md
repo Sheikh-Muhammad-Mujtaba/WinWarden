@@ -26,6 +26,91 @@ upgrading or uninstalling with the setup; running on a machine without Visual
 Studio or Qt; Linux, Android and Apple builds; the real-system items listed in
 PLAN.md "Roadmap completion record".
 
+## v0.3.0 release build — 2026-12-10
+
+Branch `feat/m25-ux-safety-workflows` after the version bump, `./scripts/installer.ps1`
+on the development PC (Windows 10 Pro 19045):
+
+- CTest 16/16 passed, including all four responsive layout suites.
+- `zeroday_scanner.exe --smoke-test`: exit 0, no process left running; file version 0.3.0.0.
+- Local setup `ZeroDayScanner-Setup-0.3.0-x64.exe`, SHA-256
+  `7cd7c5d1cbb0ab658d8e90624150f77c2cd56426515c14e78707f1fe0c38e655`. The published
+  release assets are built by the tag's CI run, so their hashes differ from this
+  local build; use the `.sha256` files published with the release.
+- The first PR CI run timed out `backend_synthetic_fixtures` at 60 s with no failed
+  assertion; the limit is now 180 s.
+
+Not verified: installing or upgrading with the setup on a clean machine; signing.
+
+## M27 protected locations, cache types, layout and Quit fixes — 2026-12-10
+
+Branch `feat/m25-ux-safety-workflows`, developer checkout, Windows 10 Pro 19045,
+`./scripts/installer.ps1` (full configure, build, CTest, windeployqt, package, Inno Setup):
+
+- CTest: 16/16 passed. `backend_synthetic_fixtures` (25,297+ assertions) covers the
+  storage walk skipping a synthetic install folder, cache/log types, empty folders and
+  installed-app history transitions (record, gone, empty read, reinstall, clear).
+- Responsive QML layout at 100%, 150%, 125% and 200%: 544 scenarios each, 0 failures,
+  now including a check that items placed by a layout do not overlap or spill out of
+  their row after a rendered frame. That check first reported 10,193 failures (collapsed
+  sidebar icons, badges stacking, list rows), all fixed. The run takes 141–182 s, so the
+  CTest limit was raised from 180 s to 420 s.
+- Core suites (core-debug, no Qt): 11/11 passed, including protected-location rules.
+- `python tests/test_schema.py`: 28 tests passed (migration 012).
+- `python tests/test_ui_contrast.py`: 72 pairs pass AA, minimum 4.94:1.
+- `zeroday_scanner.exe --smoke-test`: exit 0 after 3.6 s, no process left running.
+- Installer: `dist/ZeroDayScanner-Setup-0.2.0-x64.exe`, SHA-256
+  `56678d208467c3b1fed589c0c6889a7d1a1d0f33b05f42fab9717e65d26f3fb9`. Unsigned; not
+  installed or upgraded on a clean machine in this check.
+
+Not verified: storage or duplicate scans of real drives with the real exclusion list;
+the Quit watchdog under a stuck worker (it ends the process after 8 s by design, not
+exercised by a test); cache rules marked unverified; installing the new setup.
+
+## M25 accessible selection and review workflows — 2026-11-25
+
+Branch `feat/m25-ux-safety-workflows`. The normal desktop output was locked by a
+previous elevated background instance, so the same source was configured and
+built cleanly in ignored `build/desktop-ux`; no installed or user file was used
+as a test target.
+
+- MSVC/Qt release build completed, including compiled QML for the close-choice
+  dialog and shared checkbox.
+- `backend_synthetic_fixtures` passed. Protected-location, running-owner and
+  per-item revalidation coverage remains in that synthetic suite.
+- Responsive QML layout passed at 100%, 125% and 150%. The 200% CTest wrapper
+  reached its 180-second limit; running the same executable directly completed
+  in about 152 seconds with `544 page/theme/size/data scenarios; keyboard,
+  filters and confirmation gates; 0 failures`.
+- `python tests/test_schema.py`: 27 tests passed.
+- `python tests/test_ui_contrast.py`: 72 theme text pairs passed WCAG AA; minimum
+  measured ratio 4.94:1.
+- Deployed alternate executable `--smoke-test`: exit 0 using the Qt kit's
+  offscreen platform plugin. It logged one 1451 ms startup heartbeat stall; no
+  scan, repair, removal or backup was started.
+
+Not verified by hand: close-dialog keyboard/screen-reader narration in a real
+Windows desktop session, notification-area behavior on Windows 10 and 11, or
+the visual balance of every populated cleanup row. Directory TreeView and
+Windows image backup are planned M25/M26 work, not represented as completed UI.
+
+Follow-up 2026-11-25: the stale elevated background instance that had locked the
+standard output was terminated through the normal UAC flow. The normal
+`build/desktop-release` target then linked and deployed successfully;
+`backend_synthetic_fixtures` and `responsive_qml_layout` both passed, and the
+deployed executable's `--smoke-test` exited 0. No scanner process remained after
+the smoke test.
+
+M25/M26 continuation 2026-11-25: added the bounded C++ directory hierarchy,
+stored scan-identity filters and the guarded Windows image-backup controller/UI.
+The release build completed; `responsive_qml_layout` passed, then
+`backend_synthetic_fixtures` passed with 25,280 assertions after its new backup
+policy checks caught and verified a `C` versus `C:` normalization correction.
+The deployed executable's `--smoke-test` exited 0. No `wbadmin` process was
+started and no backup destination was written. Real image creation, WinRE
+recovery, interruption and insufficient-space behavior remain unverified and are
+disclosed in the UI rather than claimed as accepted.
+
 ## M6 Windows packaging refresh — 2026-11-10
 
 Branch `feat/m6-windows-packaging`. Scripts, installer script and docs only; no C++ or QML change.
@@ -819,11 +904,11 @@ This is a tested Windows development build, not a production-certified antivirus
   Visual Studio environment copied `dxcompiler.dll`, `dxil.dll`, and
   `vc_redist.x64.exe`.
 - SQLite runtime bootstrap: passed. The app-created database at
-  `C:\Users\dell\AppData\Local\ZeroDayScanner\ZeroDayScanner\zeroday.sqlite3`
+  `%LOCALAPPDATA%\ZeroDayScanner\ZeroDayScanner\zeroday.sqlite3`
   reports `user_version=1` and contains the expected migration tables.
 - SQLite migration and constraint tests: all 12 passed using existing Python in
   Kali WSL, including repeated-hash scan history and persisted extension statistics.
-  Command: `wsl -d kali-linux --exec python3 /mnt/c/Users/dell/Downloads/ctf/zeroday_scanner/tests/test_schema.py`.
+  Command: `wsl -d kali-linux --exec python3 /mnt/<drive>/<checkout>/tests/test_schema.py`.
 - Git whitespace/patch check: passed with `git diff --check` on the initialized
   source files. Git repository initialized on `main`; no commit or remote created.
 
@@ -879,3 +964,51 @@ also passed with deliberately conflicting plugin paths and `windows` selected
 in the inherited environment. Both loaded QML, rendered a frame, exited 0, and
 reported no stderr. Normal Windows application startup was independently
 rechecked: its process owned a `ZeroDay Scanner` window with empty stderr.
+
+## Professional interface system refresh, 2026-11-25
+
+Scope: shared visual tokens and high-reuse QML presentation components only.
+No scanner, collector, persistence or file-response behavior changed.
+
+- `scripts/build.ps1 -Preset desktop-release -QtRoot C:\Qt\6.8.3\msvc2022_64`
+  compiled the application and ran 16 CTest entries. Fifteen passed under their
+  preset limits. `backend_synthetic_fixtures` completed without an assertion but
+  exceeded the preset's 60-second timeout.
+- The same backend fixture was rerun alone with a 240-second cap and passed in
+  50.38 seconds. This records a test-harness timing limit, not a backend failure.
+- The normal, 125%, 150% and 200% rendered QML layout suites all passed. Fresh
+  captures are under `build/desktop-release/redesign-100pct`,
+  `redesign-125pct`, `redesign-150pct` and `redesign-200pct`.
+- `python tests/test_schema.py` passed all 27 schema checks.
+- `python tests/test_ui_contrast.py` passed all 72 text/surface pairs. The lowest
+  measured contrast was 4.94:1.
+- The `zeroday_scanner_qmllint` target exited successfully. It still reports
+  existing unqualified-access and unused-import warnings in older QML files;
+  this refresh does not claim a warning-free lint baseline.
+
+Visual review covered the Dashboard at 1280 x 800 in dark and light themes and
+at 840 x 640 with collapsed navigation. The reviewed renders show no clipped
+controls, horizontal overflow or missing primary actions. Windows Narrator and
+manual native-window click-through remain outside this refresh's recorded checks.
+
+The follow-up UI copy pass removed two stale claims: Scan Center no longer lists
+implemented cleanup and package tools as unbuilt, and Settings no longer calls
+Start with Windows planned. Profile start buttons and Windows health check
+buttons now name the operation, while unavailable values use explicit text.
+
+Screenshot-driven follow-up on 2026-11-25 addressed the light-theme Packages
+layout and navigation shell. The sidebar now collapses below 1120 logical pixels,
+reserves the scrollbar track outside navigation rows and switches the header to
+its compact search control at the same boundary. Segmented controls wrap when
+space is limited. Package scan status uses its own row below the action so long
+coverage text cannot push or clip the button. The rendered matrix now exercises
+1119 and 1120 logical pixels around the exact navigation boundary.
+Both standard and 150% rendered suites passed after this change. The final
+`zeroday_scanner.exe` was relinked after the running application released the
+file, then its smoke test and the standalone offscreen startup check passed.
+
+A later accessibility correction separated light focus teal from dark filled-
+action teal and renamed the filled-control content token to avoid a Qt runtime
+name collision. Fresh light-theme captures confirm white text on selected teal
+segments and white thumbs on enabled teal switches. The standard rendered suite,
+72-pair contrast calculation, startup check and application smoke test passed.

@@ -9,5 +9,10 @@ Pane {
     padding: Theme.cardPadding
     implicitHeight: body.implicitHeight + topPadding + bottomPadding
     contentItem: ColumnLayout { id: body; spacing: root.spacing }
-    background: Rectangle { radius: Theme.radiusMd; color: Theme.surface; border.color: Theme.border }
+    background: Rectangle {
+        radius: Theme.radiusMd
+        color: Theme.surface
+        border.color: Theme.border
+        border.width: Theme.hairline
+    }
 }

@@ -9,13 +9,37 @@ PageFrame {
     required property var app
     compact: app.width < Theme.compact
     property string query: ""
-    readonly property var rows: app.investigation.history.filter(row => JSON.stringify(row).toLowerCase().includes(query.toLowerCase()))
+    property string stateFilter: ""
+    property string sortMode: "newest"
+    readonly property var rows: {
+        const filtered = app.investigation.history.filter(row =>
+            (!stateFilter || row.state === stateFilter) && JSON.stringify(row).toLowerCase().includes(query.toLowerCase()))
+        return filtered.slice().sort((left, right) => {
+            if (sortMode === "findings") return (right.findings || 0) - (left.findings || 0)
+            const direction = sortMode === "oldest" ? 1 : -1
+            return direction * String(left.started || "").localeCompare(String(right.started || ""))
+        })
+    }
     PageHeader { title: qsTr("History"); description: qsTr("Open saved reports, check hash history and manage retained scan metadata."); Layout.fillWidth: true }
-    RowLayout {
+    Flow {
         Layout.fillWidth: true
-        SearchField { Layout.fillWidth: true; label: qsTr("Search saved scans"); onTextEdited: page.query = text }
+        spacing: Theme.spacing8
+        SearchField { width: Math.max(Theme.commandWidth, page.width - Theme.statMin * 2 - Theme.spacing24); label: qsTr("Search saved scans"); onTextEdited: page.query = text }
+        AppComboBox {
+            label: qsTr("Filter by result")
+            width: Theme.statMin
+            model: [qsTr("All results"), qsTr("Completed"), qsTr("Cancelled"), qsTr("Failed")]
+            onActivated: page.stateFilter = ["", "completed", "cancelled", "failed"][currentIndex]
+        }
+        AppComboBox {
+            label: qsTr("Sort scans")
+            width: Theme.statMin
+            model: [qsTr("Newest first"), qsTr("Oldest first"), qsTr("Most findings")]
+            onActivated: page.sortMode = ["newest", "oldest", "findings"][currentIndex]
+        }
         AppButton { text: qsTr("Refresh"); iconName: "refresh-cw"; enabled: !page.app.busy; onClicked: page.app.investigation.reloadHistory() }
     }
+    UiText { Layout.fillWidth: true; text: qsTr("%1 saved scans shown").arg(Format.count(page.rows.length)); color: Theme.textSecondary }
     InlineBanner { Layout.fillWidth: true; text: page.app.investigation.status }
     Panel {
         Layout.fillWidth: true; padding: Theme.spacing16

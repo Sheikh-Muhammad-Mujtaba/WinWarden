@@ -201,7 +201,7 @@ report::ReportData buildHtmlReportData(const QVariantMap& scan, const HtmlExport
     header.indicator_feed = utf8(feed);
     header.rule_versions = module == "patterns"
         ? "Candiru YARA rules 1.21.0/1c7e9b6 matched with YARA-X 1.21.0"
-        : utf8(QStringLiteral("Built-in rules shipped with ZeroDay Scanner %1").arg(context.appVersion));
+        : utf8(QStringLiteral("Built-in rules shipped with WinWarden %1").arg(context.appVersion));
 
     if (context.collectSystem) data.system = collectSystemInfo();
 
@@ -322,7 +322,7 @@ report::ReportData buildHtmlReportData(const QVariantMap& scan, const HtmlExport
     }
 
     data.note = utf8(scan.value("inventoryNote"));
-    QFile logo(QStringLiteral(":/brand/zeroday-mark.svg"));
+    QFile logo(QStringLiteral(":/brand/winwarden-mark.svg"));
     if (logo.open(QIODevice::ReadOnly)) data.logo_data_uri = "data:image/svg+xml;base64," + logo.readAll().toBase64().toStdString();
     return data;
 }

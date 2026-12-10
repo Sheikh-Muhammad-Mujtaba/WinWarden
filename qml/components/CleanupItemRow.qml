@@ -24,10 +24,10 @@ Column {
     spacing: Theme.spacing4
     RowLayout {
         width: parent.width; spacing: Theme.spacing8
-        ToggleSwitch {
+        AppCheckBox {
             objectName: "selectItem"
             enabled: root.selectable || root.selected
-            text: checked ? qsTr("Selected") : qsTr("Not selected")
+            text: qsTr("Include")
             checked: root.selected
             Accessible.name: qsTr("Select %1").arg(root.path)
             onToggled: {
@@ -46,7 +46,7 @@ Column {
     UiText { text: Format.nativePath(root.path); mono: true; width: parent.width; wrapMode: Text.WrapAnywhere }
     Flow {
         width: parent.width; spacing: Theme.spacing8
-        UiText { text: qsTr("%1 · modified %2 · %3 days old").arg(root.appName).arg(root.modified || "—").arg(root.ageDays); color: Theme.textSecondary; font.pixelSize: Theme.caption }
+        UiText { text: qsTr("%1 · modified %2 · %3 days old").arg(root.appName).arg(root.modified || qsTr("unknown")).arg(root.ageDays); color: Theme.textSecondary; font.pixelSize: Theme.caption }
         Badge { visible: root.blocked !== ""; text: root.blocked; kind: "warning"; iconName: "lock" }
         Badge { visible: root.reportOnly; text: qsTr("Report only"); kind: "info" }
     }

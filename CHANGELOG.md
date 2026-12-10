@@ -7,6 +7,102 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-10
+
+### Renamed
+
+- ZeroDay Scanner is now **WinWarden**. The program is `WinWarden.exe`, installs to
+  `Program Files\WinWarden`, and keeps its workspace in `%LOCALAPPDATA%\WinWarden`.
+- Upgrading is automatic. The setup keeps the same product ID, so it upgrades an
+  existing ZeroDay Scanner install and removes the old program folder and shortcuts.
+  On first launch the app moves the old workspace (history, logs, registry backups,
+  quarantine vault) and settings to the new name, and moves a "Start with Windows"
+  entry if you had one. If the workspace can't be moved (a file is in use), the old
+  folder stays in use and Settings says so; nothing is copied or split.
+- Internal names that existing data depends on are unchanged: the C++ namespace,
+  the database file name, stored finding-source IDs and the quarantine encryption label.
+
+### Added
+
+- Storage usage: Caches and temporary files and Logs types, sort by size, age or
+  name, a minimum-size filter for the largest files, a read-only Empty folders list
+  and a "Not scanned (protected)" list.
+- Leftovers: a local installed-app history (migration 012; names, publishers and
+  dates only, can be cleared) so apps uninstalled after the first scan are
+  recognised with high confidence.
+- Cache catalog version 2: 15 researched rules (Windows internet cache, thumbnail
+  cache and Delivery Optimization as report-only, per-user error reports, Chrome
+  and Edge site offline data, Opera, Vivaldi, Discord, Slack, Teams classic,
+  Spotify, Steam web cache, Go build cache, C/C++ IntelliSense cache).
+
+### Changed
+
+- Version 0.3.0 in CMake, the installer, the executable's version resource (which
+  still said 0.1.0) and the in-app labels. The README was rewritten around
+  installing, using and building the app.
+- Storage usage and Duplicates no longer scan Windows, Program Files,
+  ProgramData, drive-root system folders, per-user Programs/WindowsApps or any
+  installed app's folder, and skip page, hibernation and swap files. Skipped
+  locations are reported as not scanned. Starting a measurement inside one of them
+  is refused with the reason.
+
+### Fixed
+
+- Duplicates skipped the whole user profile when it held a stray `package.json`
+  (left by running `npm install` in the home folder), treating it as one code
+  project. Drive roots, the Users folder and the profile are never code projects
+  now. Hidden tool folders directly in the profile (`.cache`, `.local`, `.claude`,
+  ...) are skipped as tool data, like AppData. Coverage lines say "1 folder", not
+  "1 folders".
+- The `backend_synthetic_fixtures` CTest limit is 180 s; it took about 60 s locally
+  and timed out on the slower GitHub Windows runner.
+- Quit now ends the whole app. Choosing Quit in the close dialog only closed the
+  window, and shutdown then waited without limit for background work, so
+  `zeroday_scanner.exe` could keep running with no window. Quit now asks every
+  scan, check, measurement and removal batch to stop, and ends the process after
+  an 8-second grace period if a worker has not reached a safe point. A running
+  Windows repair or image backup still blocks Quit, as before.
+- Collapsed-sidebar icons were squeezed into a 16-pixel slot; badges could stack
+  on top of each other in rows and wrapping groups; button labels sat above their
+  icons and, in wide buttons, far from them. The layout test now detects
+  overlapping items.
+
+- Refined the shared Qt Quick interface system for the current 17-page desktop
+  app: quieter neutral evidence surfaces, teal reserved for primary action,
+  selection and focus, stronger page-title hierarchy, consistent statistic-card
+  icon fields, a denser sidebar and a Dashboard led by the latest saved scan.
+  Added `DESIGN.md` and a persisted project design system. Existing feature flows,
+  themes, branding, reduced motion and evidence language remain intact.
+- Corrected stale interface copy that described implemented cleanup and startup
+  features as planned. Scan profiles and Windows health checks now use explicit
+  action labels, and missing dates or measurements say `unknown` or
+  `Not available` instead of showing an ambiguous dash.
+- Stabilized medium-width navigation and package scanning layouts: the sidebar
+  collapses before it competes with evidence content, its scrollbar has reserved
+  space instead of overlaying selected rows, the full header search appears only
+  at the expanded-navigation width, segmented controls can wrap, and package
+  scan status now sits below its action instead of clipping beside it.
+- Split focus/data teal from filled-action teal so selected controls and primary
+  buttons always use white content on a measured dark background. Simplified the
+  title bar by keeping Search and Limited mode icon-only until 1400 logical
+  pixels and hiding the repeated product name below the sidebar breakpoint.
+- Closing the main window now always asks whether to keep the app available in
+  the Windows notification area or quit; background mode is offered only when a
+  tray is available, and an active Windows repair still blocks closing.
+- Replaced batch-selection switches with square checkboxes across custom scans,
+  findings, cleanup, storage, duplicate, dependency-folder and leftover views.
+  Persistent on/off preferences remain switches. History now filters by outcome
+  and sorts by time or finding count.
+- Added a C++ directory hierarchy over the bounded in-memory inventory preview;
+  the Files page now provides an expandable, virtualized folder tree that filters
+  the file list without walking the filesystem from QML. Findings can be scoped
+  to the loaded saved scan or the current scan by stored scan identity.
+- Added a guarded, user-started Windows image-backup workflow under System health.
+  It lists separate writable destination drives, shows and revalidates a fixed
+  `wbadmin.exe start backup -allCritical -vssCopy` command, requires administrator
+  mode and explicit acknowledgement, streams bounded output, and prevents closing
+  the app while Windows is backing up. No real backup or restore was run.
+
 ## [0.2.0] - 2026-11-10
 
 Unsigned development pre-release containing milestones M7–M24 and the Windows part of M6.

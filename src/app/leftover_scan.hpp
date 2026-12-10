@@ -28,12 +28,25 @@ struct LeftoverEnvironment {
     std::function<QStringList()> processPaths;
     std::vector<LeftoverRoot> folderRoots;
     std::function<bool(const QString&)> pathExists;  // existence of a file or folder; metadata only
-    QStringList knownUninstalled;                    // names this app saw installed earlier (none recorded yet)
+    QStringList knownUninstalled;                    // names this app saw installed earlier, now gone (installed_apps_seen)
     int maxItems = 5000;
     qint64 nowSecs = 0;
 };
 // The real sources of this PC.
 LeftoverEnvironment systemLeftoverEnvironment();
+
+// Records `apps` in the app database (installed_apps_seen: display names, publishers, dates;
+// no paths) and returns the names seen installed earlier that are no longer installed.
+// `nowUtc` is an ISO-8601 time. Returns an empty list when `database` is empty or unavailable.
+struct AppHistory {
+    QStringList gone;     // display names seen earlier, no longer installed
+    int recorded = 0;     // distinct names recorded so far
+    QString firstSeen;    // earliest first_seen_utc, or empty
+    QString error;
+};
+AppHistory updateInstalledAppHistory(const QString& database, const std::vector<leftovers::InstalledApp>& apps, const QString& nowUtc);
+// Deletes the installed-app history. Returns an error or empty.
+QString clearInstalledAppHistory(const QString& database);
 
 struct LeftoverItem {
     leftovers::Kind kind = leftovers::Kind::folder;

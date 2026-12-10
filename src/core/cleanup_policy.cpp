@@ -56,7 +56,7 @@ bool valid_glob(std::string_view glob) {
 }
 
 bool valid_group(View view, std::string_view group) {
-    static const std::set<std::string_view> caches{"system", "browser", "developer", "ai", "packages"};
+    static const std::set<std::string_view> caches{"system", "browser", "developer", "ai", "packages", "apps"};
     static const std::set<std::string_view> logs{"windows", "apps", "zeroday"};
     switch (view) {
     case View::caches: return caches.count(group) > 0;

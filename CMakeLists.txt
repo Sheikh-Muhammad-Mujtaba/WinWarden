@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(ZeroDayScanner VERSION 0.2.0 LANGUAGES CXX)
+project(WinWarden VERSION 0.3.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -9,7 +9,7 @@ include(CTest)
 
 add_library(zeroday_core STATIC src/core/domain.cpp src/core/file_rules.cpp src/core/scan_profiles.cpp
     src/core/resource_policy.cpp src/core/notification_policy.cpp src/core/html_report.cpp
-    src/core/storage_usage.cpp src/core/duplicates.cpp src/core/cleanup_policy.cpp
+    src/core/storage_usage.cpp src/core/protected_locations.cpp src/core/duplicates.cpp src/core/cleanup_policy.cpp
     src/core/dependency_folders.cpp src/core/leftovers.cpp src/core/package_rules.cpp src/core/removal_policy.cpp src/core/schedule.cpp src/core/watch_policy.cpp src/core/maintenance.cpp src/core/repair_wizard.cpp)
 target_include_directories(zeroday_core PUBLIC src)
 if(MSVC)
@@ -108,6 +108,10 @@ if(ZERODAY_BUILD_GUI)
         src/app/html_export.cpp
         src/app/html_export.hpp
         src/app/storage_controller.cpp
+        src/app/workspace_migration.cpp
+        src/app/brand_icon.cpp
+        src/app/brand_icon.hpp
+        src/app/workspace_migration.hpp
         src/app/storage_controller.hpp
         src/app/duplicate_scan.cpp
         src/app/duplicate_scan.hpp
@@ -141,6 +145,8 @@ if(ZERODAY_BUILD_GUI)
         src/app/watch_controller.hpp
         src/app/maintenance_controller.cpp
         src/app/maintenance_controller.hpp
+        src/app/backup_controller.cpp
+        src/app/backup_controller.hpp
         src/platform/maintenance_runner.cpp
         src/platform/maintenance_runner.hpp
         src/app/indicator_store.cpp
@@ -152,6 +158,8 @@ if(ZERODAY_BUILD_GUI)
         src/platform/file_signature.cpp
         src/platform/system_profile.cpp
         src/platform/storage_walk.cpp
+        src/platform/scan_exclusions.cpp
+        src/platform/scan_exclusions.hpp
         src/platform/dir_listing.cpp
         src/platform/cleanup_probe.cpp
         src/platform/leftover_sources.cpp
@@ -212,7 +220,7 @@ if(ZERODAY_BUILD_GUI)
     qt_add_resources(zeroday_backend storage_resources
         PREFIX "/storage"
         BASE src/storage
-        FILES src/storage/001_initial.sql src/storage/002_reports.sql src/storage/003_trust.sql src/storage/004_jobs.sql src/storage/005_hash_cache.sql src/storage/006_notifications.sql src/storage/007_cleanup_journal.sql src/storage/008_schedules.sql src/storage/009_watched_folders.sql src/storage/010_maintenance_runs.sql src/storage/011_maintenance_repairs.sql
+        FILES src/storage/001_initial.sql src/storage/002_reports.sql src/storage/003_trust.sql src/storage/004_jobs.sql src/storage/005_hash_cache.sql src/storage/006_notifications.sql src/storage/007_cleanup_journal.sql src/storage/008_schedules.sql src/storage/009_watched_folders.sql src/storage/010_maintenance_runs.sql src/storage/011_maintenance_repairs.sql src/storage/012_installed_apps.sql
     )
     qt_add_resources(zeroday_backend indicator_resources PREFIX "/indicators"
         BASE assets/indicators FILES assets/indicators/adfection_iocs.txt assets/indicators/package_iocs.txt)
@@ -226,19 +234,21 @@ if(ZERODAY_BUILD_GUI)
         PREFIX "/brand"
         BASE assets/brand
         FILES
-            assets/brand/zeroday-logo.svg
-            assets/brand/zeroday-mark.svg
-            assets/brand/zeroday-logo.png
-            assets/brand/zeroday-mark.png
-            assets/brand/zeroday.ico
+            assets/brand/winwarden-mark.svg
+            assets/brand/winwarden-logo.png
+            assets/brand/winwarden-mark.png
+            assets/brand/winwarden.ico
+            assets/brand/winwarden-mark-dark.png
+            assets/brand/winwarden-dark.ico
     )
     qt_add_resources(zeroday_backend ui_assets PREFIX "/ui" BASE assets FILES assets/fonts/IBMPlexSans.ttf)
     target_include_directories(zeroday_scanner PRIVATE src)
     target_link_libraries(zeroday_scanner PRIVATE
         zeroday_backend Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::QuickDialogs2 Qt6::Svg Qt6::Widgets)
-    set_target_properties(zeroday_scanner PROPERTIES WIN32_EXECUTABLE TRUE)
+    # The app is WinWarden.exe; internal target, namespace and test names keep the zeroday prefix.
+    set_target_properties(zeroday_scanner PROPERTIES WIN32_EXECUTABLE TRUE OUTPUT_NAME WinWarden)
     if(WIN32)
-        target_sources(zeroday_scanner PRIVATE assets/brand/zeroday.rc)
+        target_sources(zeroday_scanner PRIVATE assets/brand/winwarden.rc)
         target_link_libraries(zeroday_scanner PRIVATE dwmapi user32 shell32)
     endif()
     if(MSVC)
@@ -267,9 +277,10 @@ if(ZERODAY_BUILD_GUI)
         if(MSVC)
             target_compile_options(zeroday_backend_tests PRIVATE /utf-8)
         endif()
+        # About 60 s on the development PC; shared CI runners are slower.
         add_test(NAME backend_synthetic_fixtures COMMAND zeroday_backend_tests)
         set_tests_properties(backend_synthetic_fixtures PROPERTIES
-            ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>" TIMEOUT 60)
+            ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>" TIMEOUT 300)
         target_include_directories(zeroday_ui_tests PRIVATE src)
         target_link_libraries(zeroday_ui_tests PRIVATE zeroday_backend Qt6::Core Qt6::Gui
             Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Sql)
@@ -282,14 +293,15 @@ if(ZERODAY_BUILD_GUI)
         endif()
         qt_add_resources(zeroday_ui_tests test_brand_resources
             PREFIX "/brand" BASE assets/brand
-            FILES assets/brand/zeroday-logo.png assets/brand/zeroday-mark.png)
+            FILES assets/brand/winwarden-logo.png assets/brand/winwarden-mark.png assets/brand/winwarden-mark-dark.png)
         add_test(NAME responsive_qml_layout COMMAND zeroday_ui_tests)
         add_test(NAME responsive_qml_highdpi COMMAND zeroday_ui_tests)
         add_test(NAME responsive_qml_125pct COMMAND zeroday_ui_tests)
         add_test(NAME responsive_qml_200pct COMMAND zeroday_ui_tests)
+        # 544 scenarios each render and check every visible layout for overlaps; 200% takes longest.
         set_tests_properties(responsive_qml_layout responsive_qml_highdpi responsive_qml_125pct responsive_qml_200pct PROPERTIES
             ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
-            TIMEOUT 180)
+            TIMEOUT 420)
         set_property(TEST responsive_qml_layout PROPERTY ENVIRONMENT "QT_SCALE_FACTOR=1")
         set_property(TEST responsive_qml_highdpi PROPERTY ENVIRONMENT "QT_SCALE_FACTOR=1.5")
         set_property(TEST responsive_qml_125pct PROPERTY ENVIRONMENT "QT_SCALE_FACTOR=1.25")

@@ -8,11 +8,11 @@ synthetic layouts, not security findings from this computer.
 ## Checklist
 
 - [x] Audit published before source changes; prior tested implementation saved in Git.
-- [x] Dark/light palettes: 70 text pairs >= 4.5:1; lowest 4.95:1.
+- [x] Dark/light palettes: 72 text pairs >= 4.5:1; lowest 4.94:1.
 - [x] All QML color literals are centralized in Theme.qml.
 - [x] Bundled IBM Plex Sans; monospace reserved for artifact text and hashes.
 - [x] Original brand retained; distinct Lucide SVG icons share theme colors.
-- [x] Minimum 840 x 640; compact/regular/wide and 1000-pixel sidebar boundary.
+- [x] Minimum 840 x 640; compact/regular/wide and 1120-pixel sidebar boundary.
 - [x] Fixed header, reachable page bottom, anchored sidebar status and trailing scrollbar.
 - [x] Plain-text artifact rendering, long paths, long drive names and full hashes.
 - [x] Keyboard sidebar activation, Ctrl+K search/Enter, typed file filtering and Escape.
@@ -80,3 +80,15 @@ have direct Undo; deletion cannot be undone.
 
 The existing symbolic-link test is skipped when Windows lacks creation privilege;
 real NTFS junction checks and the other response-boundary tests run.
+
+## 2026-11-25 interface system refresh
+
+The shared theme and high-reuse QML components were refined against the current
+17-page application. The visual direction is recorded in `DESIGN.md`; it keeps
+the bundled IBM Plex Sans and original brand assets, uses neutral evidence
+surfaces, and limits teal to current selection, primary action and focus.
+
+Validation for this refresh includes the desktop release build, QML compilation,
+all four rendered layout scale suites, the WCAG contrast script and the SQLite
+schema suite. The old images in `build/desktop-release/ui-captures-*` predate the
+current application shell and are not treated as fresh acceptance evidence.

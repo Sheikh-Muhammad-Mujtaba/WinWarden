@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import ".."
 import "Format.js" as Format
-// One catalog rule in the Storage & caches view. The switch asks the C++ model;
+// One catalog rule in the Storage & caches view. The checkbox asks the C++ model;
 // a refused change (report-only, skipped or empty rule) snaps back.
 Column {
     id: root
@@ -40,11 +40,11 @@ Column {
     spacing: Theme.spacing4
     RowLayout {
         width: parent.width; spacing: Theme.spacing8
-        ToggleSwitch {
+        AppCheckBox {
             objectName: "selectRule"
             visible: !root.guidanceOnly
             enabled: root.selectable || root.selected
-            text: checked ? qsTr("Selected") : qsTr("Not selected")
+            text: qsTr("Include")
             checked: root.selected
             Accessible.name: qsTr("Select %1").arg(root.appName)
             onToggled: {
@@ -66,7 +66,7 @@ Column {
     }
     UiText {
         visible: !root.guidanceOnly && root.ruleState !== "not_found" && root.ruleState !== "skipped_running"
-        text: qsTr("%1 files · oldest %2 · newest %3").arg(Format.count(root.files)).arg(root.oldest || "—").arg(root.newest || "—")
+        text: qsTr("%1 files · oldest %2 · newest %3").arg(Format.count(root.files)).arg(root.oldest || qsTr("unknown")).arg(root.newest || qsTr("unknown"))
         color: Theme.textSecondary; font.pixelSize: Theme.caption; width: parent.width
     }
     UiText {

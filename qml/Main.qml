@@ -19,10 +19,11 @@ ApplicationWindow {
     readonly property bool maximized: visibility === Window.Maximized
     readonly property var investigation: scanner.investigation
     readonly property var response: scanner.response
-    readonly property bool busy: scanner.running || investigation.busy || response.busy
+    readonly property bool busy: scanner.running || investigation.busy || response.busy || scanner.backup.running
     readonly property bool canCollect: storageReady && !busy
     property int currentPage: 0
     property bool darkMode: scanner.darkTheme
+    property bool quitConfirmed: false
     // Grouped navigation; open pages by file name with openPage(), never by index.
     readonly property var pages: [
         {title: qsTr("Dashboard"), icon: "layout-dashboard", file: "OverviewPage", group: ""},
@@ -48,7 +49,7 @@ ApplicationWindow {
         const index = pages.findIndex(page => page.file === file)
         if (index >= 0) currentPage = index
     }
-    title: qsTr("ZeroDay Scanner")
+    title: qsTr("WinWarden")
     width: Theme.initialWidth; height: Theme.initialHeight
     minimumWidth: Theme.minWidth; minimumHeight: Theme.minHeight
     visible: !startMinimized && !waitForChrome
@@ -99,18 +100,23 @@ ApplicationWindow {
         if (result.ok && module !== "network") openPage("FindingsPage")
     }
     Shortcut { sequence: "Ctrl+K"; onActivated: root.openCommands() }
-    // Close-to-tray (off by default): hide instead of quitting so checks keep running.
+    // Closing is always an explicit choice. Background mode is offered only when the
+    // Windows notification area is available; a repair still cannot be interrupted.
     onClosing: close => {
-        if (root.scanner.notifications.closeToTray) {
-            close.accepted = false
-            root.hide()
-            return
-        }
+        if (root.quitConfirmed) return
         // A running Windows repair cannot be safely stopped, so the window does not close under it.
         if (root.scanner.maintenance.repairRunning) {
             close.accepted = false
             root.notify(qsTr("A Windows repair is running and cannot be safely stopped. The app closes after it finishes."))
+            return
         }
+        if (root.scanner.backup.running) {
+            close.accepted = false
+            root.notify(qsTr("A Windows image backup is running. Keep the app open until Windows reports that it finished."))
+            return
+        }
+        close.accepted = false
+        closeChoice.open()
     }
     Connections { target: root.scanner.ui; function onCopied() { root.notify(qsTr("Copied to clipboard")) } }
     Connections { target: root.scanner.jobs; function onBatchFinished(label, summary) { root.notify(summary) } }
@@ -152,6 +158,21 @@ ApplicationWindow {
         visible: root.customChrome && !root.maximized; z: 1000
     }
     WorkspaceDialogs { id: dialogs; app: root }
+    CloseChoiceDialog {
+        id: closeChoice
+        backgroundAvailable: root.scanner.notifications.trayAvailable
+        onKeepRunning: {
+            root.scanner.notifications.closeToTray = true
+            root.hide()
+        }
+        onQuitRequested: {
+            root.scanner.notifications.closeToTray = false
+            root.quitConfirmed = true
+            // End the whole app, not just this window (the tray icon would keep it alive).
+            root.hide()
+            Qt.quit()
+        }
+    }
     BatchConfirmDialog { id: batchRemoval; app: root }
     CommandPalette { id: commands; app: root; parent: Overlay.overlay }
     Toast { id: toast; parent: Overlay.overlay }

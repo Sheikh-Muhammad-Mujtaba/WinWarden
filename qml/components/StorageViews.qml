@@ -30,6 +30,13 @@ ColumnLayout {
         text: root.summary.cancelled ? qsTr("Measurement stopped early. Totals cover only what was measured.")
             : qsTr("Folders that could not be read: %1. They are not counted, so totals are incomplete.").arg(Format.count(root.summary.unreadable))
     }
+    InlineBanner {
+        objectName: "storageProtected"
+        visible: Number(root.summary.protectedFolders || 0) + Number(root.summary.protectedFiles || 0) > 0
+        Layout.fillWidth: true; kind: "info"
+        text: qsTr("Not scanned: %1 protected folders and %2 Windows files (Windows, installed programs and system data). They are left out on purpose so they can't be removed by mistake, and are not included in these totals.")
+            .arg(Format.count(root.summary.protectedFolders)).arg(Format.count(root.summary.protectedFiles))
+    }
     UiText {
         Layout.fillWidth: true; color: Theme.textSecondary; font.pixelSize: Theme.caption
         text: qsTr("Hard-linked files are counted once (%1 extra names skipped). Cloud files not stored on this PC: %2 (%3, not downloaded). Junctions and links not followed: %4.")
@@ -51,14 +58,29 @@ ColumnLayout {
             AppButton { visible: root.storage.fileGroup !== ""; text: qsTr("Show all types"); size: "sm"; onClicked: root.storage.fileGroup = "" }
         }
         GridLayout {
-            Layout.fillWidth: true; columns: root.compact ? 1 : 2
+            Layout.fillWidth: true; columns: root.compact ? 1 : 4
             columnSpacing: Theme.spacing8; rowSpacing: Theme.spacing8
-            SearchField { objectName: "storageSearch"; label: qsTr("Filter by path"); Layout.fillWidth: true; onTextChanged: root.storage.query = text }
+            SearchField { objectName: "storageSearch"; label: qsTr("Filter by path"); Layout.fillWidth: true; Layout.columnSpan: root.compact ? 1 : 4; onTextChanged: root.storage.query = text }
+            AppComboBox {
+                objectName: "storageSort"
+                readonly property var keys: ["size", "oldest", "newest", "name"]
+                Layout.fillWidth: true; label: qsTr("Largest first")
+                model: [qsTr("Largest first"), qsTr("Oldest first"), qsTr("Newest first"), qsTr("Name A to Z")]
+                onActivated: index => root.storage.sortBy = keys[index]
+            }
+            AppComboBox {
+                objectName: "storageMinimum"
+                readonly property var sizes: [0, 10 * 1048576, 100 * 1048576, 1073741824]
+                Layout.fillWidth: true; label: qsTr("Any size")
+                model: [qsTr("Any size"), qsTr("10 MB or larger"), qsTr("100 MB or larger"), qsTr("1 GB or larger")]
+                onActivated: index => root.storage.minimumBytes = sizes[index]
+            }
             AppComboBox {
                 readonly property var days: [0, 30, 90, 180, 365]
                 Layout.fillWidth: true; label: qsTr("Any age")
                 model: [qsTr("Any age"), qsTr("Not changed in 30 days"), qsTr("Not changed in 90 days"), qsTr("Not changed in 180 days"), qsTr("Not changed in a year")]
                 onActivated: index => root.storage.olderThanDays = days[index]
+                Layout.columnSpan: root.compact ? 1 : 2
             }
         }
         UiText { visible: root.storage.files.length === 0; text: qsTr("No files match these filters."); color: Theme.textSecondary; Layout.fillWidth: true }
@@ -138,7 +160,7 @@ ColumnLayout {
         visible: root.view === 2
         Layout.fillWidth: true
         UiText { text: qsTr("By type"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }
-        UiText { text: qsTr("Types come from file extensions. System covers the Windows folder and the page, hibernation and swap files."); color: Theme.textSecondary; Layout.fillWidth: true }
+        UiText { text: qsTr("Types come from file extensions and folders. Caches and temporary files are files inside cache or temp folders and temporary extensions (.tmp, .dmp, partial downloads); programs there keep their own type. Windows and installed programs are not scanned."); color: Theme.textSecondary; Layout.fillWidth: true }
         Repeater {
             model: root.storage.categories
             StorageGroupRow {
@@ -182,12 +204,43 @@ ColumnLayout {
         }
     }
     Panel {
+        objectName: "storageEmptyFolders"
+        visible: root.view === 3 && root.storage.emptyFolders.length > 0
+        Layout.fillWidth: true
+        UiText { text: qsTr("Empty folders"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }
+        UiText {
+            text: qsTr("Folders with no files anywhere inside them (%1 shown). Listed only; nothing is removed here. Some apps create empty folders on purpose, so check before you delete one in File Explorer.").arg(Format.count(root.storage.emptyFolders.length))
+            color: Theme.textSecondary; Layout.fillWidth: true
+        }
+        Repeater {
+            model: root.storage.emptyFolders
+            StorageRow {
+                required property var modelData
+                Layout.fillWidth: true
+                title: modelData.name; path: modelData.path; sizeText: qsTr("Empty"); share: 0
+                onReveal: root.reveal(modelData.path)
+                onCopy: root.app.scanner.ui.copyText(modelData.path)
+            }
+        }
+    }
+    Panel {
+        objectName: "storageSkipped"
+        visible: root.storage.skipped.length > 0
+        Layout.fillWidth: true
+        UiText { text: qsTr("Not scanned (protected)"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }
+        UiText { text: qsTr("Windows, installed programs and system data are never measured or listed, so nothing in them can be picked for removal. Uninstall programs from Windows Settings instead."); color: Theme.textSecondary; Layout.fillWidth: true }
+        Repeater {
+            model: root.storage.skipped
+            UiText { required property var modelData; text: Format.nativePath(modelData.path) + " · " + modelData.reason; mono: true; color: Theme.textSecondary; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true }
+        }
+    }
+    Panel {
         visible: root.storage.problems.length > 0
         Layout.fillWidth: true
         UiText { text: qsTr("Not counted"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }
         Repeater {
             model: root.storage.problems
-            UiText { required property var modelData; text: Format.nativePath(modelData.path) + " — " + modelData.reason; mono: true; color: Theme.textSecondary; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true }
+            UiText { required property var modelData; text: Format.nativePath(modelData.path) + ": " + modelData.reason; mono: true; color: Theme.textSecondary; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true }
         }
     }
 }

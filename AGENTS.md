@@ -2,7 +2,7 @@
 
 ## Scope and current stage
 
-Build ZeroDay Scanner as a Windows-first C++20 / Qt 6 Quick / QML application.
+Build WinWarden as a Windows-first C++20 / Qt 6 Quick / QML application.
 Linux and Android are planned targets with explicit capability differences.
 The current milestone is Windows feature implementation and acceptance testing,
 not a production-certified scanner.

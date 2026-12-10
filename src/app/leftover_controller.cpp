@@ -180,15 +180,35 @@ QString LeftoverController::asOf() const {
     return finished_at_.isValid() ? finished_at_.toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm")) : QString();
 }
 
+QString LeftoverController::clearHistory() {
+    if (thread_) return tr("Wait for the search to finish.");
+    const auto error = clearInstalledAppHistory(database_);
+    if (error.isEmpty()) { history_.insert(QStringLiteral("recorded"), 0); history_.insert(QStringLiteral("gone"), 0); emit resultChanged(); }
+    return error;
+}
+
 bool LeftoverController::start() {
     if (thread_) return false;
     cancel_ = false;
     progress_.clear();
     status_ = tr("Looking for leftovers…");
     const auto injected = test_environment_;
-    auto* worker = QThread::create([this, injected] {
+    const auto database = database_;
+    auto* worker = QThread::create([this, injected, database] {
         // The registry, service and process reads happen on the worker, not the UI thread.
-        const auto env = injected ? *injected : systemLeftoverEnvironment();
+        auto env = injected ? *injected : systemLeftoverEnvironment();
+        AppHistory history;
+        if (!database.isEmpty() && env.installedApps) {
+            auto apps = env.installedApps();
+            history = updateInstalledAppHistory(database, apps, QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
+            for (const auto& name : history.gone)
+                if (!env.knownUninstalled.contains(name, Qt::CaseInsensitive)) env.knownUninstalled << name;
+            env.installedApps = [apps = std::move(apps)] { return apps; };
+        }
+        const QVariantMap historyMap{{"available", !database.isEmpty() && history.error.isEmpty()}, {"recorded", history.recorded},
+                                     {"gone", static_cast<int>(history.gone.size())}, {"since", history.firstSeen.left(10)},
+                                     {"error", history.error}};
+        QMetaObject::invokeMethod(this, [this, historyMap] { history_ = historyMap; }, Qt::QueuedConnection);
         auto result = runLeftoverScan(env, cancel_, [this](const QString& step) {
             QMetaObject::invokeMethod(this, [this, step] { progress_ = step; emit changed(); }, Qt::QueuedConnection);
         });

@@ -62,6 +62,9 @@ using Exists = std::function<bool(const std::string& path)>;
 [[nodiscard]] bool names_match(std::string_view a, std::string_view b);
 // Windows, Microsoft, drivers, shared runtimes and OS folders/keys: never offered.
 [[nodiscard]] bool is_protected_name(std::string_view name);
+// This app's own folders and keys, under its current or former name (WinWarden, ZeroDay
+// Scanner): never offered, even though "ZeroDay Scanner" no longer appears as installed.
+[[nodiscard]] bool is_own_name(std::string_view name);
 // The executable an uninstall or Run command line starts (quoted, up to ".exe", or first token).
 [[nodiscard]] std::string command_target(std::string_view command);
 

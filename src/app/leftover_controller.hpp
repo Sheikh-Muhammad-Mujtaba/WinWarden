@@ -76,6 +76,7 @@ class LeftoverController final : public QObject {
     Q_PROPERTY(QObject* items READ items CONSTANT)
     Q_PROPERTY(QVariantMap summary READ summary NOTIFY resultChanged)
     Q_PROPERTY(QVariantList coverage READ coverage NOTIFY resultChanged)
+    Q_PROPERTY(QVariantMap history READ history NOTIFY resultChanged)
 public:
     explicit LeftoverController(QObject* parent = nullptr);
     ~LeftoverController() override;
@@ -89,6 +90,11 @@ public:
     LeftoverModel& model() { return model_; }
     QVariantMap summary() const { return summary_; }
     QVariantList coverage() const { return coverage_; }
+    // Installed-app history used to recognise uninstalled apps: {recorded, gone, since, available}.
+    QVariantMap history() const { return history_; }
+    void setDatabase(const QString& path) { database_ = path; }
+    // Forgets the installed-app history (retention control). Not while a search runs.
+    Q_INVOKABLE QString clearHistory();
 
     // Starts the read-only inventory and search. False when busy.
     Q_INVOKABLE bool start();
@@ -117,6 +123,8 @@ private:
     QDateTime finished_at_;
     QVariantMap summary_;
     QVariantList coverage_;
+    QVariantMap history_;
+    QString database_;
 };
 
 } // namespace zeroday

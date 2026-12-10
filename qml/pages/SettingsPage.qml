@@ -36,7 +36,7 @@ PageFrame {
         objectName: "aboutPanel"
         Layout.fillWidth: true
         UiText { text: qsTr("About this workspace"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }
-        UiText { text: qsTr("ZeroDay Scanner 0.2.0-preview · local workspace"); font.weight: Theme.semibold; Layout.fillWidth: true }
+        UiText { text: qsTr("WinWarden 0.3.0-preview · local workspace"); font.weight: Theme.semibold; Layout.fillWidth: true }
         UiText { text: qsTr("There is no cloud account, sign-in or upload. Everything stays on this device."); color: Theme.textSecondary; Layout.fillWidth: true }
         UiText { text: qsTr("Windows account: %1").arg(page.app.scanner.elevation.account || qsTr("unknown")); color: Theme.textSecondary; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
         AppButton { text: qsTr("Copy database path"); iconName: "copy"; onClicked: page.app.scanner.ui.copyText(Format.nativePath(page.app.storagePath)) }
@@ -96,14 +96,13 @@ PageFrame {
             AppComboBox { id: quietEnd; label: qsTr("Quiet hours end"); model: noticePanel.hours; currentIndex: noticePanel.prefs.quietEndHour || 0; Layout.preferredWidth: Theme.statMin / 2; onActivated: noticePanel.center.setQuietHours(true, quietStart.currentIndex, currentIndex) }
             Item { Layout.fillWidth: true }
         }
-        ToggleSwitch {
-            objectName: "closeToTray"; Layout.fillWidth: true
-            enabled: noticePanel.center.trayAvailable
-            text: noticePanel.center.trayAvailable ? qsTr("Keep running in the notification area when the window is closed") : qsTr("Keep running when closed (notification area unavailable)")
-            checked: noticePanel.center.closeToTray
-            onToggled: noticePanel.center.closeToTray = checked
+        UiText {
+            Layout.fillWidth: true
+            color: Theme.textSecondary
+            text: noticePanel.center.trayAvailable
+                ? qsTr("When you close the window, the app asks whether to keep running in the notification area or quit.")
+                : qsTr("The Windows notification area is unavailable. Closing the window asks for confirmation, then quits the app.")
         }
-        UiText { text: qsTr("Starting with Windows arrives with scheduled scans (planned)."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true }
     }
     Panel {
         id: performancePanel; objectName: "performanceSettings"
@@ -173,7 +172,7 @@ PageFrame {
         Layout.fillWidth: true
         readonly property var startup: page.app.scanner.startup
         UiText { text: qsTr("Start with Windows"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }
-        UiText { text: qsTr("Off by default. When on, ZeroDay Scanner starts minimized in the notification area each time you sign in, so your schedules can run. It starts in limited mode without asking for administrator rights. Nothing scans until a schedule or you start it."); color: Theme.textSecondary; Layout.fillWidth: true }
+        UiText { text: qsTr("Off by default. When on, WinWarden starts minimized in the notification area each time you sign in, so your schedules can run. It starts in limited mode without asking for administrator rights. Nothing scans until a schedule or you start it."); color: Theme.textSecondary; Layout.fillWidth: true }
         RowLayout {
             Layout.fillWidth: true; spacing: Theme.spacing12
             Badge { text: startupPanel.startup.enabled ? qsTr("On") : qsTr("Off"); kind: startupPanel.startup.enabled ? "success" : "info" }
@@ -182,7 +181,7 @@ PageFrame {
         }
         Flow {
             Layout.fillWidth: true; spacing: Theme.spacing8
-            AppButton { objectName: "startupTurnOn"; visible: !startupPanel.startup.enabled; text: qsTr("Turn on..."); iconName: "play"; enabled: startupPanel.startup.available; onClicked: startupConfirm.open() }
+            AppButton { objectName: "startupTurnOn"; visible: !startupPanel.startup.enabled; text: qsTr("Set up startup entry"); iconName: "play"; enabled: startupPanel.startup.available; onClicked: startupConfirm.open() }
             AppButton { objectName: "startupTurnOff"; visible: startupPanel.startup.enabled; text: qsTr("Turn off and remove the entry"); iconName: "x"; onClicked: page.app.notify(startupPanel.startup.disable().message) }
         }
         InlineBanner { visible: startupPanel.startup.status !== ""; Layout.fillWidth: true; kind: "warning"; text: startupPanel.startup.status }
@@ -192,7 +191,7 @@ PageFrame {
     ConfirmDialog {
         id: startupConfirm
         objectName: "startupConfirmDialog"
-        title: qsTr("Start ZeroDay Scanner with Windows?")
+        title: qsTr("Start WinWarden with Windows?")
         message: qsTr("This adds a startup entry for your Windows account. The app will open minimized in the notification area at sign-in, in limited mode, and only run scans you scheduled. You can remove the entry here at any time.")
         confirmText: qsTr("Add startup entry"); variant: "primary"
         UiText { text: startupPanel.startup.command; mono: true; font.pixelSize: Theme.caption; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
@@ -225,5 +224,5 @@ PageFrame {
         }
     }
     AppButton { text: qsTr("Reset preferences"); iconName: "rotate-ccw"; onClicked: page.app.resetPreferences() }
-    UiText { text: qsTr("ZeroDay Scanner 0.2.0-preview · Windows desktop · Ctrl+K opens commands."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true; bottomPadding: Theme.spacing24 }
+    UiText { text: qsTr("WinWarden 0.3.0-preview · Windows desktop · Ctrl+K opens commands."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true; bottomPadding: Theme.spacing24 }
 }

@@ -282,6 +282,7 @@ QVariant FindingModel::data(const QModelIndex& index, int role) const {
     case TrustedUtcRole: return row.value(QStringLiteral("trustedUtc"));
     case TrustNoteRole: return row.value(QStringLiteral("trustNote"));
     case TrustConflictRole: return row.value(QStringLiteral("trustConflict"));
+    case ScanIdRole: return row.value(QStringLiteral("scanId"));
     default: return {};
     }
 }
@@ -301,7 +302,8 @@ QHash<int, QByteArray> FindingModel::roleNames() const {
         {TrustedRole, "trusted"},
         {TrustedUtcRole, "trustedUtc"},
         {TrustNoteRole, "trustNote"},
-        {TrustConflictRole, "trustConflict"}
+        {TrustConflictRole, "trustConflict"},
+        {ScanIdRole, "scanId"}
     };
 }
 
@@ -981,8 +983,10 @@ ScanController::ScanController(bool storage_ready, QString database_path, QObjec
       schedule_jobs_(&jobs_, this), schedules_(storage_ready_, database_path_, nullptr, &schedule_jobs_, this),
       startup_(makeRunKeyBackend(), QCoreApplication::applicationFilePath(), this),
       watch_(storage_ready_, storage_ready_ ? database_path_ : QString(), this),
-      maintenance_(storage_ready_, storage_ready_ ? database_path_ : QString(), elevation_.elevated(), this) {
+      maintenance_(storage_ready_, storage_ready_ ? database_path_ : QString(), elevation_.elevated(), this),
+      backup_(elevation_.elevated(), this) {
     removal_.setSources(&storage_, &duplicates_, &cleanup_, &dependencies_, &leftovers_);
+    if (storage_ready_) leftovers_.setDatabase(database_path_);
     // Removal results: counts only, never paths.
     connect(&removal_, &RemovalController::finished, this, [this](const QString& page, int removed, int skipped, int failed) {
         notifications_.post(NoticeKind::action_finished, failed ? NoticeSeverity::warning : NoticeSeverity::info, tr("Removal finished"),
@@ -1176,7 +1180,9 @@ void ScanController::startScan() {
     });
     connect(worker, &FileScanWorker::observationReady, &observation_model_, &FileObservationModel::appendObservation);
     connect(worker, &FileScanWorker::findingReady, this, [this](const QVariantMap& finding) {
-        finding_model_.appendFinding(finding);
+        auto tagged = finding;
+        tagged[QStringLiteral("scanId")] = scan_id_;
+        finding_model_.appendFinding(tagged);
         if (finding.value(QStringLiteral("trusted")).toBool()) return;
         ++finding_count_;
         ++scan_review_findings_;
@@ -1222,6 +1228,21 @@ void ScanController::notifyScanFindings(quint64 review, quint64 malicious) {
         notifications_.post(NoticeKind::findings, NoticeSeverity::warning, tr("Items need review"),
                             tr("%1 item(s) need review. A finding is a prompt to check, not proof of compromise.").arg(review),
                             QStringLiteral("FindingsPage"));
+}
+
+void ScanController::requestShutdown() {
+    if (worker_) worker_->requestCancel();
+    if (running_) setPaused(false);
+    jobs_.cancelAll();
+    investigation_.cancel();
+    storage_.cancel();
+    duplicates_.cancel();
+    cleanup_.cancel();
+    dependencies_.cancel();
+    leftovers_.cancel();
+    packages_.cancel();
+    removal_.cancel();
+    if (!maintenance_.repairRunning()) maintenance_.cancel();
 }
 
 void ScanController::cancelScan() {

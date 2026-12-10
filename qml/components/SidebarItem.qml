@@ -11,10 +11,16 @@ AppButton {
     variant: "ghost"
     implicitHeight: Theme.navRow
     tip: collapsed ? label : ""
+    leftPadding: collapsed ? 0 : Theme.spacing12
+    rightPadding: collapsed ? 0 : Theme.spacing12
     Accessible.name: label
     contentItem: RowLayout {
         spacing: Theme.spacing12
-        AppIcon { name: control.iconName; color: control.selected ? Theme.accent : Theme.textSecondary; Layout.alignment: Qt.AlignHCenter }
+        AppIcon {
+            name: control.iconName; color: control.selected ? Theme.accent : Theme.textSecondary
+            Layout.alignment: Qt.AlignVCenter | (control.collapsed ? Qt.AlignHCenter : Qt.AlignLeft)
+            Layout.fillWidth: control.collapsed; Layout.preferredWidth: Theme.icon; Layout.maximumWidth: control.collapsed ? -1 : Theme.icon
+        }
         UiText { text: control.label; visible: !control.collapsed; Layout.fillWidth: true; font.pixelSize: Theme.label; color: control.selected ? Theme.textPrimary : Theme.textSecondary; wrapMode: Text.NoWrap; elide: Text.ElideRight }
         UiText { text: control.count > 999 ? qsTr("999+") : String(control.count); visible: !control.collapsed && control.count > 0; color: Theme.accent; font.pixelSize: Theme.caption; font.features: { "tnum": 1 } }
     }

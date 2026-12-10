@@ -13,7 +13,7 @@ $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 if (-not $AppVersion) {
     $cmakeText = Get-Content -LiteralPath (Join-Path $projectRoot 'CMakeLists.txt') -Raw
-    if ($cmakeText -notmatch 'project\(ZeroDayScanner\s+VERSION\s+(\d+\.\d+\.\d+)') {
+    if ($cmakeText -notmatch 'project\(WinWarden\s+VERSION\s+(\d+\.\d+\.\d+)') {
         throw 'Could not read the project version from CMakeLists.txt.'
     }
     $AppVersion = $Matches[1]
@@ -40,19 +40,19 @@ if (-not $StageDir) {
     $StageDir = $stageLine.Substring('Portable development folder: '.Length)
 }
 $StageDir = (Resolve-Path -LiteralPath $StageDir).Path
-if (-not (Test-Path -LiteralPath (Join-Path $StageDir 'zeroday_scanner.exe'))) {
-    throw "No zeroday_scanner.exe in $StageDir"
+if (-not (Test-Path -LiteralPath (Join-Path $StageDir 'WinWarden.exe'))) {
+    throw "No WinWarden.exe in $StageDir"
 }
 if (-not (Test-Path -LiteralPath (Join-Path $StageDir 'vcruntime140.dll'))) {
     throw "The staged folder lacks the app-local MSVC runtime: $StageDir"
 }
 
 $outputDir = Join-Path $projectRoot 'dist'
-$script = Join-Path $projectRoot 'installer\ZeroDayScanner.iss'
+$script = Join-Path $projectRoot 'installer\WinWarden.iss'
 & $iscc "/DStageDir=$StageDir" "/DAppVersion=$AppVersion" "/DOutputDir=$outputDir" $script
 if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compilation failed.' }
 
-$setup = Join-Path $outputDir "ZeroDayScanner-Setup-$AppVersion-x64.exe"
+$setup = Join-Path $outputDir "WinWarden-Setup-$AppVersion-x64.exe"
 if (-not (Test-Path -LiteralPath $setup)) { throw "Expected setup was not created: $setup" }
 $hash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
 "$hash  $(Split-Path -Leaf $setup)" | Set-Content -LiteralPath "$setup.sha256" -Encoding ascii

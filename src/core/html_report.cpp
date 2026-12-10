@@ -182,15 +182,15 @@ private:
                 "<meta name=\"referrer\" content=\"no-referrer\">\n"
                 "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
                 "<meta name=\"color-scheme\" content=\"light dark\">\n"
-                "<meta name=\"generator\" content=\"ZeroDay Scanner " << text(data_.header.app_version) << "\">\n"
-             << "<title>ZeroDay Scanner report - " << text(data_.header.scan_types) << " - "
+                "<meta name=\"generator\" content=\"WinWarden " << text(data_.header.app_version) << "\">\n"
+             << "<title>WinWarden report - " << text(data_.header.scan_types) << " - "
              << text(data_.header.generated_utc) << "</title>\n<style>" << kStyle << "</style>\n</head>\n<body>\n";
     }
 
     void top() {
         out_ << "<header class=\"top\">\n";
         if (valid_logo(data_.logo_data_uri)) out_ << "<img alt=\"\" src=\"" << data_.logo_data_uri << "\">\n";
-        out_ << "<div><h1>ZeroDay Scanner report</h1><p class=\"sub\">" << text(data_.header.scan_types)
+        out_ << "<div><h1>WinWarden report</h1><p class=\"sub\">" << text(data_.header.scan_types)
              << " &middot; generated " << text(data_.header.generated_utc) << " UTC</p></div>\n";
         if (options_.redact) out_ << "<span class=\"badge\">Computer and user names redacted</span>\n";
         out_ << "</header>\n";
@@ -366,7 +366,7 @@ private:
     }
 
     void footer() {
-        out_ << "<footer><p>Generated locally by ZeroDay Scanner. This file was not uploaded anywhere. It contains full "
+        out_ << "<footer><p>Generated locally by WinWarden. This file was not uploaded anywhere. It contains full "
                 "paths and system details; share it only with people you trust. Findings are reasons to review, not proof "
                 "of infection, and a clean result covers only the checks that completed.</p></footer>\n";
     }

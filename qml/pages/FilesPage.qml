@@ -8,6 +8,7 @@ PageFrame {
     required property var app
     compact: app.width < Theme.compact
     PageHeader { title: qsTr("Files"); description: qsTr("Inspect the current inventory. Select a row for details or copy its content hash."); Layout.fillWidth: true }
+    DirectoryTreePanel { app: page.app; Layout.fillWidth: true }
     FileTable { app: page.app; Layout.fillWidth: true }
     Panel {
         Layout.fillWidth: true

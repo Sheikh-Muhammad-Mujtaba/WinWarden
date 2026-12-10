@@ -3,6 +3,7 @@
 #include "core/scan_profiles.hpp"
 #include "core/resource_policy.hpp"
 #include "core/notification_policy.hpp"
+#include "core/protected_locations.hpp"
 #include "core/storage_usage.hpp"
 #include "core/duplicates.hpp"
 #include <algorithm>
@@ -159,6 +160,35 @@ int main() {
         require(in_quiet_hours(60, 0, 120) && !in_quiet_hours(120, 0, 120) && !in_quiet_hours(5, 10, 10), "Quiet-hour ranges");
         require(parse_notice_kind("known_malicious") == NoticeKind::known_malicious && !parse_notice_kind("other"), "Notice kinds parse");
         require(notice_kind_name(NoticeKind::check_failed) == "check_failed", "Notice kind names round-trip");
+        // Protected locations: never scanned by space scans (Storage usage, Duplicates).
+        {
+            using namespace zeroday::protect;
+            require(drive_root_folder("Windows") == Reason::windows && drive_root_folder("PROGRAM FILES (X86)") == Reason::installed_program,
+                    "Windows and Program Files are protected at a drive root");
+            require(drive_root_folder("ProgramData") == Reason::system_data && drive_root_folder("$Recycle.Bin") == Reason::system_data &&
+                    drive_root_folder("System Volume Information") == Reason::system_data, "System data folders are protected");
+            require(!drive_root_folder("Users") && !drive_root_folder("Games") && !drive_root_folder("Projects"), "User folders are not protected");
+            require(drive_root_system_file("pagefile.sys") && drive_root_system_file("HIBERFIL.SYS") && !drive_root_system_file("notes.txt"),
+                    "Page and hibernation files are Windows files");
+            require(is_cache_folder_name("GPUCache") && is_cache_folder_name("Code Cache") && is_cache_folder_name("Temp") &&
+                    !is_cache_folder_name("Documents"), "Cache folder names");
+            Exclusions exclusions;
+            const std::vector<std::string> keep{"C:/Users/Alex", "C:/Users/Alex/Documents"};
+            require(exclusions.add("D:/Games/Steam", Reason::installed_program, keep), "An app's install folder is protected");
+            require(!exclusions.add("C://", Reason::installed_program, keep), "A drive root is never excluded");
+            require(!exclusions.add("C:/Users", Reason::installed_program, keep), "The Users folder is never excluded");
+            require(!exclusions.add("C:/Users/Alex", Reason::installed_program, keep), "The user profile is never excluded");
+            require(!exclusions.add("D:/Documents", Reason::installed_program, keep), "A user-data folder at a drive root is never excluded");
+            require(exclusions.add("C:/Users/Alex/AppData/Local/Programs/Tool", Reason::installed_program, keep),
+                    "A per-user program folder is protected");
+            require(!exclusions.add("relative/path", Reason::installed_program, keep), "Relative paths are refused");
+            require(exclusions.folder_reason("d:/games/steam/steamapps") == Reason::installed_program, "Inside an install folder, any case");
+            require(!exclusions.folder_reason("D:/Games/SteamBackup"), "A sibling with a longer name is not inside");
+            require(exclusions.folder_reason("E:/Windows/System32") == Reason::windows, "Windows folder on any drive");
+            require(!exclusions.folder_reason("C:/Users/Alex/Videos"), "User folders are scanned");
+            require(exclusions.add("D:/Games", Reason::installed_program, keep) && exclusions.roots().size() == 2,
+                    "A wider root replaces the roots inside it");
+        }
         // Storage usage aggregation (M13).
         {
             using namespace zeroday::storage;
@@ -169,6 +199,13 @@ int main() {
             require(categorize("photo.jpg", false, true) == Category::system, "Windows folder is System");
             require(categorize("pagefile.sys", false, false) == Category::system, "Page file is System");
             require(categorize("index.ts", false, false) == Category::code, ".ts is code, not video");
+            require(categorize("data_0", false, false, true) == Category::cache, "Files in a cache folder are cache");
+            require(categorize("helper.exe", false, false, true) == Category::executables, "Programs in a cache folder keep their type");
+            require(categorize("setup.TMP", false, false) == Category::cache && categorize("crash.dmp", false, false) == Category::cache,
+                    "Temporary extensions are cache");
+            require(categorize("install.log", false, false) == Category::logs && categorize("trace.etl", false, false) == Category::logs,
+                    "Logs by extension");
+            require(category_name(Category::cache) == "cache" && category_label(Category::logs) == "Logs", "New type names");
             require(categorize("README", false, false) == Category::other && categorize(".bashrc", false, false) == Category::other,
                     "No extension is Other");
             require(bucket_for(1023) == Bucket::tiny && bucket_for(1024) == Bucket::small && bucket_for(1024 * 1024) == Bucket::medium,
@@ -195,6 +232,24 @@ int main() {
             require(analyzer.folder(docs).total.logical_bytes == 905000 && analyzer.folder(docs).total.files == 2, "Folder totals include sub-folders");
             require(analyzer.folder(analyzer.root()).total.files == 5, "Root total matches summary");
             require(analyzer.path_of(deep) == "C:\\Data\\Docs\\Deep", "Folder paths are rebuilt");
+            {
+                Analyzer empties("C:\\Data");
+                const auto a = empties.add_folder(empties.root(), "A");
+                const auto aInner = empties.add_folder(a, "Inner");
+                const auto b = empties.add_folder(empties.root(), "B");
+                const auto c = empties.add_folder(empties.root(), "C");
+                const auto d = empties.add_folder(empties.root(), "D");
+                const auto e = empties.add_folder(empties.root(), "E");
+                empties.add_file(b, "x.txt", 1, 4096, 1, Category::documents, 1);
+                empties.add_skipped_link(c);
+                empties.add_protected_folder(d, "Program Files", "Installed programs");
+                empties.add_unreadable(e, "Access denied: not counted");
+                empties.finish();
+                const auto list = empties.empty_folders(10);
+                require(list.size() == 1 && list[0] == a, "Only truly empty folders, outermost only");
+                require(aInner != 0 && empties.summary().protected_folders_skipped == 1 && empties.protected_skipped().size() == 1 &&
+                        empties.protected_skipped()[0].path == "C:\\Data\\D\\Program Files", "Protected folders are recorded as skipped");
+            }
             const auto top = analyzer.largest_files();
             require(top.size() == 3 && top[0].path == "C:\\Data\\Docs\\Deep\\b.mp4" && top[1].logical_bytes == 70000,
                     "Largest files bounded and sorted");

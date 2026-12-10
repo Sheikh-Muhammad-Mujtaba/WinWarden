@@ -12,6 +12,7 @@ constexpr std::uint64_t kGiB = kMiB * 1024;
 constexpr std::uint64_t kMediumLimit = 100 * kMiB;
 constexpr std::size_t kInitialSlots = 1024;
 constexpr std::size_t kMaxProblems = 1000;
+constexpr std::size_t kMaxSkipped = 1000;
 
 struct CategoryInfo {
     Category category;
@@ -35,6 +36,8 @@ constexpr std::array<CategoryInfo, kCategoryCount> kCategories{{
      ".yml .yaml .toml .sql .sh .ps1 .bat .cmd .html .htm .css .scss .vue .ipynb .lock .map .gradle"},
     {Category::executables, "executables", "Programs and libraries",
      ".exe .dll .sys .ocx .drv .so .dylib .com .scr .cpl .efi .pdb .lib .obj .node .jar"},
+    {Category::cache, "cache", "Caches and temporary files", ".tmp .temp .dmp .crdownload .partial .cache"},
+    {Category::logs, "logs", "Logs", ".log .etl .evtx"},
     {Category::system, "system", "System", ""},
     {Category::other, "other", "Other", ""},
 }};
@@ -87,11 +90,14 @@ std::string extension_of(std::string_view file_name) {
     return lower(file_name.substr(dot));
 }
 
-Category categorize(std::string_view file_name, bool in_downloads, bool system_location) {
+Category categorize(std::string_view file_name, bool in_downloads, bool system_location, bool cache_location) {
     const auto name = lower(file_name);
     if (system_location || name == "pagefile.sys" || name == "hiberfil.sys" || name == "swapfile.sys") return Category::system;
     const auto extension = extension_of(file_name);
     if (in_downloads && extension == ".exe") return Category::installers;
+    // Programs and libraries keep their type even inside a cache folder: they are not "just cache".
+    if (cache_location && !listed(kCategories[static_cast<std::size_t>(Category::executables)].extensions, extension))
+        return Category::cache;
     for (const auto& info : kCategories)
         if (listed(info.extensions, extension)) return info.category;
     return Category::other;
@@ -147,7 +153,7 @@ std::vector<FileEntry> Analyzer::Heap::sorted() const {
 }
 
 Analyzer::Analyzer(std::string root, char separator, std::size_t top_files, std::size_t per_group) : separator_(separator) {
-    folders_.push_back({kNoFolder, std::move(root), {}, 0, 0, 0});
+    folders_.push_back({kNoFolder, std::move(root), {}, 0, 0, 0, 0});
     top_.limit = top_files;
     for (auto& heap : by_category_) heap.limit = per_group;
     for (auto& heap : by_bucket_) heap.limit = per_group;
@@ -155,7 +161,7 @@ Analyzer::Analyzer(std::string root, char separator, std::size_t top_files, std:
 
 std::uint32_t Analyzer::add_folder(std::uint32_t parent, std::string_view name) {
     const auto depth = folders_.at(parent).depth + 1;
-    folders_.push_back({parent, std::string(name), {}, 0, 0, depth});
+    folders_.push_back({parent, std::string(name), {}, 0, 0, depth, 0});
     ++summary_.folders;
     return static_cast<std::uint32_t>(folders_.size() - 1);
 }
@@ -191,7 +197,18 @@ void Analyzer::add_file(std::uint32_t folder, std::string_view name, std::uint64
 
 void Analyzer::add_unreadable(std::uint32_t folder, std::string_view reason) {
     ++summary_.unreadable_folders;
+    ++folders_.at(folder).uncounted;
     if (problems_.size() < kMaxProblems) problems_.push_back({path_of(folder), std::string(reason)});
+}
+
+void Analyzer::add_protected_folder(std::uint32_t parent, std::string_view name, std::string_view reason) {
+    ++summary_.protected_folders_skipped;
+    ++folders_.at(parent).uncounted;
+    if (skipped_.size() >= kMaxSkipped) return;
+    auto path = path_of(parent);
+    if (!path.empty() && path.back() != separator_) path += separator_;
+    path.append(name);
+    skipped_.push_back({std::move(path), std::string(reason)});
 }
 
 void Analyzer::finish() {
@@ -204,7 +221,23 @@ void Analyzer::finish() {
         parent.total.files += child.total.files;
         parent.total.logical_bytes += child.total.logical_bytes;
         parent.total.on_disk_bytes += child.total.on_disk_bytes;
+        parent.uncounted += child.uncounted;
     }
+}
+
+std::vector<std::uint32_t> Analyzer::empty_folders(std::size_t limit) const {
+    std::vector<std::uint32_t> out;
+    const auto empty = [this](std::uint32_t index) {
+        const auto& f = folders_[index];
+        return f.total.files == 0 && f.uncounted == 0;
+    };
+    for (std::uint32_t index = 1; index < folders_.size() && out.size() < limit; ++index) {
+        if (!empty(index)) continue;
+        const auto parent = folders_[index].parent;
+        if (parent != 0 && parent != kNoFolder && empty(parent)) continue;
+        out.push_back(index);
+    }
+    return out;
 }
 
 std::string Analyzer::path_of(std::uint32_t folder) const {

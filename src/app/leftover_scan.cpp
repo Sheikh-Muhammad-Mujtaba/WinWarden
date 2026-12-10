@@ -6,6 +6,11 @@
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QProcessEnvironment>
+#include <QSqlDatabase>
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QUuid>
+#include <set>
 #include <algorithm>
 
 namespace zeroday {
@@ -273,6 +278,86 @@ QString leftoverRecheckProblem(const LeftoverRecheck& recheck, Kind kind, const 
     const auto why = reasonList(a.reasons).join(QStringLiteral("; "));
     if (a.verdict == Verdict::excluded) return QObject::tr("No longer offered for removal: %1").arg(why);
     if (a.verdict == Verdict::protected_item) return QObject::tr("Protected now: %1").arg(why);
+    return {};
+}
+
+namespace {
+
+// One short-lived connection owned by the calling (worker) thread.
+class HistoryDb {
+public:
+    explicit HistoryDb(const QString& path) : name_(QStringLiteral("app-history-") + QUuid::createUuid().toString(QUuid::WithoutBraces)) {
+        db_ = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), name_);
+        db_.setDatabaseName(path);
+        db_.setConnectOptions(QStringLiteral("QSQLITE_BUSY_TIMEOUT=5000"));
+        open_ = db_.open();
+    }
+    ~HistoryDb() {
+        db_.close();
+        db_ = {};
+        QSqlDatabase::removeDatabase(name_);
+    }
+    HistoryDb(const HistoryDb&) = delete;
+    HistoryDb& operator=(const HistoryDb&) = delete;
+    [[nodiscard]] bool open() const { return open_; }
+    QSqlDatabase& db() { return db_; }
+private:
+    QString name_;
+    QSqlDatabase db_;
+    bool open_ = false;
+};
+
+} // namespace
+
+AppHistory updateInstalledAppHistory(const QString& database, const std::vector<InstalledApp>& apps, const QString& nowUtc) {
+    AppHistory history;
+    if (database.isEmpty()) return history;
+    HistoryDb connection(database);
+    if (!connection.open()) { history.error = connection.db().lastError().text(); return history; }
+    auto& db = connection.db();
+    if (!db.transaction()) { history.error = db.lastError().text(); return history; }
+    QSqlQuery upsert(db), mark(db), gone(db), count(db);
+    const bool prepared =
+        upsert.prepare(QStringLiteral(
+            "INSERT INTO installed_apps_seen(name_key,name,publisher,first_seen_utc,last_seen_utc,installed,gone_since_utc) "
+            "VALUES(?,?,?,?,?,1,NULL) ON CONFLICT(name_key) DO UPDATE SET name=excluded.name, publisher=excluded.publisher, "
+            "last_seen_utc=excluded.last_seen_utc, installed=1, gone_since_utc=NULL")) &&
+        mark.prepare(QStringLiteral("UPDATE installed_apps_seen SET installed=0, gone_since_utc=? WHERE installed=1 AND last_seen_utc<>?"));
+    if (!prepared) { history.error = upsert.lastError().text(); db.rollback(); return history; }
+    std::set<std::string> seen;
+    constexpr int kMaxText = 500;
+    for (const auto& app : apps) {
+        const auto key = normalize_name(app.name);
+        if (key.empty() || key.size() > 256 || app.system_component || !seen.insert(key).second) continue;
+        upsert.bindValue(0, fromUtf8(key));
+        upsert.bindValue(1, fromUtf8(app.name).left(kMaxText));
+        upsert.bindValue(2, fromUtf8(app.publisher).left(kMaxText));
+        upsert.bindValue(3, nowUtc);
+        upsert.bindValue(4, nowUtc);
+        if (!upsert.exec()) { history.error = upsert.lastError().text(); db.rollback(); return history; }
+    }
+    // Only when the uninstall list was read at all: an empty read must not mark everything gone.
+    if (!seen.empty()) {
+        mark.bindValue(0, nowUtc);
+        mark.bindValue(1, nowUtc);
+        if (!mark.exec()) { history.error = mark.lastError().text(); db.rollback(); return history; }
+    }
+    if (!db.commit()) { history.error = db.lastError().text(); return history; }
+    if (gone.exec(QStringLiteral("SELECT name FROM installed_apps_seen WHERE installed=0 ORDER BY name")))
+        while (gone.next()) history.gone << gone.value(0).toString();
+    if (count.exec(QStringLiteral("SELECT count(*), min(first_seen_utc) FROM installed_apps_seen")) && count.next()) {
+        history.recorded = count.value(0).toInt();
+        history.firstSeen = count.value(1).toString();
+    }
+    return history;
+}
+
+QString clearInstalledAppHistory(const QString& database) {
+    if (database.isEmpty()) return QObject::tr("Local storage is unavailable");
+    HistoryDb connection(database);
+    if (!connection.open()) return connection.db().lastError().text();
+    QSqlQuery query(connection.db());
+    if (!query.exec(QStringLiteral("DELETE FROM installed_apps_seen"))) return query.lastError().text();
     return {};
 }
 

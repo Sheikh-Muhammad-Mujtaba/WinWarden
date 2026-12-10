@@ -1,6 +1,6 @@
 # Windows installer
 
-`scripts/installer.ps1` produces `dist/ZeroDayScanner-Setup-<version>-x64.exe`,
+`scripts/installer.ps1` produces `dist/WinWarden-Setup-<version>-x64.exe`,
 a single shareable Inno Setup 6 executable for Windows 10 1809+ and Windows 11
 (x64), plus a `.sha256` file next to it.
 
@@ -15,13 +15,13 @@ winget install --id JRSoftware.InnoSetup -e --scope user   # one-time, ~6 MB
 
 | Item | Behavior |
 |---|---|
-| Install scope | Per-machine in `Program Files\ZeroDay Scanner`; setup asks for administrator rights through UAC. Required because the app itself runs as administrator after its own UAC prompt (PLAN.md §17); an elevated app must not live in a folder standard users can change. |
+| Install scope | Per-machine in `Program Files\WinWarden`; setup asks for administrator rights through UAC. Required because the app itself runs as administrator after its own UAC prompt (PLAN.md §17); an elevated app must not live in a folder standard users can change. |
 | OS check | Refuses Windows older than 10.0.17763 (Qt 6.8 minimum) and non-x64 systems. Windows 11 on ARM64 runs x64 emulation (`x64compatible`); not tested. |
 | Runtime | Qt 6.8.3 runtime from `windeployqt`, plus app-local MSVC 14.x runtime DLLs from the Visual Studio redistributable folder. The Universal CRT is part of Windows 10/11. No `vc_redist` run. |
 | Shortcuts | Start menu: app, compatibility graphics (`--software-renderer`), read-me, uninstall. Desktop shortcut is selected by default and can be cleared. |
 | Upgrade | Fixed `AppId`. Setup reads the installed version: newer setup upgrades in place, the same version offers a repair, an older setup asks before downgrading. An earlier per-user copy is uninstalled first after confirmation (workspace kept). Folders from the previous `windeployqt` output and top-level DLLs are removed before copying so old and new Qt plugins never mix. Restart Manager asks to close a running instance. On first launch after an upgrade the app copies its database to `zeroday.sqlite3.v<old>-<time>.bak` before migrating and refuses to migrate if the copy fails. |
-| Uninstall | Settings > Apps or the Start-menu entry. Program files are removed. The workspace `%LOCALAPPDATA%\ZeroDayScanner\ZeroDayScanner` (history, logs, quarantine vault) is kept and its location is shown, because deleting it would destroy quarantined copies without consent. |
-| Start with Windows entry | An optional per-user value `ZeroDayScanner` under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, created only from Settings after confirmation. The uninstaller deletes it (for the account that runs the uninstaller). It starts the app with `--background --no-elevate`: minimized to the tray, limited mode. |
+| Uninstall | Settings > Apps or the Start-menu entry. Program files are removed. The workspace `%LOCALAPPDATA%\WinWarden\WinWarden` (history, logs, quarantine vault) is kept and its location is shown, because deleting it would destroy quarantined copies without consent. |
+| Start with Windows entry | An optional per-user value `WinWarden` (`ZeroDayScanner` before v0.3.0) under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, created only from Settings after confirmation. The uninstaller deletes it (for the account that runs the uninstaller). It starts the app with `--background --no-elevate`: minimized to the tray, limited mode. |
 | Silent | Standard Inno switches, e.g. `/VERYSILENT /SUPPRESSMSGBOXES` (needs an elevated caller). Silent upgrades skip the repair question; a downgrade still asks. |
 | Administrator mode | On launch the app asks for administrator rights through UAC (Settings can turn this off). Declining keeps it running in a labelled limited mode with a "Restart as administrator" button. `--no-elevate` skips the prompt for one launch. |
 
@@ -48,10 +48,10 @@ portable zip are kept as workflow artifacts for 30 days.
 
 To publish a version:
 
-1. Set `project(ZeroDayScanner VERSION x.y.z)` in `CMakeLists.txt` (the
+1. Set `project(WinWarden VERSION x.y.z)` in `CMakeLists.txt` (the
    workflow refuses a tag that does not match), plus `AppVersion` in `main.cpp`
-   and the `zeroday.rc` version fields.
-2. `git tag -a vx.y.z -m "ZeroDay Scanner x.y.z"` and `git push origin vx.y.z`.
+   and the `assets/brand/winwarden.rc` version fields.
+2. `git tag -a vx.y.z -m "WinWarden x.y.z"` and `git push origin vx.y.z`.
 3. CI publishes a GitHub pre-release with the artifacts. If a release for the
    tag already exists (for example one made from a locally verified build),
    CI leaves it untouched.

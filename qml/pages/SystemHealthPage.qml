@@ -9,6 +9,9 @@ PageFrame {
     required property var app
     compact: app.width < Theme.compact
     readonly property var health: app.scanner.maintenance
+    readonly property var backup: app.scanner.backup
+    property string backupTarget: backup.targets.length > 0 ? backup.targets[0].drive : ""
+    property var backupDescription: ({})
     property string selectedDrive: health.drives.length > 0 ? health.drives[0] : ""
     property string repairDrive: health.drives.length > 0 ? health.drives[0] : ""
     property bool followLog: true
@@ -56,7 +59,7 @@ PageFrame {
         Layout.fillWidth: true
         UiText { text: qsTr("Read-only checks"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }
         UiText {
-            text: qsTr("These checks only read. They do not repair, change or delete anything, and they do not contact Windows Update. Each one starts only when you press Run, uses Windows' tools from the System32 folder, and shows the tool's own words. One check runs at a time.")
+            text: qsTr("These checks only read. They do not repair, change or delete anything, and they do not contact Windows Update. Each check uses Windows' tools from the System32 folder and shows the tool's own words. One check runs at a time.")
             color: Theme.textSecondary; Layout.fillWidth: true
         }
         Repeater {
@@ -87,7 +90,7 @@ PageFrame {
                         }
                         AppButton {
                             objectName: "runCheck_" + row.modelData.id
-                            text: qsTr("Run"); iconName: "play"; variant: "primary"; size: "sm"
+                            text: qsTr("Run check"); iconName: "play"; variant: "primary"; size: "sm"
                             enabled: page.health.canRun && (!row.modelData.needsDrive || page.selectedDrive !== "")
                             tip: page.health.canRun ? qsTr("Starts this read-only check") : (page.health.blockedReason || qsTr("Another check is running"))
                             onClicked: page.run(row.modelData.id, row.modelData.needsDrive)
@@ -139,7 +142,7 @@ PageFrame {
                 UiText { text: page.health.lastResult.title || ""; font.weight: Theme.semibold; Layout.fillWidth: true; wrapMode: Text.WordWrap }
             }
             UiText { text: page.health.lastResult.text || ""; Layout.fillWidth: true; wrapMode: Text.WordWrap }
-            UiText { text: qsTr("This is the tool's result, not a verdict from ZeroDay Scanner. A check that found nothing does not prove Windows is healthy."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+            UiText { text: qsTr("This is the tool's result, not a verdict from WinWarden. A check that found nothing does not prove Windows is healthy."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true; wrapMode: Text.WordWrap }
         }
         UiText { visible: page.health.currentLogPath !== ""; text: qsTr("Log file"); font.weight: Theme.semibold; Layout.fillWidth: true }
         UiText { visible: page.health.currentLogPath !== ""; text: Format.nativePath(page.health.currentLogPath); mono: true; font.pixelSize: Theme.caption; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
@@ -198,7 +201,7 @@ PageFrame {
             Badge { text: qsTr("Changes Windows"); kind: "warning" }
         }
         UiText {
-            text: qsTr("These tools change Windows, so they are kept apart from the read-only checks above. Run a check first. Each repair starts only after a confirmation that shows the exact command, what it changes, how long it takes, whether it contacts Windows Update and what happens at restart. Repairs never run from schedules, the tray or watched folders, and ZeroDay Scanner never restarts the PC.")
+            text: qsTr("These tools change Windows, so they are kept apart from the read-only checks above. Run a check first. Each repair starts only after a confirmation that shows the exact command, what it changes, how long it takes, whether it contacts Windows Update and what happens at restart. Repairs never run from schedules, the tray or watched folders, and WinWarden never restarts the PC.")
             color: Theme.textSecondary; Layout.fillWidth: true
         }
         Repeater {
@@ -317,7 +320,7 @@ PageFrame {
                 model: page.wizard.finished ? page.wizard.summary : []
                 UiText { required property string modelData; text: "• " + modelData; Layout.fillWidth: true; wrapMode: Text.WordWrap }
             }
-            UiText { text: qsTr("Each result is what the tool stated, not a verdict from ZeroDay Scanner."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true }
+            UiText { text: qsTr("Each result is what the tool stated, not a verdict from WinWarden."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true }
         }
         AppButton {
             visible: page.wizard.active
@@ -325,6 +328,46 @@ PageFrame {
             text: page.wizard.finished ? qsTr("Close guided repair") : qsTr("Leave guided repair"); size: "sm"
             enabled: !(page.health.running && page.wizard.currentState === "running")
             onClicked: page.health.wizardClose()
+        }
+    }
+    Panel {
+        objectName: "imageBackupPanel"
+        Layout.fillWidth: true
+        UiText { text: qsTr("Windows image backup"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }
+        UiText {
+            Layout.fillWidth: true; color: Theme.textSecondary
+            text: qsTr("Create a one-time VSS copy backup of the volumes Windows marks critical. Choose a different writable drive. Recovery uses Windows Recovery Environment; restore has not been acceptance-tested in this build.")
+        }
+        Flow {
+            Layout.fillWidth: true; spacing: Theme.spacing8
+            AppComboBox {
+                id: backupDrive
+                label: qsTr("Backup destination")
+                width: Theme.commandWidth
+                model: page.backup.targets.map(item => item.drive + " · " + (item.name || qsTr("Drive")) + " · " + Format.bytes(item.free) + qsTr(" free"))
+                enabled: !page.backup.running && page.backup.targets.length > 0
+                onActivated: page.backupTarget = page.backup.targets[currentIndex].drive
+            }
+            AppButton { text: qsTr("Refresh drives"); iconName: "refresh-cw"; enabled: !page.backup.running; onClicked: page.backup.refreshTargets() }
+            AppButton {
+                objectName: "createImageBackup"; text: page.backup.running ? qsTr("Backup running") : qsTr("Review image backup…")
+                iconName: "hard-drive"; variant: "primary"
+                enabled: page.backupTarget !== "" && !page.backup.running
+                onClicked: {
+                    page.backupDescription = page.backup.describe(page.backupTarget)
+                    if (page.backupDescription.ok) backupConfirm.open(); else page.app.notify(page.backupDescription.message)
+                }
+            }
+        }
+        InlineBanner { Layout.fillWidth: true; visible: !page.backup.elevated; kind: "warning"; text: qsTr("Administrator mode is required to create the backup.") }
+        InlineBanner { Layout.fillWidth: true; visible: page.backup.targets.length === 0; kind: "warning"; text: qsTr("No separate writable destination drive is available.") }
+        UiText { Layout.fillWidth: true; text: page.backup.status; color: Theme.textSecondary }
+        ListView {
+            visible: page.backup.logLines.length > 0
+            Layout.fillWidth: true; Layout.preferredHeight: Theme.shortTableHeight
+            model: page.backup.logLines; clip: true
+            ScrollBar.vertical: AppScrollBar {}
+            delegate: UiText { required property string modelData; width: ListView.view.width; text: modelData; mono: true; font.pixelSize: Theme.caption; wrapMode: Text.WrapAnywhere }
         }
     }
     Panel {
@@ -366,5 +409,24 @@ PageFrame {
         id: repairDialog
         health: page.health
         onStarted: message => page.app.notify(message)
+    }
+    ConfirmDialog {
+        id: backupConfirm
+        title: qsTr("Create a Windows image backup?")
+        message: page.backupDescription.message || ""
+        confirmText: qsTr("Start image backup")
+        variant: "primary"
+        canConfirm: backupAck.checked
+        UiText { text: page.backupDescription.command || ""; mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
+        AppCheckBox {
+            id: backupAck
+            text: qsTr("I selected the destination and understand recovery has not been tested in this build.")
+            Layout.fillWidth: true
+        }
+        onOpened: backupAck.checked = false
+        onConfirmed: {
+            const result = page.backup.start(page.backupTarget, page.backupDescription.command)
+            page.app.notify(result.message)
+        }
     }
 }

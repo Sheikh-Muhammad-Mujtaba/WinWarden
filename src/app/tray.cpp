@@ -1,11 +1,14 @@
 #include "app/tray.hpp"
 
+#include "app/brand_icon.hpp"
 #include "app/job_runner.hpp"
 #include "app/notifications.hpp"
 #include "app/scan_controller.hpp"
 
 #include <QCoreApplication>
+#include <QGuiApplication>
 #include <QIcon>
+#include <QStyleHints>
 #include <QMetaObject>
 
 namespace zeroday {
@@ -14,8 +17,9 @@ TrayController::TrayController(ScanController& scanner, QObject* rootWindow, QOb
     : QObject(parent), scanner_(scanner), root_(rootWindow), window_(qobject_cast<QWindow*>(rootWindow)) {
     auto& notices = scanner_.notificationCenter();
     auto* jobs = qobject_cast<JobRunner*>(scanner_.jobs());
-    icon_.setIcon(QIcon(QStringLiteral(":/brand/zeroday.ico")));
-    menu_.addAction(tr("Open ZeroDay Scanner"), this, &TrayController::showWindow);
+    icon_.setIcon(QIcon(brandIconPath()));
+    connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, [this] { icon_.setIcon(QIcon(brandIconPath())); });
+    menu_.addAction(tr("Open WinWarden"), this, &TrayController::showWindow);
     menu_.addAction(tr("Start quick scan"), this, [this, jobs] {
         if (jobs) jobs->startProfile(QStringLiteral("quick"), {});
     });
@@ -25,7 +29,13 @@ TrayController::TrayController(ScanController& scanner, QObject* rootWindow, QOb
         // A running Windows repair cannot be safely stopped, so the app does not quit under it.
         if (scanner_.maintenanceController().repairRunning()) {
             icon_.showMessage(tr("A repair is running"),
-                              tr("ZeroDay Scanner stays open until the Windows repair finishes, because it cannot be safely stopped."),
+                              tr("WinWarden stays open until the Windows repair finishes, because it cannot be safely stopped."),
+                              QSystemTrayIcon::Warning);
+            return;
+        }
+        if (scanner_.backup()->property("running").toBool()) {
+            icon_.showMessage(tr("A backup is running"),
+                              tr("WinWarden stays open until Windows finishes the image backup."),
                               QSystemTrayIcon::Warning);
             return;
         }
@@ -53,7 +63,7 @@ TrayController::TrayController(ScanController& scanner, QObject* rootWindow, QOb
             if (visible || told_about_tray_ || !notices.closeToTray()) return;
             told_about_tray_ = true;
             last_link_.clear();
-            icon_.showMessage(tr("Still running"), tr("ZeroDay Scanner keeps running in the notification area. "
+            icon_.showMessage(tr("Still running"), tr("WinWarden keeps running in the notification area. "
                                                       "Right-click the icon to open it or quit."),
                               QSystemTrayIcon::Information);
         });
@@ -77,7 +87,7 @@ void TrayController::refreshTooltip() {
     const auto* jobs = qobject_cast<JobRunner*>(scanner_.jobs());
     const int running = jobs ? (jobs->current().isEmpty() ? 0 : 1) + jobs->queued() : 0;
     const int unread = scanner_.notificationCenter().unread();
-    QString text = tr("ZeroDay Scanner");
+    QString text = tr("WinWarden");
     text += running ? tr(" — %1 check(s) running or waiting").arg(running) : tr(" — idle");
     if (unread) text += tr(" — %1 unread notification(s)").arg(unread);
     icon_.setToolTip(text);

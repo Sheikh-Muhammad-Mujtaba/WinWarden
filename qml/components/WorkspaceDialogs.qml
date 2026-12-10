@@ -99,7 +99,7 @@ Item {
     ConfirmDialog {
         id: lookup; objectName: "virusTotalDialog"
         title: qsTr("Look up this hash on VirusTotal?")
-        message: qsTr("This opens virustotal.com in your web browser. Your browser sends the SHA-256 below to VirusTotal; ZeroDay Scanner itself does not contact VirusTotal or upload the file. A clean result there is useful context, not proof that a file is safe.")
+        message: qsTr("This opens virustotal.com in your web browser. Your browser sends the SHA-256 below to VirusTotal; WinWarden itself does not contact VirusTotal or upload the file. A clean result there is useful context, not proof that a file is safe.")
         confirmText: qsTr("Open in browser"); variant: "primary"
         canConfirm: /^[a-f0-9]{64}$/.test(root.virusTotalHash)
         UiText { text: root.virusTotalHash; mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }

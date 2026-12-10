@@ -22,6 +22,7 @@
 #include "app/schedule_controller.hpp"
 #include "app/watch_controller.hpp"
 #include "app/maintenance_controller.hpp"
+#include "app/backup_controller.hpp"
 #include "app/startup_entry.hpp"
 
 #include <QAbstractListModel>
@@ -119,7 +120,8 @@ public:
         TrustedRole,
         TrustedUtcRole,
         TrustNoteRole,
-        TrustConflictRole
+        TrustConflictRole,
+        ScanIdRole
     };
 
     explicit FindingModel(QObject* parent = nullptr);
@@ -273,6 +275,7 @@ class ScanController final : public QObject {
     Q_PROPERTY(QObject* schedules READ schedules CONSTANT)
     Q_PROPERTY(QObject* watch READ watch CONSTANT)
     Q_PROPERTY(QObject* maintenance READ maintenance CONSTANT)
+    Q_PROPERTY(QObject* backup READ backup CONSTANT)
     Q_PROPERTY(QObject* startup READ startup CONSTANT)
     Q_PROPERTY(bool darkTheme READ darkTheme WRITE setDarkTheme NOTIFY themeChanged)
 
@@ -320,6 +323,7 @@ public:
     [[nodiscard]] QObject* startup() { return &startup_; }
     [[nodiscard]] QObject* watch() { return &watch_; }
     [[nodiscard]] QObject* maintenance() { return &maintenance_; }
+    [[nodiscard]] QObject* backup() { return &backup_; }
     MaintenanceController& maintenanceController() { return maintenance_; }
     WatchController& watchController() { return watch_; }
     ScheduleController& scheduleController() { return schedules_; }
@@ -333,6 +337,10 @@ public:
     // Sets the target and starts an inventory; false when it could not start.
     bool startScanAt(const QString& root, bool full_hash = false);
     Q_INVOKABLE void cancelScan();
+    // Quit: asks every background task (scans, checks, measurements, removal batches) to stop
+    // at its next safe point so the process can end. A running Windows repair is left alone;
+    // the window and tray refuse to quit while one runs.
+    void requestShutdown();
     Q_INVOKABLE void ignoreFinding(const QString& finding_id, bool ignored = true);
     Q_INVOKABLE void refreshNetworkSnapshot();
 
@@ -393,6 +401,7 @@ private:
     StartupController startup_;
     WatchController watch_;
     MaintenanceController maintenance_;
+    BackupController backup_;
     quint64 scan_review_findings_ = 0, scan_known_malicious_ = 0;
     QPointer<QThread> scan_thread_;
     QPointer<FileScanWorker> worker_;

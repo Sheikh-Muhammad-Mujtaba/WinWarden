@@ -1,7 +1,7 @@
 # Offline known-malicious package list (PLAN.md section 10)
 #
 # as-of: 2026-11-10
-# source: ZeroDay Scanner synthetic test entries (no third-party data)
+# source: WinWarden synthetic test entries (no third-party data)
 # license: CC0-1.0 (project-authored; contains no real-world advisory data)
 # synthetic: true
 #

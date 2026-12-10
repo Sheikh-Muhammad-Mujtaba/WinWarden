@@ -20,8 +20,10 @@ struct Exclusions {
     std::uint64_t minimum_bytes{kDefaultMinimumBytes};
 };
 
-enum class Reason { none, empty, too_small, secret, dependency_tree, code_project, tool_data };
-constexpr std::size_t kReasonCount = 7;
+// `installed_program`: Windows, Program Files, ProgramData and installed apps' folders;
+// always skipped, whatever the rules say (protect::Exclusions).
+enum class Reason { none, empty, too_small, secret, dependency_tree, code_project, tool_data, installed_program };
+constexpr std::size_t kReasonCount = 8;
 
 [[nodiscard]] std::string_view reason_label(Reason reason);
 

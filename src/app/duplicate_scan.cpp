@@ -167,12 +167,19 @@ DuplicateScanResult runDuplicateScan(const DuplicateScanOptions& options, const 
     DWORD oldMode = 0;
     SetThreadErrorMode(SEM_FAILCRITICALERRORS, &oldMode);
 #endif
+    QStringList neverProject;
+    for (const auto& folder : options.neverProjectFolders) neverProject << QDir::cleanPath(QDir::fromNativeSeparators(folder));
     // 1. List metadata. Excluded folders are never entered.
     for (const auto& rootInput : options.roots) {
         auto cleanRoot = QDir::cleanPath(QDir::fromNativeSeparators(rootInput));
         if (cleanRoot.size() == 2 && cleanRoot[1] == u':') cleanRoot += u'/';
         const bool useIds = hasStableFileIds(cleanRoot);
         const auto serial = volumeSerial(cleanRoot);
+        if (options.protectedLocations.folder_reason(cleanRoot.toStdString())) {
+            ++result.excluded[static_cast<std::size_t>(dupes::Reason::installed_program)];
+            problem(cleanRoot, QStringLiteral("Windows or an installed program's folder: never checked for duplicates"));
+            continue;
+        }
         std::vector<Pending> stack{{cleanRoot, isDriveRoot(cleanRoot)}};
         while (!stack.empty() && !cancel) {
             const auto current = std::move(stack.back());
@@ -189,7 +196,10 @@ DuplicateScanResult runDuplicateScan(const DuplicateScanOptions& options, const 
                 ++result.unreadableFolders;
                 problem(current.path, QString::fromStdString(reason) + QStringLiteral(": partly checked"));
             }
-            if (rules.code_projects && std::any_of(items.begin(), items.end(), [](const DirItem& item) {
+            // A stray package.json in the home folder (left by `npm install` there) must not turn the
+            // whole profile into one "code project": drive roots, Users and the profile never are.
+            const bool canBeProject = !current.driveRoot && !neverProject.contains(QDir::cleanPath(current.path), Qt::CaseInsensitive);
+            if (rules.code_projects && canBeProject && std::any_of(items.begin(), items.end(), [](const DirItem& item) {
                     return dupes::is_project_marker(item.name.toStdString(), item.directory);
                 })) {
                 ++result.excluded[static_cast<std::size_t>(dupes::Reason::code_project)];
@@ -202,9 +212,25 @@ DuplicateScanResult runDuplicateScan(const DuplicateScanOptions& options, const 
             for (const auto& item : items) {
                 if (item.directory) {
                     if (item.link || (item.cloud && item.recallOnOpen)) { ++result.linksSkipped; continue; }
+                    const auto childPath = joinPath(current.path, item.name);
+                    if (options.protectedLocations.folder_reason(QDir::fromNativeSeparators(childPath).toStdString())) {
+                        ++result.excluded[static_cast<std::size_t>(dupes::Reason::installed_program)];
+                        continue;
+                    }
+                    // Hidden folders in the profile (.cache, .local, .claude, .gemini, ...) are app and tool
+                    // data, like AppData: their copies are what those apps expect, not waste.
+                    if (rules.tool_data && item.name.startsWith(u'.') &&
+                        options.neverProjectFolders.contains(QDir::cleanPath(QDir::fromNativeSeparators(current.path)), Qt::CaseInsensitive)) {
+                        ++result.excluded[static_cast<std::size_t>(dupes::Reason::tool_data)];
+                        continue;
+                    }
                     const auto excluded = dupes::exclude_folder(item.name.toStdString(), current.driveRoot, rules);
                     if (excluded != dupes::Reason::none) { ++result.excluded[static_cast<std::size_t>(excluded)]; continue; }
-                    stack.push_back({joinPath(current.path, item.name), false});
+                    stack.push_back({childPath, false});
+                    continue;
+                }
+                if (current.driveRoot && protect::drive_root_system_file(item.name.toStdString())) {
+                    ++result.excluded[static_cast<std::size_t>(dupes::Reason::installed_program)];
                     continue;
                 }
                 ++result.filesListed;

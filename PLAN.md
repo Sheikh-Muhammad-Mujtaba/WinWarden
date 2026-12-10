@@ -1777,6 +1777,82 @@ defect in tray or window code; with `QT_QPA_PLATFORM_PLUGIN_PATH` pointing at th
 Not verified: see docs/VERIFICATION.md (snap layouts flyout, Aero Snap by drag, multi-monitor DPI moves,
 maximized insets and auto-hide taskbar on real displays, Windows 10 vs 11 shadow and corners, screen reader).
 
+### M25 — Accessible selection and review workflows
+
+**Status 2026-11-25: implementation in progress on `feat/m25-ux-safety-workflows`.**
+
+The main window asks on every close whether to keep the app running in the
+notification area or quit; the background choice is hidden when no tray is
+available. A running Windows repair continues to refuse window and tray quit.
+Batch membership uses square checkboxes in scan customization, finding trust,
+storage, duplicate, cleanup, dependency and leftover rows. Switches remain only
+for persistent binary settings. Saved scans add outcome filters and stable
+newest, oldest and finding-count ordering.
+
+Implemented 2026-11-25: the file inventory hierarchy is a bounded C++ tree model
+with a virtualized Qt Quick `TreeView`; QML neither walks the filesystem nor
+constructs the tree. Findings carry stored scan identifiers and can be scoped to
+the loaded saved scan or the current scan.
+
+### M26 — Windows image backup
+
+**Status 2026-11-25: implemented with synthetic policy tests; real backup and recovery not run.**
+
+The one-time, user-started Windows image backup uses a dedicated controller. The command is a fixed allow-list entry using
+the absolute System32 `wbadmin.exe`; include all critical volumes, create a VSS
+copy backup, require administrator mode and a destination that is not one of the
+backed-up volumes, and show the exact destination, required free-space caveat and
+WinRE recovery path in a confirmation. Stream and retain the tool's own output.
+Never schedule it, never choose a destination, never run it from a cleaner, and
+never describe it as an instant snapshot or as a replacement for tested restore.
+Destination and command tests use synthetic inputs. At the owner's direction,
+disposable-VM acceptance is not a delivery gate; the UI permanently discloses
+that no restore drill has been completed, and no real backup was run in development.
+
+### M27 — Protected locations, cache types and layout fixes
+
+**Status 2026-12-10: implemented on `feat/m25-ux-safety-workflows` with synthetic
+tests; not yet run against real drives.**
+
+Owner request 2026-12-10: space scans must not list Windows or installed-program
+files, so they cannot be removed by accident.
+
+- `src/core/protected_locations.*` (portable): drive-root Windows/program/system
+  folders and files, cache folder names, and an `Exclusions` set that refuses
+  broad roots (a drive root, Users, the profile, Desktop/Documents/Downloads).
+- `src/platform/scan_exclusions.*`: the PC's Windows, Program Files (all),
+  ProgramData, `%LOCALAPPDATA%\Programs`, WindowsApps and every install location
+  from the uninstall registry (read only).
+- Storage usage and Duplicates never enter those folders, refuse a start inside
+  one, and report them as "not scanned", never as measured or clean.
+- Storage usage: Caches and temporary files and Logs types, sort (size, oldest,
+  newest, name) and minimum-size filters over the bounded largest-file lists, and
+  a read-only Empty folders list (no removal: not an owner-approved source).
+- Leftovers: migration 012 `installed_apps_seen` stores display names, publishers
+  and dates (no paths). A name seen earlier and no longer installed fills
+  `known_uninstalled` (high confidence). An empty uninstall read never marks apps
+  gone; users can clear the history from the page.
+- Cleanup catalog version 2 (60 rules): researched additions from Windows Disk
+  Cleanup categories and other cleaners. System locations in `%WINDIR%` stay
+  report-only with Settings guidance.
+- Layout: deterministic Badge sizing, collapsed-sidebar padding, grouped button
+  icon/label, single-line label metrics; the layout test now fails on overlapping
+  items and items spilling out of a row once a frame has rendered.
+
+- Quit (owner report 2026-12-10: the process stayed alive after Quit): the close
+  dialog calls `Qt.quit()`, `aboutToQuit` cancels every controller, and a detached
+  watchdog ends the process 8 seconds after the event loop if worker threads have
+  not stopped. Repairs and image backups still refuse Quit first.
+
+- Duplicates (owner's C: run, 2026-12-10): a `package.json` in the profile made the
+  whole profile a "code project". `DuplicateScanOptions::neverProjectFolders` (the
+  profile and Users) and drive roots are never projects; hidden folders directly in
+  the profile are tool data.
+
+Not done: real-drive acceptance of the exclusion list, verification of the
+unverified cache rules on PCs that have those apps, and a duplicate-scan
+integration test with a synthetic protected folder.
+
 ### Decisions recorded 2026-11-09
 
 1. Batch removal is allowed with a confirmation popup; Recycle Bin by default,
@@ -1856,6 +1932,16 @@ scheduled or automatic deletion, and running repair tools without a user click.
 ## Desktop interface redesign (2026-11-07)
 
 The seven-page Qt Quick interface now uses a shared ink/teal theme, bundled IBM Plex Sans, Lucide vectors, responsive sidebar and command palette. Searchable/sortable file and finding views, cooperative inventory pause, reduced-motion/start-paused preferences, and confirmed verified vault-copy deletion are implemented. Existing collectors and evidence boundaries are preserved. See CHANGELOG-UI.md and docs/UI_VERIFICATION.md for the redesign scope and acceptance results.
+
+## Professional interface system refresh (2026-11-25)
+
+The current 17-page interface has a documented evidence-first design system in
+`DESIGN.md` and `design-system/zeroday-scanner/MASTER.md`. Shared QML tokens,
+panels, page headers, statistic cards, the sidebar and Dashboard now use quieter
+neutral evidence surfaces with teal reserved for selection, primary actions and
+keyboard focus. IBM Plex Sans, the original brand assets, both themes, compact
+density, reduced motion and existing feature flows remain unchanged. This is a
+visual hierarchy and accessibility refinement, not a new scanner capability.
 
 ## Windows distribution (2026-11-08)
 

@@ -12,8 +12,8 @@
 // "largest" lists, not by the number of files.
 namespace zeroday::storage {
 
-enum class Category { videos, images, audio, archives, installers, disk_images, documents, code, executables, system, other };
-constexpr std::size_t kCategoryCount = 11;
+enum class Category { videos, images, audio, archives, installers, disk_images, documents, code, executables, cache, logs, system, other };
+constexpr std::size_t kCategoryCount = 13;
 
 enum class Bucket { tiny, small, medium, large, huge };
 constexpr std::size_t kBucketCount = 5;
@@ -23,9 +23,11 @@ constexpr std::size_t kBucketCount = 5;
 [[nodiscard]] std::string_view bucket_label(Bucket bucket);
 // Lower-case extension including the dot (".mp4"), or empty.
 [[nodiscard]] std::string extension_of(std::string_view file_name);
-// Categories come from extensions only. `in_downloads`: the file sits under a
-// Downloads folder (installers); `system_location`: under Windows system folders.
-[[nodiscard]] Category categorize(std::string_view file_name, bool in_downloads, bool system_location);
+// Categories come from extensions and the folder a file sits in. `in_downloads`: under a
+// Downloads folder (installers); `system_location`: under Windows system folders;
+// `cache_location`: under a cache or temp folder ("Cache", "GPUCache", "Temp", ...).
+[[nodiscard]] Category categorize(std::string_view file_name, bool in_downloads, bool system_location,
+                                  bool cache_location = false);
 [[nodiscard]] Bucket bucket_for(std::uint64_t logical_bytes);
 
 constexpr std::uint32_t kNoFolder = 0xFFFFFFFFu;
@@ -52,11 +54,19 @@ struct Folder {
     std::uint64_t direct_files{0};
     std::uint64_t direct_small_files{0};  // tiny and small buckets, this folder only
     std::uint32_t depth{0};
+    // Entries here or below that were not counted (links, protected or unreadable folders);
+    // a folder with any is never reported as empty.
+    std::uint64_t uncounted{0};
 };
 
 struct Problem {
     std::string path;
     std::string reason;
+};
+
+struct Skipped {
+    std::string path;
+    std::string reason;  // protect::reason_label text
 };
 
 struct Summary {
@@ -69,6 +79,9 @@ struct Summary {
     std::uint64_t placeholder_logical_bytes{0};
     std::uint64_t links_skipped{0};  // junctions, symlinks and other reparse points not followed
     std::uint64_t unreadable_folders{0};
+    // Windows, installed programs and system data: never entered, never listed, not counted.
+    std::uint64_t protected_folders_skipped{0};
+    std::uint64_t protected_files_skipped{0};
     bool cancelled{false};
     [[nodiscard]] bool complete() const { return !cancelled && unreadable_folders == 0; }
 };
@@ -97,7 +110,17 @@ public:
     void add_file(std::uint32_t folder, std::string_view name, std::uint64_t logical_bytes, std::uint64_t on_disk_bytes,
                   std::int64_t modified_unix, Category category, std::uint64_t file_id = 0, bool placeholder = false);
     void add_unreadable(std::uint32_t folder, std::string_view reason);
-    void add_skipped_link() { ++summary_.links_skipped; }
+    void add_skipped_link(std::uint32_t folder = kNoFolder) {
+        ++summary_.links_skipped;
+        if (folder != kNoFolder) ++folders_.at(folder).uncounted;
+    }
+    // A protected folder that was not entered, or a protected file that was not counted.
+    void add_protected_folder(std::uint32_t parent, std::string_view name, std::string_view reason);
+    void add_protected_file(std::uint32_t folder = kNoFolder) {
+        ++summary_.protected_files_skipped;
+        if (folder != kNoFolder) ++folders_.at(folder).uncounted;
+    }
+    [[nodiscard]] const std::vector<Skipped>& protected_skipped() const { return skipped_; }
     void set_cancelled() { summary_.cancelled = true; }
     // Adds each folder's totals to its ancestors. Call once, after the walk.
     void finish();
@@ -115,6 +138,9 @@ public:
     // All folders, largest first, limited to `limit`; the root is excluded.
     [[nodiscard]] std::vector<std::uint32_t> largest_folders(std::size_t limit) const;
     [[nodiscard]] std::vector<std::uint32_t> most_small_files(std::size_t limit) const;
+    // Folders with no files anywhere below them and nothing left uncounted, outermost only
+    // (an empty folder inside another empty folder is not listed twice). Root excluded.
+    [[nodiscard]] std::vector<std::uint32_t> empty_folders(std::size_t limit) const;
     [[nodiscard]] const std::vector<Problem>& problems() const { return problems_; }
 
 private:
@@ -127,6 +153,7 @@ private:
     };
     std::vector<Folder> folders_;
     std::vector<Problem> problems_;
+    std::vector<Skipped> skipped_;
     Summary summary_;
     IdSet ids_;
     Heap top_;
