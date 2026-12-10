@@ -7,6 +7,13 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- The taskbar-theme check that picks the light or dark tray and window icon read a
+  wrong registry path (lost backslash escapes), so it always chose the dark-taskbar
+  icon. The compiler warning C4129 pointed at it.
+- README screenshots show the WinWarden branding.
+
 ## [0.3.0] - 2026-12-10
 
 ### Renamed
