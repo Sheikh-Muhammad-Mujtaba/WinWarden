@@ -7,6 +7,7 @@
 #include "platform/dir_listing.hpp"
 #include "platform/storage_walk.hpp"
 #include "app/leftover_scan.hpp"
+#include "app/duplicate_scan.hpp"
 #include "platform/collectors.hpp"
 #include "platform/local_paths.hpp"
 #include "response/response_service.hpp"
@@ -983,6 +984,32 @@ int main(int argc, char** argv) {
             zeroday::walkStorage(tree, parentOnly, stop, {}, exclusions);
             check(parentOnly.empty_folders(10).size() == 1, "Empty-folder list is stable");
             QDir(tree).removeRecursively();
+        }
+        {
+            // Duplicates: a stray package.json in a home folder must not hide the whole profile,
+            // and a copy inside a protected install folder is never listed.
+            const auto home = root + "/dupe-home";
+            const QByteArray payload(128 * 1024, 'q');
+            write(home + "/package.json", "{}");
+            write(home + "/Documents/report.pdf", payload);
+            write(home + "/Downloads/report (1).pdf", payload);
+            write(home + "/Apps/Tool/report.pdf", payload);
+            write(home + "/.toolcache/report.pdf", payload);
+            zeroday::DuplicateScanOptions options;
+            options.roots = {home};
+            options.protectedLocations.add(QDir::fromNativeSeparators(home + "/Apps/Tool").toStdString(),
+                                           zeroday::protect::Reason::installed_program);
+            std::atomic_bool stop{false};
+            const auto blocked = zeroday::runDuplicateScan(options, stop);
+            check(blocked.groups.isEmpty() && blocked.excluded[static_cast<std::size_t>(zeroday::dupes::Reason::code_project)] == 1,
+                  "Without the profile rule a stray package.json hides the folder");
+            options.neverProjectFolders = {home};
+            const auto found = zeroday::runDuplicateScan(options, stop);
+            check(found.groups.size() == 1 && found.groups.first().copies.size() == 2,
+                  "Home folder with a package.json is still compared; protected copy left out");
+            check(found.excluded[static_cast<std::size_t>(zeroday::dupes::Reason::installed_program)] == 1, "Install folder counted as skipped");
+            check(found.excluded[static_cast<std::size_t>(zeroday::dupes::Reason::tool_data)] == 1, "Hidden profile tool folder skipped as tool data");
+            QDir(home).removeRecursively();
         }
         {
             // Installed-app history: an app seen earlier and gone now is reported once, then cleared.

@@ -92,7 +92,7 @@ PageFrame {
             UiText { text: qsTr("What was not checked is not clean. Items not offered are counted, not listed."); color: Theme.textSecondary; Layout.fillWidth: true }
             Repeater {
                 model: page.leftovers.coverage
-                UiText { required property var modelData; text: "%1: %2 %3".arg(modelData.label).arg(Format.count(modelData.count)).arg(modelData.unit); color: modelData.kind === "gap" ? Theme.warning : Theme.textSecondary; Layout.fillWidth: true }
+                UiText { required property var modelData; text: "%1: %2 %3".arg(modelData.label).arg(Format.count(modelData.count)).arg(Format.unit(modelData.count, modelData.unit)); color: modelData.kind === "gap" ? Theme.warning : Theme.textSecondary; Layout.fillWidth: true }
             }
             Repeater {
                 model: page.leftovers.summary.gaps

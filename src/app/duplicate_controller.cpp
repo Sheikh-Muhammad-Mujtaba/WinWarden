@@ -252,10 +252,11 @@ bool DuplicateController::start(const QStringList& requested) {
     done_ = total_ = 0;
     phase_ = tr("Listing");
     status_ = tr("Looking for duplicates…");
-    DuplicateScanOptions options{roots, rules_, {}, database_, ui_ ? ui_->reuseHashes() : true,
+    DuplicateScanOptions options{roots, rules_, {}, {}, database_, ui_ ? ui_->reuseHashes() : true,
                                  ui_ ? static_cast<unsigned>(ui_->maxHashWorkers()) : 0u};
     auto* worker = QThread::create([this, options]() mutable {
         options.protectedLocations = systemScanExclusions();
+        options.neverProjectFolders = {QDir::homePath(), QDir::cleanPath(QDir::homePath() + QStringLiteral("/.."))};
         auto result = runDuplicateScan(options, cancel_, [this](const QString& phase, quint64 done, quint64 total) {
             QMetaObject::invokeMethod(this, [this, phase, done, total] {
                 phase_ = phase; done_ = done; total_ = total;

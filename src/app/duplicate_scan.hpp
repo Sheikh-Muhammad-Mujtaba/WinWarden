@@ -14,6 +14,9 @@ struct DuplicateScanOptions {
     QStringList roots;           // folders or drive roots, already validated as local
     dupes::Exclusions rules;
     protect::Exclusions protectedLocations;  // never entered, whatever `rules` say
+    // Folders never skipped as a "code project" even when they hold a project file
+    // (the user profile and the Users folder; drive roots are never projects either).
+    QStringList neverProjectFolders;
     QString database;            // hash cache and open findings; empty = none
     bool reuseHashes = true;
     unsigned maxWorkers = 0;     // 0 = automatic (resource plan)

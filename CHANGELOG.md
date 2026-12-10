@@ -30,6 +30,12 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ### Fixed
 
+- Duplicates skipped the whole user profile when it held a stray `package.json`
+  (left by running `npm install` in the home folder), treating it as one code
+  project. Drive roots, the Users folder and the profile are never code projects
+  now. Hidden tool folders directly in the profile (`.cache`, `.local`, `.claude`,
+  ...) are skipped as tool data, like AppData. Coverage lines say "1 folder", not
+  "1 folders".
 - Quit now ends the whole app. Choosing Quit in the close dialog only closed the
   window, and shutdown then waited without limit for background work, so
   `zeroday_scanner.exe` could keep running with no window. Quit now asks every

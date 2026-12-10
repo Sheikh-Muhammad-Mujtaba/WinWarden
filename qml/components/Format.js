@@ -13,3 +13,5 @@ function moduleName(configuration) { try { var c = JSON.parse(configuration); re
 
 // Show Windows paths with backslashes (C:\Users) instead of Qt's internal forward slashes.
 function nativePath(path) { var text = String(path || ""); return Qt.platform.os === "windows" && /^[A-Za-z]:[\\/]/.test(text) ? text.replace(/\//g, "\\") : text; }
+// "1 folders" -> "1 folder": coverage units arrive as English plurals ending in "s".
+function unit(n, plural) { return Number(n) === 1 && String(plural).endsWith("s") ? String(plural).slice(0, -1) : plural; }

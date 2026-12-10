@@ -1844,6 +1844,11 @@ files, so they cannot be removed by accident.
   watchdog ends the process 8 seconds after the event loop if worker threads have
   not stopped. Repairs and image backups still refuse Quit first.
 
+- Duplicates (owner's C: run, 2026-12-10): a `package.json` in the profile made the
+  whole profile a "code project". `DuplicateScanOptions::neverProjectFolders` (the
+  profile and Users) and drive roots are never projects; hidden folders directly in
+  the profile are tool data.
+
 Not done: real-drive acceptance of the exclusion list, verification of the
 unverified cache rules on PCs that have those apps, and a duplicate-scan
 integration test with a synthetic protected folder.
