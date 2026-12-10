@@ -271,9 +271,10 @@ if(ZERODAY_BUILD_GUI)
         if(MSVC)
             target_compile_options(zeroday_backend_tests PRIVATE /utf-8)
         endif()
+        # About 60 s on the development PC; shared CI runners are slower.
         add_test(NAME backend_synthetic_fixtures COMMAND zeroday_backend_tests)
         set_tests_properties(backend_synthetic_fixtures PROPERTIES
-            ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>" TIMEOUT 60)
+            ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>" TIMEOUT 180)
         target_include_directories(zeroday_ui_tests PRIVATE src)
         target_link_libraries(zeroday_ui_tests PRIVATE zeroday_backend Qt6::Core Qt6::Gui
             Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Sql)
