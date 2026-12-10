@@ -904,11 +904,11 @@ This is a tested Windows development build, not a production-certified antivirus
   Visual Studio environment copied `dxcompiler.dll`, `dxil.dll`, and
   `vc_redist.x64.exe`.
 - SQLite runtime bootstrap: passed. The app-created database at
-  `C:\Users\dell\AppData\Local\ZeroDayScanner\ZeroDayScanner\zeroday.sqlite3`
+  `%LOCALAPPDATA%\ZeroDayScanner\ZeroDayScanner\zeroday.sqlite3`
   reports `user_version=1` and contains the expected migration tables.
 - SQLite migration and constraint tests: all 12 passed using existing Python in
   Kali WSL, including repeated-hash scan history and persisted extension statistics.
-  Command: `wsl -d kali-linux --exec python3 /mnt/c/Users/dell/Downloads/ctf/zeroday_scanner/tests/test_schema.py`.
+  Command: `wsl -d kali-linux --exec python3 /mnt/<drive>/<checkout>/tests/test_schema.py`.
 - Git whitespace/patch check: passed with `git diff --check` on the initialized
   source files. Git repository initialized on `main`; no commit or remote created.
 
