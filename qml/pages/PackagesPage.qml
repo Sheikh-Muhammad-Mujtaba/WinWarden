@@ -54,16 +54,24 @@ PageFrame {
         ToggleSwitch { objectName: "includeNpm"; Layout.fillWidth: true; text: qsTr("npm packages (node_modules) and project install scripts"); checked: page.scanner.includeNpm; enabled: !page.scanner.busy; onToggled: page.scanner.includeNpm = checked }
         ToggleSwitch { objectName: "includePython"; Layout.fillWidth: true; text: qsTr("Python packages (site-packages)"); checked: page.scanner.includePython; enabled: !page.scanner.busy; onToggled: page.scanner.includePython = checked }
         ToggleSwitch { objectName: "includeEditors"; Layout.fillWidth: true; text: qsTr("VS Code and Cursor extensions"); checked: page.scanner.includeEditors; enabled: !page.scanner.busy; onToggled: page.scanner.includeEditors = checked }
-        RowLayout {
-            Layout.fillWidth: true
-            AppButton {
-                objectName: "startPackages"; visible: !page.scanner.busy
-                text: qsTr("Start"); iconName: "play"; variant: "primary"
-                enabled: page.roots.length > 0
-                onClicked: if (!page.scanner.start(page.roots)) page.app.notify(page.scanner.status)
+        ColumnLayout {
+            Layout.fillWidth: true; spacing: Theme.spacing8
+            Flow {
+                Layout.fillWidth: true; spacing: Theme.spacing8
+                AppButton {
+                    objectName: "startPackages"; visible: !page.scanner.busy
+                    text: qsTr("Scan packages"); iconName: "play"; variant: "primary"
+                    enabled: page.roots.length > 0
+                    onClicked: if (!page.scanner.start(page.roots)) page.app.notify(page.scanner.status)
+                }
+                AppButton { visible: page.scanner.busy; text: qsTr("Stop"); iconName: "square"; onClicked: page.scanner.cancel() }
             }
-            AppButton { visible: page.scanner.busy; text: qsTr("Stop"); iconName: "square"; onClicked: page.scanner.cancel() }
-            UiText { text: page.scanner.busy ? page.scanner.progressText : page.scanner.status; color: Theme.textSecondary; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+            UiText {
+                text: page.scanner.busy ? page.scanner.progressText : page.scanner.status
+                color: Theme.textSecondary
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
         }
         ProgressBar { visible: page.scanner.busy; indeterminate: true; Layout.fillWidth: true; Accessible.name: qsTr("Package scan progress") }
         UiText {
@@ -86,7 +94,7 @@ PageFrame {
         visible: !page.scanner.hasResult && !page.scanner.busy
         Layout.fillWidth: true; iconName: "shield-check"
         title: qsTr("No package scan yet")
-        description: qsTr("Choose where to look and select Start. Results stay until you close the app; findings are also saved in the local database.")
+        description: qsTr("Choose where to look and select Scan packages. Results stay until you close the app; findings are also saved in the local database.")
     }
     ColumnLayout {
         objectName: "packageResults"

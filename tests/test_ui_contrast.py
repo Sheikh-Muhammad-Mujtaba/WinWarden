@@ -16,7 +16,8 @@ results = []
 for theme, index in [('Dark', 0), ('Light', 1)]:
     pairs = [(fg,bg) for fg in ('textPrimary','textSecondary','textMuted','accent','success','warning','danger','info')
              for bg in ('background','surface','surfaceRaised','surfaceHover')]
-    pairs += [('onAccent', bg) for bg in ('accent','accentHover','accentPressed')]
+    pairs += [('onAccent', 'accent')]
+    pairs += [('primaryContent', bg) for bg in ('primary','primaryHover','primaryPressed')]
     for fg,bg in pairs:
         a,b = sorted([luminance(tokens[fg][index]), luminance(tokens[bg][index])])
         contrast = (b+0.05)/(a+0.05)
@@ -24,7 +25,7 @@ for theme, index in [('Dark', 0), ('Light', 1)]:
         results.append((theme,fg,bg,contrast))
 
 out = ['# Theme contrast verification', '', 'Calculated from Theme.qml using WCAG sRGB relative luminance.',
-       'All 70 text pairs meet the 4.5:1 body-text threshold; large text also passes.', '',
+       f'All {len(results)} text pairs meet the 4.5:1 body-text threshold; large text also passes.', '',
        '| Theme | Foreground | Background | Ratio |', '|---|---|---|---:|']
 out += [f'| {t} | {fg} | {bg} | {c:.2f}:1 |' for t,fg,bg,c in results]
 (ROOT / 'docs/UI_CONTRAST.md').write_text('\n'.join(out)+'\n', encoding='utf-8')

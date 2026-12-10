@@ -1,7 +1,6 @@
 import QtQuick
-import QtQuick.Layouts
 import ".."
-RowLayout {
+Flow {
     id: root
     property var options: []
     property int currentIndex: 0

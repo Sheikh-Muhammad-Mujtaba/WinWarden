@@ -21,6 +21,7 @@
 #include "app/schedule_controller.hpp"
 #include "app/watch_controller.hpp"
 #include "app/maintenance_controller.hpp"
+#include "app/backup_controller.hpp"
 #include <QHash>
 #include <QDirIterator>
 #include "app/startup_entry.hpp"
@@ -2803,6 +2804,17 @@ int main(int argc, char** argv) {
           check(q.exec("INSERT INTO maintenance_runs(id,command_id,started_utc,state,outcome_kind) VALUES('ok','chkdsk_fix','2026-11-10','finished','scheduled_at_restart')"), "The schema accepts repair outcomes");
           check(!q.exec("INSERT INTO maintenance_runs(id,command_id,started_utc,state,outcome_kind) VALUES('bad','sfc_scan_now','2026-11-10','finished','fixed')"), "The schema still refuses 'fixed'"); }
         QDir(base).removeRecursively();
+    }
+    {
+        using zeroday::BackupController;
+        check(BackupController::targetProblem("C:", "C").contains("different"), "Image backup refuses the Windows system drive");
+        check(BackupController::targetProblem("not-a-drive", "C").contains("mounted"), "Image backup refuses free-text destinations");
+        check(BackupController::targetProblem("E:\\", "C").isEmpty(), "Image backup accepts a separate drive-letter target");
+        check(BackupController::commandText("E:\\") == "wbadmin.exe start backup -backupTarget:E: -allCritical -vssCopy -quiet",
+              "Image backup command is a fixed allow-listed vector shown for confirmation");
+        BackupController limited(false);
+        const auto refused = limited.start("E:", BackupController::commandText("E:"));
+        check(!refused.value("ok").toBool(), "Limited mode never launches Windows image backup");
     }
     std::cout << checks << " backend fixture assertions; " << failures << " failures.\n";
     return failures ? 1 : 0;

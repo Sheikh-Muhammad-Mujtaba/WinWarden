@@ -48,8 +48,8 @@ See [PLAN.md](PLAN.md), [docs/UPSTREAM_PARITY.md](docs/UPSTREAM_PARITY.md),
   before upgrades, and a per-machine installer that detects upgrades (M9).
 - Implemented: parallel hashing sized to the machine, faster folder listing,
   hash reuse for unchanged files and a lag-free findings list (M10, partial).
-- Implemented: notification bell, Windows pop-ups from a notification-area icon
-  and optional keep-running-when-closed (M11).
+- Implemented: notification bell, Windows pop-ups from a notification-area icon,
+  and an explicit close choice between background mode and quitting (M11/M25).
 - Implemented: self-contained HTML scan reports with system details, complete
   paths, coverage and actions, and an option to hide computer and user names (M12).
 - Implemented: Storage usage page with largest files and folders, totals by type
@@ -107,6 +107,20 @@ See [PLAN.md](PLAN.md), [docs/UPSTREAM_PARITY.md](docs/UPSTREAM_PARITY.md),
   snap-layouts hit test), header search box and fuzzy Ctrl+K command palette,
   Comfortable/Compact density, tighter spacing and type scale, backslash paths everywhere.
   Snap layouts, multi-monitor DPI moves and maximized insets are not yet checked by hand (M24).
+- Implemented: professional interface system refresh: a documented evidence-first
+  design direction, restrained ink/teal semantic tokens, stronger page hierarchy,
+  consistent status icon fields and a clearer saved-evidence Dashboard. It does
+  not add scan capabilities or change response safety boundaries.
+- Implemented: selection and review UX follow-up (M25): checkboxes now identify
+  items included in a batch while switches are reserved for on/off settings;
+  saved scans can be filtered by outcome and sorted by date or finding count;
+  closing asks whether to run in the notification area or quit.
+- Implemented: a virtualized directory tree derived in C++ from the bounded live
+  file preview, stored-scan identity filters on Findings, and a guarded one-time
+  Windows image-backup workflow using an absolute System32 tool, a separately
+  selected writable drive, administrator mode, exact-command confirmation and
+  streamed output. The command policy is synthetically tested; no real image or
+  recovery was run, so the UI states that restore is not tested.
 - Implemented: Windows packaging refresh (M6, Windows part): package version read from
   CMake, SQLite-only Qt SQL driver, `docs/THIRD_PARTY.md` shipped as
   `THIRD-PARTY-NOTICES.md` with a Start menu link. The setup compiles with Inno Setup but has

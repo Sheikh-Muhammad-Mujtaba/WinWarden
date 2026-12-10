@@ -6,7 +6,7 @@ Rectangle {
     id: root
     required property var app
     property bool collapsed: false
-    color: Theme.surface
+    color: Theme.sidebarSurface
     implicitWidth: collapsed ? Theme.sidebarRail : Theme.sidebar
     // Keeps the keyboard-focused item visible when the navigation list scrolls.
     function ensureVisible(item) {
@@ -24,10 +24,18 @@ Rectangle {
             Layout.fillWidth: true; Layout.fillHeight: true
             contentWidth: width; contentHeight: navColumn.implicitHeight
             clip: true; boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: AppScrollBar { policy: navList.contentHeight > navList.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+            ScrollBar.vertical: AppScrollBar {
+                id: navBar
+                objectName: "navigationScrollbar"
+                policy: navList.contentHeight > navList.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
+            }
             ColumnLayout {
                 id: navColumn
-                width: navList.width; spacing: Theme.spacing4
+                objectName: "navigationContent"
+                // Attached scrollbars overlay Flickable content in Qt Quick. Reserve
+                // the track width so focus, hover and selection never sit beneath it.
+                width: navList.width - (navBar.policy === ScrollBar.AlwaysOff ? 0 : navBar.width + Theme.spacing4)
+                spacing: Theme.spacing4
                 Repeater {
                     model: root.app.pages
                     ColumnLayout {
@@ -57,10 +65,11 @@ Rectangle {
         RowLayout {
             objectName: "sidebarFooter"
             Layout.fillWidth: true; Layout.preferredHeight: Theme.buttonLg
+            Layout.topMargin: Theme.spacing4
             AppIcon { name: root.app.storageReady ? "shield-check" : "triangle-alert"; color: root.app.storageReady ? Theme.success : Theme.warning; Layout.alignment: Qt.AlignHCenter }
             ColumnLayout {
                 visible: !root.collapsed; Layout.fillWidth: true; spacing: Theme.spacing4
-                UiText { text: root.app.busy ? qsTr("Operation in progress") : root.app.storageReady ? qsTr("Workspace ready") : qsTr("Storage unavailable"); font.pixelSize: Theme.caption; Layout.fillWidth: true }
+                UiText { text: root.app.busy ? qsTr("Operation in progress") : root.app.storageReady ? qsTr("Workspace ready") : qsTr("Storage unavailable"); font.pixelSize: Theme.caption; font.weight: Theme.medium; Layout.fillWidth: true }
                 UiText { text: qsTr("Local · v0.2.0-preview"); font.pixelSize: Theme.caption; color: Theme.textMuted; Layout.fillWidth: true }
             }
         }

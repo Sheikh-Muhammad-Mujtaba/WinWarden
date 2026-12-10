@@ -162,7 +162,7 @@ int main(int argc, char** argv) {
         check(pageOf(file) >= 0, QStringLiteral("Navigation lists %1").arg(QString::fromLatin1(file)));
     const QDir captures(QDir::current().filePath(QStringLiteral("redesign-%1pct").arg(qRound(window->devicePixelRatio()*100))));
     QDir().mkpath(captures.path());
-    const QList<QSize> sizes{{840,640},{899,700},{900,700},{999,700},{1000,700},{1280,800},{1400,900},{1600,1000}};
+    const QList<QSize> sizes{{840,640},{899,700},{900,700},{1119,700},{1120,700},{1280,800},{1400,900},{1600,1000}};
     auto* files = qobject_cast<zeroday::FileObservationModel*>(scanner.fileObservationModel());
     auto* findings = qobject_cast<zeroday::FindingModel*>(scanner.findingModel());
     auto* investigation = qobject_cast<zeroday::InvestigationController*>(scanner.investigation());
@@ -399,9 +399,12 @@ int main(int argc, char** argv) {
                     const auto top = viewport->mapToItem(window->contentItem(), QPointF());
                     check(top.y() >= 40 && top.y()+viewport->height() <= window->height(), scenario + " page clipped by shell");
                     auto* sidebar = window->findChild<QQuickItem*>("sidebar");
-                    check(sidebar && sidebar->property("collapsed").toBool() == (size.width() < 1000), scenario + " wrong sidebar breakpoint");
+                    check(sidebar && sidebar->property("collapsed").toBool() == (size.width() < 1120), scenario + " wrong sidebar breakpoint");
                     auto* footer = window->findChild<QQuickItem*>("sidebarFooter");
                     check(footer && footer->mapToItem(window->contentItem(), QPointF(0, footer->height())).y() <= window->height(), scenario + " sidebar footer clipped");
+                    auto* navContent = window->findChild<QQuickItem*>("navigationContent");
+                    auto* navScrollbar = window->findChild<QQuickItem*>("navigationScrollbar");
+                    check(navContent && navScrollbar && navContent->width() + navScrollbar->width() <= sidebar->width(), scenario + " sidebar scrollbar overlaps navigation");
                     auto* scrollbar = visualItem(window->contentItem(),"pageScrollbar");
                     check(scrollbar && qAbs(scrollbar->height()-viewport->property("availableHeight").toReal()) <= 1,scenario + " scrollbar fills viewport");
                     check(scrollbar && scrollbar->x() >= viewport->width()-scrollbar->width()-1,scenario + " scrollbar stays at trailing edge");

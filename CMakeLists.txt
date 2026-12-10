@@ -141,6 +141,8 @@ if(ZERODAY_BUILD_GUI)
         src/app/watch_controller.hpp
         src/app/maintenance_controller.cpp
         src/app/maintenance_controller.hpp
+        src/app/backup_controller.cpp
+        src/app/backup_controller.hpp
         src/platform/maintenance_runner.cpp
         src/platform/maintenance_runner.hpp
         src/app/indicator_store.cpp

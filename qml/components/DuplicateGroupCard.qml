@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import ".."
 import "Format.js" as Format
-// One group of identical files with a keep/remove switch per copy. The switch
+// One group of identical files with a removal checkbox per copy. The checkbox
 // asks the C++ model; a refused change (it would remove every copy) snaps back.
 ColumnLayout {
     id: root
@@ -38,9 +38,9 @@ ColumnLayout {
             Layout.fillWidth: true; spacing: Theme.spacing4
             RowLayout {
                 Layout.fillWidth: true; spacing: Theme.spacing8
-                ToggleSwitch {
+                AppCheckBox {
                     objectName: "removeCopy"
-                    text: checked ? qsTr("Remove") : qsTr("Keep")
+                    text: qsTr("Remove")
                     checked: copyRow.modelData.remove
                     Accessible.name: qsTr("Mark %1 for removal").arg(copyRow.modelData.path)
                     onToggled: {
@@ -57,7 +57,7 @@ ColumnLayout {
             UiText { text: Format.nativePath(copyRow.modelData.path); mono: true; Layout.fillWidth: true; wrapMode: Text.WrapAnywhere }
             Flow {
                 Layout.fillWidth: true; spacing: Theme.spacing8
-                UiText { text: qsTr("Modified %1 · created %2").arg(copyRow.modelData.modified || "—").arg(copyRow.modelData.created || "—"); color: Theme.textSecondary; font.pixelSize: Theme.caption }
+                UiText { text: qsTr("Modified %1 · created %2").arg(copyRow.modelData.modified || qsTr("unknown")).arg(copyRow.modelData.created || qsTr("unknown")); color: Theme.textSecondary; font.pixelSize: Theme.caption }
                 Badge { visible: copyRow.modelData.protected; kind: "warning"; text: qsTr("Protected location: choose only if you are sure") }
                 Badge { visible: copyRow.modelData.disposable; kind: "info"; text: qsTr("Downloads, Desktop or Temp") }
                 Badge { visible: copyRow.modelData.links > 0; kind: "info"; text: qsTr("%1 more hard-linked names (same file)").arg(copyRow.modelData.links) }

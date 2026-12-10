@@ -4,8 +4,28 @@
 #include <QElapsedTimer>
 #include <QTimer>
 #include <QVariantMap>
+#include <QVector>
 namespace zeroday {
 class InvestigationController;
+class DirectoryTreeModel final : public QAbstractItemModel {
+    Q_OBJECT
+public:
+    enum Roles { NameRole = Qt::UserRole + 1, PathRole, FileCountRole };
+    explicit DirectoryTreeModel(QAbstractItemModel* files, QObject* parent = nullptr);
+    QModelIndex index(int row, int column, const QModelIndex& parent = {}) const override;
+    QModelIndex parent(const QModelIndex& child) const override;
+    int rowCount(const QModelIndex& parent = {}) const override;
+    int columnCount(const QModelIndex& = {}) const override { return 1; }
+    QVariant data(const QModelIndex& index, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
+private:
+    struct Node { QString name, path; int parent = -1, files = 0; QVector<int> children; };
+    int nodeFor(const QModelIndex& index) const;
+    void rebuild();
+    QAbstractItemModel* files_;
+    QTimer rebuild_timer_;
+    QVector<Node> nodes_;
+};
 // Bounded presentation adapter. It never reads files or performs database queries.
 class ReviewRows final : public QAbstractListModel {
     Q_OBJECT
@@ -34,14 +54,17 @@ class ReviewProxy final : public QSortFilterProxyModel {
     Q_OBJECT
     Q_PROPERTY(QString query READ query WRITE setQuery NOTIFY changed)
     Q_PROPERTY(QString severity READ severity WRITE setSeverity NOTIFY changed)
+    Q_PROPERTY(QString scanId READ scanId WRITE setScanId NOTIFY changed)
     Q_PROPERTY(int count READ count NOTIFY changed)
 public:
     explicit ReviewProxy(QAbstractItemModel* source, QObject* parent = nullptr);
     QString query() const { return query_; }
     QString severity() const { return severity_; }
+    QString scanId() const { return scan_id_; }
     int count() const { return rowCount(); }
     void setQuery(const QString& text);
     void setSeverity(const QString& text);
+    void setScanId(const QString& text);
     Q_INVOKABLE void orderBy(const QString& key, bool descending = false);
     Q_INVOKABLE QVariantMap get(int index) const;
 signals:
@@ -51,12 +74,13 @@ protected:
     bool lessThan(const QModelIndex& left, const QModelIndex& right) const override;
 private:
     QVariantMap entry(const QModelIndex& index) const;
-    QString query_, severity_, sort_key_ = "path";
+    QString query_, severity_, scan_id_, sort_key_ = "path";
 };
 class UiState final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QObject* files READ files CONSTANT)
     Q_PROPERTY(QObject* findings READ findings CONSTANT)
+    Q_PROPERTY(QObject* directories READ directories CONSTANT)
     Q_PROPERTY(bool reducedMotion READ reducedMotion WRITE setReducedMotion NOTIFY preferencesChanged)
     Q_PROPERTY(bool compactDensity READ compactDensity WRITE setCompactDensity NOTIFY preferencesChanged)
     Q_PROPERTY(bool startPaused READ startPaused WRITE setStartPaused NOTIFY preferencesChanged)
@@ -69,6 +93,7 @@ public:
     UiState(bool persist, QAbstractListModel* files, QAbstractListModel* findings, InvestigationController* reports, QObject* parent);
     QObject* files() { return &files_; }
     QObject* findings() { return &findings_; }
+    QObject* directories() { return &directories_; }
     bool reducedMotion() const { return reduced_motion_; }
     bool compactDensity() const { return compact_density_; }
     void setCompactDensity(bool value);
@@ -99,6 +124,7 @@ private:
     QElapsedTimer heartbeat_clock_;
     int ui_stalls_ = 0, longest_stall_ms_ = 0;
     ReviewRows review_rows_;
+    DirectoryTreeModel directories_;
     ReviewProxy files_, findings_;
 };
 }

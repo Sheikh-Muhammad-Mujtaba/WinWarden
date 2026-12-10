@@ -46,6 +46,22 @@ PageFrame {
                 onClicked: page.proxy.severity = filterValue
             }
         }
+        AppButton {
+            visible: !!page.app.investigation.report.id
+            text: qsTr("Loaded scan")
+            size: "sm"
+            checked: page.proxy.scanId === page.app.investigation.report.id
+            variant: checked ? "primary" : "secondary"
+            onClicked: page.proxy.scanId = checked ? "" : page.app.investigation.report.id
+        }
+        AppButton {
+            visible: !!page.app.scanner.scanId && page.app.scanner.scanId !== page.app.investigation.report.id
+            text: qsTr("Current scan")
+            size: "sm"
+            checked: page.proxy.scanId === page.app.scanner.scanId
+            variant: checked ? "primary" : "secondary"
+            onClicked: page.proxy.scanId = checked ? "" : page.app.scanner.scanId
+        }
     }
     InlineBanner { Layout.fillWidth: true; visible: page.app.investigation.busy; text: page.app.investigation.status }
     RowLayout {
@@ -80,11 +96,13 @@ PageFrame {
                     contentItem: ColumnLayout {
                         id: rowBody; spacing: Theme.spacing8
                         RowLayout { Layout.fillWidth: true
-                            IconButton {
-                                objectName: "selectFinding"; size: "sm"; visible: page.trustable(row.entry)
-                                iconName: page.checkedEntries[row.entry.id] ? "check" : "square"
-                                label: page.checkedEntries[row.entry.id] ? qsTr("Deselect finding") : qsTr("Select finding to mark as safe")
-                                onClicked: page.toggleChecked(row.entry)
+                            AppCheckBox {
+                                objectName: "selectFinding"
+                                visible: page.trustable(row.entry)
+                                text: ""
+                                checked: !!page.checkedEntries[row.entry.id]
+                                Accessible.name: checked ? qsTr("Deselect finding") : qsTr("Select finding to mark as safe")
+                                onToggled: page.toggleChecked(row.entry)
                             }
                             Badge { text: row.entry.severity === "Trusted" ? qsTr("Trusted") : row.entry.severity; kind: row.entry.severity === "Trusted" ? "success" : row.entry.severity }
                             UiText { text: row.entry.rule || qsTr("Indicator match"); Layout.fillWidth: true; font.weight: Theme.medium; elide: Text.ElideRight; wrapMode: Text.NoWrap }

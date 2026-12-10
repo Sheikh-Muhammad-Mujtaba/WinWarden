@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import ".."
 import "Format.js" as Format
-// One leftover candidate: metadata only. The keep/remove switch asks the C++ model;
+// One leftover candidate: metadata only. The removal checkbox asks the C++ model;
 // a refused change (a running program's folder) snaps back with the reason. The
 // reasons for the confidence are always shown.
 Column {
@@ -33,10 +33,10 @@ Column {
     spacing: Theme.spacing4
     RowLayout {
         width: parent.width; spacing: Theme.spacing8
-        ToggleSwitch {
+        AppCheckBox {
             objectName: "removeLeftover"
             enabled: root.selectable || root.selected
-            text: checked ? qsTr("Remove") : qsTr("Keep")
+            text: qsTr("Remove")
             checked: root.selected
             Accessible.name: qsTr("Mark %1 for removal").arg(root.path)
             onToggled: {
@@ -60,7 +60,7 @@ Column {
     UiText {
         width: parent.width; color: Theme.textSecondary; font.pixelSize: Theme.caption; wrapMode: Text.WordWrap
         text: root.kindLabel + " · " + root.location
-            + (root.isFolder ? qsTr(" · %1 files · modified %2").arg(Format.count(root.files)).arg(root.modified || "—")
+            + (root.isFolder ? qsTr(" · %1 files · modified %2").arg(Format.count(root.files)).arg(root.modified || qsTr("unknown"))
                              : (root.modified ? qsTr(" · last written %1").arg(root.modified) : ""))
     }
     Repeater {

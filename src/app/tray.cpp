@@ -29,6 +29,12 @@ TrayController::TrayController(ScanController& scanner, QObject* rootWindow, QOb
                               QSystemTrayIcon::Warning);
             return;
         }
+        if (scanner_.backup()->property("running").toBool()) {
+            icon_.showMessage(tr("A backup is running"),
+                              tr("ZeroDay Scanner stays open until Windows finishes the image backup."),
+                              QSystemTrayIcon::Warning);
+            return;
+        }
         QCoreApplication::quit();
     });
     icon_.setContextMenu(&menu_);

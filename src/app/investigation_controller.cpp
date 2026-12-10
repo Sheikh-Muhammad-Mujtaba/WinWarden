@@ -233,7 +233,7 @@ void InvestigationController::loadScan(const QString& id) {
         report_ = {{"id", id}, {"module", "filesystem"}};
         query.prepare("SELECT f.id, o.observed_path, f.indicator, f.indicator_tier, f.evidence_grade, f.verdict, f.explanation, f.source, o.sha256, f.rule_id FROM findings f LEFT JOIN file_observations o ON f.file_observation_id=o.id WHERE f.scan_id=? LIMIT 1000");
         query.addBindValue(id); QVariantList rows;
-        if (query.exec()) while (query.next()) rows.append(QVariantMap{{"id", query.value(0)}, {"location", query.value(1)}, {"indicator", query.value(2)}, {"tier", query.value(3)},
+        if (query.exec()) while (query.next()) rows.append(QVariantMap{{"id", query.value(0)}, {"scanId", id}, {"location", query.value(1)}, {"indicator", query.value(2)}, {"tier", query.value(3)},
             {"evidence", query.value(4)}, {"verdict", query.value(5)}, {"explanation", query.value(6)}, {"source", query.value(7)}, {"sha256", query.value(8)},
             {"rule", query.value(9)}, {"artifactKind", "local_file"}});
         report_.insert("findings", rows);

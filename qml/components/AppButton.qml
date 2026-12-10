@@ -9,7 +9,9 @@ Button {
     property string iconName: ""
     property string tip: ""
     property bool loading: false
-    readonly property color foreground: !enabled ? Theme.textMuted : variant === "primary" ? Theme.onAccent : variant === "danger" ? Theme.danger : Theme.textPrimary
+    readonly property color contentColor: !enabled ? Theme.textMuted : variant === "primary" ? Theme.primaryContent : variant === "danger" ? Theme.danger : Theme.textPrimary
+    palette.buttonText: contentColor
+    palette.text: contentColor
     implicitHeight: size === "sm" ? Theme.buttonSm : size === "lg" ? Theme.buttonLg : Theme.buttonMd
     implicitWidth: body.implicitWidth + leftPadding + rightPadding
     leftPadding: Theme.spacing12; rightPadding: Theme.spacing12
@@ -24,13 +26,13 @@ Button {
     contentItem: RowLayout {
         id: body
         spacing: Theme.spacing8
-        AppIcon { visible: control.iconName !== "" || control.loading; name: control.loading ? "loader-circle" : control.iconName; color: control.foreground }
-        UiText { text: control.text; font: control.font; color: control.foreground; elide: Text.ElideRight; wrapMode: Text.NoWrap; Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter }
+        AppIcon { visible: control.iconName !== "" || control.loading; name: control.loading ? "loader-circle" : control.iconName; color: control.contentColor }
+        UiText { text: control.text; font: control.font; color: control.contentColor; palette.text: control.contentColor; elide: Text.ElideRight; wrapMode: Text.NoWrap; Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter }
     }
     background: Rectangle {
         radius: Theme.radiusSm
         color: !control.enabled ? Theme.surfaceRaised
-             : control.variant === "primary" ? (control.down ? Theme.accentPressed : control.hovered ? Theme.accentHover : Theme.accent)
+             : control.variant === "primary" ? (control.down ? Theme.primaryPressed : control.hovered ? Theme.primaryHover : Theme.primary)
              : control.down ? Theme.surfaceHover : control.hovered || control.checked ? Theme.surfaceRaised
              : control.variant === "ghost" ? Theme.transparent : Theme.surface
         border.width: control.activeFocus ? Theme.focusWidth : Theme.hairline

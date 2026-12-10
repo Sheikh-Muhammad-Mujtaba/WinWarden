@@ -1777,6 +1777,38 @@ defect in tray or window code; with `QT_QPA_PLATFORM_PLUGIN_PATH` pointing at th
 Not verified: see docs/VERIFICATION.md (snap layouts flyout, Aero Snap by drag, multi-monitor DPI moves,
 maximized insets and auto-hide taskbar on real displays, Windows 10 vs 11 shadow and corners, screen reader).
 
+### M25 — Accessible selection and review workflows
+
+**Status 2026-11-25: implementation in progress on `feat/m25-ux-safety-workflows`.**
+
+The main window asks on every close whether to keep the app running in the
+notification area or quit; the background choice is hidden when no tray is
+available. A running Windows repair continues to refuse window and tray quit.
+Batch membership uses square checkboxes in scan customization, finding trust,
+storage, duplicate, cleanup, dependency and leftover rows. Switches remain only
+for persistent binary settings. Saved scans add outcome filters and stable
+newest, oldest and finding-count ordering.
+
+Implemented 2026-11-25: the file inventory hierarchy is a bounded C++ tree model
+with a virtualized Qt Quick `TreeView`; QML neither walks the filesystem nor
+constructs the tree. Findings carry stored scan identifiers and can be scoped to
+the loaded saved scan or the current scan.
+
+### M26 — Windows image backup
+
+**Status 2026-11-25: implemented with synthetic policy tests; real backup and recovery not run.**
+
+The one-time, user-started Windows image backup uses a dedicated controller. The command is a fixed allow-list entry using
+the absolute System32 `wbadmin.exe`; include all critical volumes, create a VSS
+copy backup, require administrator mode and a destination that is not one of the
+backed-up volumes, and show the exact destination, required free-space caveat and
+WinRE recovery path in a confirmation. Stream and retain the tool's own output.
+Never schedule it, never choose a destination, never run it from a cleaner, and
+never describe it as an instant snapshot or as a replacement for tested restore.
+Destination and command tests use synthetic inputs. At the owner's direction,
+disposable-VM acceptance is not a delivery gate; the UI permanently discloses
+that no restore drill has been completed, and no real backup was run in development.
+
 ### Decisions recorded 2026-11-09
 
 1. Batch removal is allowed with a confirmation popup; Recycle Bin by default,
@@ -1856,6 +1888,16 @@ scheduled or automatic deletion, and running repair tools without a user click.
 ## Desktop interface redesign (2026-11-07)
 
 The seven-page Qt Quick interface now uses a shared ink/teal theme, bundled IBM Plex Sans, Lucide vectors, responsive sidebar and command palette. Searchable/sortable file and finding views, cooperative inventory pause, reduced-motion/start-paused preferences, and confirmed verified vault-copy deletion are implemented. Existing collectors and evidence boundaries are preserved. See CHANGELOG-UI.md and docs/UI_VERIFICATION.md for the redesign scope and acceptance results.
+
+## Professional interface system refresh (2026-11-25)
+
+The current 17-page interface has a documented evidence-first design system in
+`DESIGN.md` and `design-system/zeroday-scanner/MASTER.md`. Shared QML tokens,
+panels, page headers, statistic cards, the sidebar and Dashboard now use quieter
+neutral evidence surfaces with teal reserved for selection, primary actions and
+keyboard focus. IBM Plex Sans, the original brand assets, both themes, compact
+density, reduced motion and existing feature flows remain unchanged. This is a
+visual hierarchy and accessibility refinement, not a new scanner capability.
 
 ## Windows distribution (2026-11-08)
 

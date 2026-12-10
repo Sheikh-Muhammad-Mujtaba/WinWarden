@@ -3,6 +3,7 @@
 #include <QClipboard>
 #include <QGuiApplication>
 #include <QDebug>
+#include <QDir>
 #include <QSettings>
 #include <QSet>
 #include <QThread>
@@ -16,6 +17,74 @@ constexpr int kHeartbeatMs = 250;
 // A delay this long is noticeable to a person using the app.
 constexpr int kStallMs = 500;
 constexpr int kMaxWorkerSetting = 64;
+}
+DirectoryTreeModel::DirectoryTreeModel(QAbstractItemModel* files, QObject* parent)
+    : QAbstractItemModel(parent), files_(files) {
+    rebuild_timer_.setSingleShot(true); rebuild_timer_.setInterval(100);
+    connect(&rebuild_timer_, &QTimer::timeout, this, &DirectoryTreeModel::rebuild);
+    const auto schedule = [this] { if (!rebuild_timer_.isActive()) rebuild_timer_.start(); };
+    connect(files_, &QAbstractItemModel::rowsInserted, this, schedule);
+    connect(files_, &QAbstractItemModel::rowsRemoved, this, schedule);
+    connect(files_, &QAbstractItemModel::modelReset, this, schedule);
+    rebuild();
+}
+int DirectoryTreeModel::nodeFor(const QModelIndex& index) const { return index.isValid() ? int(index.internalId()) - 1 : -1; }
+QModelIndex DirectoryTreeModel::index(int row, int column, const QModelIndex& parentIndex) const {
+    if (column != 0 || nodes_.isEmpty()) return {};
+    const int parentNode = nodeFor(parentIndex);
+    const auto& children = parentNode < 0 ? nodes_[0].children : nodes_[parentNode].children;
+    if (row < 0 || row >= children.size()) return {};
+    const int node = children[row];
+    return createIndex(row, column, quintptr(node + 1));
+}
+QModelIndex DirectoryTreeModel::parent(const QModelIndex& child) const {
+    const int node = nodeFor(child);
+    if (node <= 0 || node >= nodes_.size()) return {};
+    const int parentNode = nodes_[node].parent;
+    if (parentNode <= 0) return {};
+    const int grand = nodes_[parentNode].parent;
+    const auto& siblings = grand < 0 ? nodes_[0].children : nodes_[grand].children;
+    return createIndex(siblings.indexOf(parentNode), 0, quintptr(parentNode + 1));
+}
+int DirectoryTreeModel::rowCount(const QModelIndex& parentIndex) const {
+    if (parentIndex.column() > 0 || nodes_.isEmpty()) return 0;
+    const int node = nodeFor(parentIndex);
+    return node < 0 ? nodes_[0].children.size() : nodes_[node].children.size();
+}
+QVariant DirectoryTreeModel::data(const QModelIndex& index, int role) const {
+    const int node = nodeFor(index);
+    if (node < 0 || node >= nodes_.size()) return {};
+    if (role == NameRole) return nodes_[node].name;
+    if (role == PathRole) return QDir::toNativeSeparators(nodes_[node].path);
+    if (role == FileCountRole) return nodes_[node].files;
+    return {};
+}
+QHash<int, QByteArray> DirectoryTreeModel::roleNames() const { return {{NameRole, "name"}, {PathRole, "path"}, {FileCountRole, "fileCount"}}; }
+void DirectoryTreeModel::rebuild() {
+    QVector<Node> next{{QStringLiteral("Files"), {}, -1, 0, {}}};
+    QHash<QString, int> byKey;
+    int pathRole = -1;
+    const auto roles = files_->roleNames();
+    for (auto it = roles.begin(); it != roles.end(); ++it) if (it.value() == "path") pathRole = it.key();
+    if (pathRole >= 0) for (int row = 0; row < files_->rowCount(); ++row) {
+        const QString full = QDir::fromNativeSeparators(files_->data(files_->index(row, 0), pathRole).toString());
+        const int slash = full.lastIndexOf('/');
+        if (slash < 0) continue;
+        const auto parts = full.left(slash).split('/', Qt::SkipEmptyParts);
+        int parentNode = 0; QString accumulated;
+        for (const auto& part : parts) {
+            accumulated += (accumulated.isEmpty() ? QString{} : QStringLiteral("/")) + part;
+            const QString key = QString::number(parentNode) + QLatin1Char('|') + part.toCaseFolded();
+            int node = byKey.value(key, -1);
+            if (node < 0) {
+                node = next.size(); byKey.insert(key, node);
+                next.append(Node{part, accumulated, parentNode, 0, {}});
+                next[parentNode].children.append(node);
+            }
+            ++next[node].files; parentNode = node;
+        }
+    }
+    beginResetModel(); nodes_ = std::move(next); endResetModel();
 }
 QVariantMap ReviewRows::normalize(QVariantMap row) {
     if (row.value("path").toString().isEmpty()) row["path"] = row.value("filePath", row.value("location"));
@@ -101,7 +170,9 @@ void ReviewRows::rebuild() {
     QVariantList rows; QSet<QString> ids;
     // Loaded report takes precedence for persisted dispositions.
     for (const auto& item : reports_->report().value("findings").toList()) {
-        auto row = normalize(item.toMap()); ids.insert(row.value("id").toString()); rows.append(row);
+        auto source = item.toMap();
+        if (source.value("scanId").toString().isEmpty()) source["scanId"] = reports_->report().value("id");
+        auto row = normalize(source); ids.insert(row.value("id").toString()); rows.append(row);
     }
     pending_.clear();
     const int first = std::max(0, live_->rowCount() - kMaxLiveRows);
@@ -137,10 +208,12 @@ QVariantMap ReviewProxy::get(int index) const {
 }
 void ReviewProxy::setQuery(const QString& text) { if (query_ == text) return; query_ = text; invalidateFilter(); emit changed(); }
 void ReviewProxy::setSeverity(const QString& text) { if (severity_ == text) return; severity_ = text; invalidateFilter(); emit changed(); }
+void ReviewProxy::setScanId(const QString& text) { if (scan_id_ == text) return; scan_id_ = text; invalidateFilter(); emit changed(); }
 void ReviewProxy::orderBy(const QString& key, bool descending) { sort_key_ = key; invalidate(); sort(0, descending ? Qt::DescendingOrder : Qt::AscendingOrder); }
 bool ReviewProxy::filterAcceptsRow(int row, const QModelIndex& parent) const {
     const auto value = entry(sourceModel()->index(row, 0, parent));
     if (!severity_.isEmpty() && value.value("severity") != severity_) return false;
+    if (!scan_id_.isEmpty() && value.value("scanId") != scan_id_) return false;
     if (query_.trimmed().isEmpty()) return true;
     QStringList strings;
     for (auto it = value.begin(); it != value.end(); ++it) strings << it.value().toString();
@@ -152,7 +225,7 @@ bool ReviewProxy::lessThan(const QModelIndex& left, const QModelIndex& right) co
     return QString::localeAwareCompare(a.toString(), b.toString()) < 0;
 }
 UiState::UiState(bool persist, QAbstractListModel* files, QAbstractListModel* findings, InvestigationController* reports, QObject* parent)
-    : QObject(parent), persist_(persist), review_rows_(findings, reports, this), files_(files, this), findings_(&review_rows_, this) {
+    : QObject(parent), persist_(persist), review_rows_(findings, reports, this), directories_(files, this), files_(files, this), findings_(&review_rows_, this) {
     if (persist_) {
         reduced_motion_ = QSettings().value("appearance/reducedMotion", false).toBool();
         compact_density_ = QSettings().value("appearance/compactDensity", false).toBool();

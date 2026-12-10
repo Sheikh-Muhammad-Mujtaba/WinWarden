@@ -13,7 +13,7 @@ Column {
     property string detail: ""
     property real share: 0
     property bool openable: false
-    // Largest-files rows: a pick switch for batch removal; empty pickBlocked means it can be picked.
+    // Largest-files rows: a checkbox for batch removal; empty pickBlocked means it can be picked.
     property bool pickable: false
     property bool picked: false
     property string pickBlocked: ""
@@ -24,11 +24,11 @@ Column {
     spacing: Theme.spacing4
     RowLayout {
         width: parent.width; spacing: Theme.spacing8
-        ToggleSwitch {
+        AppCheckBox {
             objectName: "pickFile"
             visible: root.pickable
             enabled: root.pickBlocked === "" || root.picked
-            text: checked ? qsTr("Remove") : qsTr("Keep")
+            text: qsTr("Remove")
             checked: root.picked
             Accessible.name: qsTr("Pick %1 for removal").arg(root.path)
             onToggled: { root.pickToggled(checked); checked = Qt.binding(() => root.picked) }

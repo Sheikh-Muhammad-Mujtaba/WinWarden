@@ -7,6 +7,44 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ## [Unreleased]
 
+### Changed
+
+- Refined the shared Qt Quick interface system for the current 17-page desktop
+  app: quieter neutral evidence surfaces, teal reserved for primary action,
+  selection and focus, stronger page-title hierarchy, consistent statistic-card
+  icon fields, a denser sidebar and a Dashboard led by the latest saved scan.
+  Added `DESIGN.md` and a persisted project design system. Existing feature flows,
+  themes, branding, reduced motion and evidence language remain intact.
+- Corrected stale interface copy that described implemented cleanup and startup
+  features as planned. Scan profiles and Windows health checks now use explicit
+  action labels, and missing dates or measurements say `unknown` or
+  `Not available` instead of showing an ambiguous dash.
+- Stabilized medium-width navigation and package scanning layouts: the sidebar
+  collapses before it competes with evidence content, its scrollbar has reserved
+  space instead of overlaying selected rows, the full header search appears only
+  at the expanded-navigation width, segmented controls can wrap, and package
+  scan status now sits below its action instead of clipping beside it.
+- Split focus/data teal from filled-action teal so selected controls and primary
+  buttons always use white content on a measured dark background. Simplified the
+  title bar by keeping Search and Limited mode icon-only until 1400 logical
+  pixels and hiding the repeated product name below the sidebar breakpoint.
+- Closing the main window now always asks whether to keep the app available in
+  the Windows notification area or quit; background mode is offered only when a
+  tray is available, and an active Windows repair still blocks closing.
+- Replaced batch-selection switches with square checkboxes across custom scans,
+  findings, cleanup, storage, duplicate, dependency-folder and leftover views.
+  Persistent on/off preferences remain switches. History now filters by outcome
+  and sorts by time or finding count.
+- Added a C++ directory hierarchy over the bounded in-memory inventory preview;
+  the Files page now provides an expandable, virtualized folder tree that filters
+  the file list without walking the filesystem from QML. Findings can be scoped
+  to the loaded saved scan or the current scan by stored scan identity.
+- Added a guarded, user-started Windows image-backup workflow under System health.
+  It lists separate writable destination drives, shows and revalidates a fixed
+  `wbadmin.exe start backup -allCritical -vssCopy` command, requires administrator
+  mode and explicit acknowledgement, streams bounded output, and prevents closing
+  the app while Windows is backing up. No real backup or restore was run.
+
 ## [0.2.0] - 2026-11-10
 
 Unsigned development pre-release containing milestones M7–M24 and the Windows part of M6.

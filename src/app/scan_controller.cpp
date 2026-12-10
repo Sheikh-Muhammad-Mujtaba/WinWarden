@@ -282,6 +282,7 @@ QVariant FindingModel::data(const QModelIndex& index, int role) const {
     case TrustedUtcRole: return row.value(QStringLiteral("trustedUtc"));
     case TrustNoteRole: return row.value(QStringLiteral("trustNote"));
     case TrustConflictRole: return row.value(QStringLiteral("trustConflict"));
+    case ScanIdRole: return row.value(QStringLiteral("scanId"));
     default: return {};
     }
 }
@@ -301,7 +302,8 @@ QHash<int, QByteArray> FindingModel::roleNames() const {
         {TrustedRole, "trusted"},
         {TrustedUtcRole, "trustedUtc"},
         {TrustNoteRole, "trustNote"},
-        {TrustConflictRole, "trustConflict"}
+        {TrustConflictRole, "trustConflict"},
+        {ScanIdRole, "scanId"}
     };
 }
 
@@ -981,7 +983,8 @@ ScanController::ScanController(bool storage_ready, QString database_path, QObjec
       schedule_jobs_(&jobs_, this), schedules_(storage_ready_, database_path_, nullptr, &schedule_jobs_, this),
       startup_(makeRunKeyBackend(), QCoreApplication::applicationFilePath(), this),
       watch_(storage_ready_, storage_ready_ ? database_path_ : QString(), this),
-      maintenance_(storage_ready_, storage_ready_ ? database_path_ : QString(), elevation_.elevated(), this) {
+      maintenance_(storage_ready_, storage_ready_ ? database_path_ : QString(), elevation_.elevated(), this),
+      backup_(elevation_.elevated(), this) {
     removal_.setSources(&storage_, &duplicates_, &cleanup_, &dependencies_, &leftovers_);
     // Removal results: counts only, never paths.
     connect(&removal_, &RemovalController::finished, this, [this](const QString& page, int removed, int skipped, int failed) {
@@ -1176,7 +1179,9 @@ void ScanController::startScan() {
     });
     connect(worker, &FileScanWorker::observationReady, &observation_model_, &FileObservationModel::appendObservation);
     connect(worker, &FileScanWorker::findingReady, this, [this](const QVariantMap& finding) {
-        finding_model_.appendFinding(finding);
+        auto tagged = finding;
+        tagged[QStringLiteral("scanId")] = scan_id_;
+        finding_model_.appendFinding(tagged);
         if (finding.value(QStringLiteral("trusted")).toBool()) return;
         ++finding_count_;
         ++scan_review_findings_;

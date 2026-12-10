@@ -96,14 +96,13 @@ PageFrame {
             AppComboBox { id: quietEnd; label: qsTr("Quiet hours end"); model: noticePanel.hours; currentIndex: noticePanel.prefs.quietEndHour || 0; Layout.preferredWidth: Theme.statMin / 2; onActivated: noticePanel.center.setQuietHours(true, quietStart.currentIndex, currentIndex) }
             Item { Layout.fillWidth: true }
         }
-        ToggleSwitch {
-            objectName: "closeToTray"; Layout.fillWidth: true
-            enabled: noticePanel.center.trayAvailable
-            text: noticePanel.center.trayAvailable ? qsTr("Keep running in the notification area when the window is closed") : qsTr("Keep running when closed (notification area unavailable)")
-            checked: noticePanel.center.closeToTray
-            onToggled: noticePanel.center.closeToTray = checked
+        UiText {
+            Layout.fillWidth: true
+            color: Theme.textSecondary
+            text: noticePanel.center.trayAvailable
+                ? qsTr("When you close the window, the app asks whether to keep running in the notification area or quit.")
+                : qsTr("The Windows notification area is unavailable. Closing the window asks for confirmation, then quits the app.")
         }
-        UiText { text: qsTr("Starting with Windows arrives with scheduled scans (planned)."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true }
     }
     Panel {
         id: performancePanel; objectName: "performanceSettings"
@@ -182,7 +181,7 @@ PageFrame {
         }
         Flow {
             Layout.fillWidth: true; spacing: Theme.spacing8
-            AppButton { objectName: "startupTurnOn"; visible: !startupPanel.startup.enabled; text: qsTr("Turn on..."); iconName: "play"; enabled: startupPanel.startup.available; onClicked: startupConfirm.open() }
+            AppButton { objectName: "startupTurnOn"; visible: !startupPanel.startup.enabled; text: qsTr("Set up startup entry"); iconName: "play"; enabled: startupPanel.startup.available; onClicked: startupConfirm.open() }
             AppButton { objectName: "startupTurnOff"; visible: startupPanel.startup.enabled; text: qsTr("Turn off and remove the entry"); iconName: "x"; onClicked: page.app.notify(startupPanel.startup.disable().message) }
         }
         InlineBanner { visible: startupPanel.startup.status !== ""; Layout.fillWidth: true; kind: "warning"; text: startupPanel.startup.status }

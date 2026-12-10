@@ -187,7 +187,7 @@ ColumnLayout {
         UiText { text: qsTr("Not counted"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }
         Repeater {
             model: root.storage.problems
-            UiText { required property var modelData; text: Format.nativePath(modelData.path) + " — " + modelData.reason; mono: true; color: Theme.textSecondary; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true }
+            UiText { required property var modelData; text: Format.nativePath(modelData.path) + ": " + modelData.reason; mono: true; color: Theme.textSecondary; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true }
         }
     }
 }
