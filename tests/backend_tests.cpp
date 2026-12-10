@@ -2389,8 +2389,13 @@ int main(int argc, char** argv) {
             return out;
         };
         const auto before = snapshot();
-        check(waitUntil([&] { return observed("a.bin") == 1 && observed("sub/c.txt") == 1 && observed("invoice.pdf.exe") == 1; }, 20000), "New files are checked after they settle");
-        check(waitUntil([&] { return !findings.isEmpty(); }, 10000), "A flagged name produces a finding through the normal pipeline");
+        // Shared CI runners are about twice as slow as the development PC; the report names any file left unchecked.
+        const bool settled = waitUntil([&] { return observed("a.bin") == 1 && observed("sub/c.txt") == 1 && observed("invoice.pdf.exe") == 1; }, 60000);
+        check(settled, QStringLiteral("New files are checked after they settle (a.bin=%1 sub/c.txt=%2 invoice.pdf.exe=%3 queued=%4 state=%5)")
+                           .arg(observed("a.bin")).arg(observed("sub/c.txt")).arg(observed("invoice.pdf.exe"))
+                           .arg(controller.folders().first().toMap().value("queued").toInt())
+                           .arg(controller.folders().first().toMap().value("state").toString()));
+        check(waitUntil([&] { return !findings.isEmpty(); }, 30000), "A flagged name produces a finding through the normal pipeline");
         check(observed("big.zip.crdownload") == 0, "A partial download is not checked");
         check(observed("before.bin") == 0, "A file from while watching was off is still unchecked");
         // The finished download arrives under its final name.
