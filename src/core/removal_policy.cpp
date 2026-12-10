@@ -269,7 +269,8 @@ std::string registry_problem(const RegistryPath& path, const std::vector<std::st
             return {};
     }
     const auto own = normalize_path(leaf);
-    if (own == "zeroday scanner" || own == "zerodayscanner" || own == "zerodayscannertests")
+    // WinWarden, and its names before the v0.3.0 rename (the old key may still hold settings).
+    if (own == "winwarden" || own == "zeroday scanner" || own == "zerodayscanner" || own == "zerodayscannertests")
         return "This app's own settings key is never removed here";
     if (parts.size() == 2) {
         if (leftovers::is_protected_name(leaf)) return "Windows, Microsoft, driver and shared-runtime keys are never removed";

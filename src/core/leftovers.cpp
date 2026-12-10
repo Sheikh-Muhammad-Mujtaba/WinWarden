@@ -118,6 +118,11 @@ bool is_protected_name(std::string_view name) {
                        [&n](std::string_view prefix) { return starts_with(n, prefix); });
 }
 
+bool is_own_name(std::string_view name) {
+    const auto n = normalize_name(name);
+    return n == "winwarden" || n == "zeroday scanner" || n == "zerodayscanner";
+}
+
 std::string command_target(std::string_view command) {
     std::size_t start = 0;
     while (start < command.size() && std::isspace(static_cast<unsigned char>(command[start]))) ++start;
@@ -154,6 +159,8 @@ Assessment assess(const Candidate& candidate, const Inventory& inventory, const 
     };
     if (is_protected_name(candidate.name))
         return exclude(ExcludeReason::system_name, "Windows, Microsoft, driver, shared runtime or system name");
+    if (is_own_name(candidate.name))
+        return exclude(ExcludeReason::installed_app, "WinWarden's own data or settings (current or former name)");
 
     const auto orphans = orphaned_apps(inventory, exists);
     const auto orphaned = [&orphans](const InstalledApp& app) { return std::find(orphans.begin(), orphans.end(), &app) != orphans.end(); };
