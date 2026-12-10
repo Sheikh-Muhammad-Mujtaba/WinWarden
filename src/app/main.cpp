@@ -69,7 +69,7 @@ int main(int argc, char* argv[]) {
     QApplication application(argc, argv);
     QCoreApplication::setOrganizationName(QStringLiteral("ZeroDayScanner"));
     QCoreApplication::setApplicationName(QStringLiteral("ZeroDayScanner"));
-    QCoreApplication::setApplicationVersion(QStringLiteral("0.2.0-preview"));
+    QCoreApplication::setApplicationVersion(QStringLiteral("0.3.0-preview"));
     QQuickStyle::setStyle(QStringLiteral("Basic"));
     application.setWindowIcon(QIcon(QStringLiteral(":/brand/zeroday.ico")));
     const bool smokeTest = application.arguments().contains("--smoke-test");

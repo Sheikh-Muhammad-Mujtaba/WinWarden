@@ -7,6 +7,8 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-10
+
 ### Added
 
 - Storage usage: Caches and temporary files and Logs types, sort by size, age or
@@ -22,6 +24,9 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ### Changed
 
+- Version 0.3.0 in CMake, the installer, the executable's version resource (which
+  still said 0.1.0) and the in-app labels. The README was rewritten around
+  installing, using and building the app.
 - Storage usage and Duplicates no longer scan Windows, Program Files,
   ProgramData, drive-root system folders, per-user Programs/WindowsApps or any
   installed app's folder, and skip page, hibernation and swap files. Skipped
@@ -36,6 +41,8 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
   now. Hidden tool folders directly in the profile (`.cache`, `.local`, `.claude`,
   ...) are skipped as tool data, like AppData. Coverage lines say "1 folder", not
   "1 folders".
+- The `backend_synthetic_fixtures` CTest limit is 180 s; it took about 60 s locally
+  and timed out on the slower GitHub Windows runner.
 - Quit now ends the whole app. Choosing Quit in the close dialog only closed the
   window, and shutdown then waited without limit for background work, so
   `zeroday_scanner.exe` could keep running with no window. Quit now asks every

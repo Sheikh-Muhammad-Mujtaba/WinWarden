@@ -1,289 +1,302 @@
-# ZeroDay Scanner
+<a id="readme-top"></a>
 
-Windows-first C++20 / Qt 6 Quick/QML application, inspired by
-[Zero Breach](https://github.com/interplains/zero-breach).
+<div align="center">
+  <img src="assets/brand/zeroday-mark.png" alt="ZeroDay Scanner logo" width="96" height="96">
 
-**Status: Windows development build with tested local scanning and file response.**
-The Qt Quick app supports folder or whole-local-drive inventory, streaming SHA-256,
-405 pinned published indicators, extension counts, hash recurrence, scoped ignore,
-registry/browser/host checks, saved reports and JSON export. Passive Windows
-IPv4/IPv6 socket tables run in a background worker with process correlation and
-an observed communication-path view and optional offline geolocation map.
-Registry target hashes/offline trust, retained DNS events, known driver paths and
-optional pinned YARA-X research patterns are implemented. Windows file findings support explicit
-quarantine, verified restore and permanent deletion through a recovery journal.
-Findings can be marked safe by exact SHA-256 (reversible, never overriding a
-published indicator match), and name-only rules no longer flag Microsoft-signed
-Windows system files such as `Windows.Data.Pdf.dll` as needing review.
+  <h1>ZeroDay Scanner</h1>
 
-This is not complete upstream parity or a production-security certification.
-Some browser decoding/registry heuristics, request telemetry, full upstream fixture
-parity, independent hardening and multi-platform releases remain open.
-See [PLAN.md](PLAN.md), [docs/UPSTREAM_PARITY.md](docs/UPSTREAM_PARITY.md),
-[docs/RESPONSE_SECURITY.md](docs/RESPONSE_SECURITY.md) and
-[docs/VERIFICATION.md](docs/VERIFICATION.md) for exact limits.
+  <p>
+    A Windows desktop app that checks your PC against published threat indicators,
+    shows which programs are talking to the network, and frees disk space without
+    touching the files Windows and your installed programs need.
+  </p>
 
-## Intended capabilities
+  [![Windows build][ci-badge]][ci-url]
+  [![Release][release-badge]][release-url]
+  ![Platform][platform-badge]
+  ![Status][status-badge]
 
-- Existing browser/file/Windows host indicator checks and evidence-graded findings.
-- File inventory and progress by extension, including executable/script/documents.
-- SQLite observations and SHA-256 history; repeat hashes mean seen before.
-- Explicit quarantine, verified restore, permanent delete, and scoped ignore.
-- Passive connection/listener inventories, process correlation, communication graph,
-  optional request metadata, and optional offline endpoint geolocation.
-- Responsive GUI, scan history, coverage gaps, local reports, platform capabilities.
-- Planned, not implemented: duplicate-file finder with Smart select, storage
-  cleanup for temp, caches and AI chat history, an obfuscated/malicious package
-  scanner, a `node_modules` cleaner, a scan center with saved profiles,
-  schedules, tray/background mode and notifications, Windows repair tools
-  (DISM, sfc, chkdsk) with live logs, old-log cleanup, a storage usage tab
-  (largest files/folders, by type and size), uninstalled-app leftovers cleanup,
-  administrator mode, a fast parallel scan engine with automatic resource
-  tuning, a regrouped dashboard, a final UI polish pass,
-  HTML reports with system details, a "Mark as safe" option for trusted files,
-  and installer upgrade detection (PLAN.md §8–24, roadmap M7–M24).
-- Implemented: Scan center with saved profiles and a check queue, and a Dashboard
-  built from saved results (M8).
-- Implemented: administrator mode with a limited-mode fallback, database backup
-  before upgrades, and a per-machine installer that detects upgrades (M9).
-- Implemented: parallel hashing sized to the machine, faster folder listing,
-  hash reuse for unchanged files and a lag-free findings list (M10, partial).
-- Implemented: notification bell, Windows pop-ups from a notification-area icon,
-  and an explicit close choice between background mode and quitting (M11/M25).
-- Implemented: self-contained HTML scan reports with system details, complete
-  paths, coverage and actions, and an option to hide computer and user names (M12).
-- Implemented: Storage usage page with largest files and folders, totals by type
-  and size range, size on disk, hard links counted once, read-only (M13).
-- Implemented: duplicate finder with default exclusions, hard-link handling,
-  per-copy keep/remove marks and Smart select; removal is not wired yet (M14).
-- Implemented: Storage & caches page with a validated rule catalog (caches, Recycle
-  Bin size, AI history, old logs), running-app skip and per-tier selections;
-  read-only, removal is not wired yet (M15).
-- Implemented: `node_modules` finder (plus optional build/tool caches) with
-  lockfile and package-manager checks, link-safe sizing and per-folder marks;
-  read-only, removal is not wired yet (M16).
-- Implemented: Leftovers page (read-only) that reads the Uninstall, vendor, Run
-  and service registry keys and lists folders and keys of uninstalled apps with a
-  confidence level and the reasons; system names and anything referenced are
-  never offered; marks only, removal is not wired yet (M17).
-- Implemented: Packages page (static, read-only) that checks npm, Python and
-  editor-extension packages for install-time execution, decode-then-execute and
-  other review signals, with an offline IOC list (bundled entries are synthetic
-  test data); findings join the Findings page for per-file review (M18).
-- Implemented: batch removal from Storage usage picks, Duplicates, caches, AI
-  history, old logs, `node_modules` and Leftovers through one confirmation popup
-  that lists every item (Recycle Bin by default, permanent delete only with a
-  "cannot be undone" acknowledgement), per-item revalidation, link-safe folder
-  removal, a crash-recoverable cleanup journal and registry backup/restore for
-  leftover keys. Tested on synthetic fixtures only; Recycle Bin moves are not
-  exercised by tests (M19).
-- Implemented: Schedules page and in-app scheduler: daily, weekly (chosen days)
-  or every-few-hours read-only scans with idle, AC-power and full-screen
-  conditions and a missed-run rule, running only while the app is open (window
-  or tray); an optional per-user "Start with Windows" entry (off by default,
-  created only from Settings after confirmation, limited mode, minimized to the
-  tray) that the uninstaller removes. No Task Scheduler task and nothing runs
-  when the app is closed (M20).
-- Implemented: Watched folders page (optional, off by default): new and changed
-  files in folders you choose are checked read-only, a few seconds after they
-  stop changing, with the same hash, rules and indicator checks as the Scan
-  center. Not real-time protection: changes can be missed (app closed, paused,
-  too many at once) and are shown as a coverage gap with a folder re-check.
-  Never quarantines or deletes; notifications show counts, not paths (M21).
-- Implemented: System health page (new System group, administrator mode): four
-  read-only Windows checks from a fixed allow-list (DISM CheckHealth and
-  ScanHealth, `sfc /verifyonly`, read-only `chkdsk` on one local drive) run from
-  the System32 folder with live output, parsed progress, Stop, a log file per run
-  and a history. Results are worded as the tool states them. No repairs yet (M22).
-- Implemented: Repairs and guided repair on the System health page, kept apart
-  from the checks: DISM RestoreHealth (Windows Update, disclosed, or a local
-  WIM/ESD/mounted-image source with `/LimitAccess`), `sfc /scannow`, `chkdsk X: /f`
-  and `/r` (scheduled for the next restart when the drive is in use, with the
-  `chkntfs /x` cancel instruction; the app never restarts the PC). Each repair needs
-  a confirmation naming the exact command; repairs cannot be stopped (chkdsk only
-  before it starts checking). Real repairs are not yet tested on a VM (M23).
-- Implemented: UI polish (M24): themed title bar with native caption behaviour on
-  Windows (drag, double-click maximize, resize borders, Aero Snap, maximize-button
-  snap-layouts hit test), header search box and fuzzy Ctrl+K command palette,
-  Comfortable/Compact density, tighter spacing and type scale, backslash paths everywhere.
-  Snap layouts, multi-monitor DPI moves and maximized insets are not yet checked by hand (M24).
-- Implemented: professional interface system refresh: a documented evidence-first
-  design direction, restrained ink/teal semantic tokens, stronger page hierarchy,
-  consistent status icon fields and a clearer saved-evidence Dashboard. It does
-  not add scan capabilities or change response safety boundaries.
-- Implemented: selection and review UX follow-up (M25): checkboxes now identify
-  items included in a batch while switches are reserved for on/off settings;
-  saved scans can be filtered by outcome and sorted by date or finding count;
-  closing asks whether to run in the notification area or quit.
-- Implemented (M27, synthetic tests only): space scans leave out Windows and
-  installed programs. Storage usage and Duplicates never enter the Windows folder,
-  Program Files, ProgramData, drive-root system folders (Recycle Bin, System Volume
-  Information, recovery and update staging), per-user Programs and WindowsApps, or
-  the install folder of any app in the Windows uninstall list, and never count page,
-  hibernation or swap files; skipped locations are reported as not scanned, not as
-  clean. Storage usage adds Caches and temporary files and Logs types, sort and
-  minimum-size filters for the largest files, and a read-only Empty folders list.
-  Leftovers remember installed app names locally (names, publishers and dates; can
-  be cleared) so apps uninstalled later are recognised with high confidence. The
-  cache catalog (version 2, 60 rules) adds Windows internet, thumbnail, Delivery
-  Optimization and per-user error-report entries, browser offline data and common
-  app caches; most new rules are unverified on a real PC and say so. Layout fixes:
-  collapsed-sidebar icons, badges stacking inside rows, and button labels sitting
-  off-centre from their icons; the UI test now checks overlapping items. Quit
-  now ends the whole process instead of leaving it running without a window.
-- Implemented: a virtualized directory tree derived in C++ from the bounded live
-  file preview, stored-scan identity filters on Findings, and a guarded one-time
-  Windows image-backup workflow using an absolute System32 tool, a separately
-  selected writable drive, administrator mode, exact-command confirmation and
-  streamed output. The command policy is synthetically tested; no real image or
-  recovery was run, so the UI states that restore is not tested.
-- Implemented: Windows packaging refresh (M6, Windows part): package version read from
-  CMake, SQLite-only Qt SQL driver, `docs/THIRD_PARTY.md` shipped as
-  `THIRD-PARTY-NOTICES.md` with a Start menu link. The setup compiles with Inno Setup but has
-  not been run; it is unsigned. Linux, Android and Apple packaging remain open.
+  <p>
+    <a href="https://github.com/Sheikh-Muhammad-Mujtaba/zeroday-scanner/releases">Download</a>
+    ·
+    <a href="https://github.com/Sheikh-Muhammad-Mujtaba/zeroday-scanner/issues">Report a bug</a>
+    ·
+    <a href="docs/VERIFICATION.md">What has been tested</a>
+  </p>
+</div>
 
-## Build the portable core now (Windows)
+<details>
+  <summary>Table of contents</summary>
+  <ol>
+    <li><a href="#about-the-project">About the project</a>
+      <ul>
+        <li><a href="#what-it-does">What it does</a></li>
+        <li><a href="#how-it-keeps-your-files-safe">How it keeps your files safe</a></li>
+        <li><a href="#built-with">Built with</a></li>
+      </ul>
+    </li>
+    <li><a href="#getting-started">Getting started</a>
+      <ul>
+        <li><a href="#install">Install</a></li>
+        <li><a href="#build-from-source">Build from source</a></li>
+      </ul>
+    </li>
+    <li><a href="#usage">Usage</a></li>
+    <li><a href="#roadmap">Roadmap</a></li>
+    <li><a href="#contributing">Contributing</a></li>
+    <li><a href="#license">License</a></li>
+    <li><a href="#contact">Contact</a></li>
+    <li><a href="#acknowledgments">Acknowledgments</a></li>
+  </ol>
+</details>
 
-Requirements: installed MSVC x64 tools, Windows SDK, Visual Studio CMake/Ninja.
-The helper discovers Visual Studio and configures its environment for this process.
-It installs nothing and builds with two jobs for the current 8 GB machine.
+## About the project
+
+![ZeroDay Scanner dashboard][screenshot-dashboard]
+
+ZeroDay Scanner runs entirely on your PC. It does not upload files, hashes,
+network addresses or reports, and it never asks an online reputation service
+about anything it finds.
+
+It started as a Windows port of the ideas in
+[Zero Breach](https://github.com/interplains/zero-breach) and grew a disk-cleanup
+side once the same file inventory could answer "what is using my space?".
+
+> [!NOTE]
+> This is a development preview. It is tested on generated test folders and on the
+> development PC, the installer is not code-signed, and it is not a replacement for
+> an antivirus product. [docs/VERIFICATION.md](docs/VERIFICATION.md) lists exactly
+> what was run and what was not.
+
+### What it does
+
+Security checks:
+
+- Hashes every file in a folder or drive with SHA-256 and compares the results
+  offline with 405 published indicators. Indicators are never resolved or contacted.
+- Shows the rule and the evidence behind every finding. A file seen in an earlier
+  scan is reported as "seen before", not as malicious.
+- Checks registry entries, browser data, startup items, services and known driver
+  paths, with optional YARA-X patterns.
+- Reads npm, Python and VS Code/Cursor packages as text and flags install scripts
+  and code that decodes and then runs a payload.
+- Quarantines a file you choose, restores it after checking its hash, or deletes it,
+  with a journal that survives a crash halfway through.
+
+Network:
+
+- Lists open connections and listening ports (IPv4 and IPv6) with the program that
+  owns each one, and draws them as a graph.
+- Places public addresses on a map only from a location file you supply. Private
+  and reserved addresses are never given a position.
+
+Disk space:
+
+- Storage usage: largest files and folders, space by file type and size range,
+  caches and temporary files, logs, and a list of empty folders.
+- Duplicates: files with identical content, compared by hash, with a choice of
+  which copy to keep.
+- Storage & caches: 60 reviewed rules for Windows temp files, browser and app
+  caches, AI tool history and old logs.
+- `node_modules` and other dependency folders that a package manager can download
+  again.
+- Folders and registry keys left behind by programs you uninstalled, each with a
+  confidence level and the reasons for it.
+
+System:
+
+- Runs Windows' own DISM, `sfc` and `chkdsk` checks with live output, and their
+  repair modes only when you click Repair.
+- Read-only scans on a schedule or when files in a folder you watch change. Both
+  are off until you turn them on.
+- Exports a self-contained HTML report, with an option to hide the computer and
+  user names.
+
+![Storage usage page][screenshot-storage]
+
+### How it keeps your files safe
+
+- Storage usage and Duplicates skip the Windows folder, Program Files, ProgramData,
+  the Recycle Bin and other system folders, and the install folder of every program
+  in Windows' installed-apps list. Files there never appear in a cleanup list.
+- Nothing is deleted on its own. Before any removal you see every file, the count
+  and the total size. The Recycle Bin is the default, and permanent deletion needs a
+  second confirmation.
+- Each file is checked again just before it is removed. If it changed since the
+  scan, it is skipped and logged.
+- Folders the app could not read, or skipped on purpose, are reported as gaps. They
+  are never counted as clean.
+- Scan history and reports stay in a local SQLite database under
+  `%LOCALAPPDATA%\ZeroDayScanner`. The database is not encrypted, so treat it as
+  sensitive. Settings shows its exact path.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+### Built with
+
+- C++20 with MSVC (Visual Studio 2022)
+- [Qt 6.8](https://www.qt.io/) Quick, QML and Qt SQL (SQLite)
+- CMake and Ninja
+- [YARA-X](https://github.com/VirusTotal/yara-x) C API, optional
+- Inno Setup 6 for the Windows installer
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+## Getting started
+
+### Install
+
+1. Download `ZeroDayScanner-Setup-<version>-x64.exe` from
+   [Releases](https://github.com/Sheikh-Muhammad-Mujtaba/zeroday-scanner/releases).
+2. Compare its SHA-256 with the `.sha256` file published next to it:
+   ```powershell
+   Get-FileHash .\ZeroDayScanner-Setup-*-x64.exe -Algorithm SHA256
+   ```
+3. Run the setup. It installs for all users under `Program Files` and asks for
+   administrator approval. Because the setup is unsigned, SmartScreen will warn you;
+   continue only if the hash matched.
+
+Requires Windows 10 version 1809 or later, or Windows 11, 64-bit. The Qt and
+Microsoft C++ runtimes are included. A portable ZIP is published alongside the setup.
+
+### Build from source
+
+Prerequisites:
+
+| Tool | Notes |
+|---|---|
+| Visual Studio 2022 | MSVC x64, Windows SDK, and the CMake and Ninja components |
+| Qt 6.8.3, MSVC 2022 x64 | Core, Gui, Qml, Quick, Quick Controls 2, Quick Dialogs 2, Sql, Network, Svg |
+| Python 3 | Only for the schema and contrast tests |
+| Inno Setup 6 | Only for building the installer |
+
+Build, test and package from PowerShell:
 
 ```powershell
+git clone https://github.com/Sheikh-Muhammad-Mujtaba/zeroday-scanner.git
+cd zeroday-scanner
+
+# Portable core and its tests; does not need Qt
 ./scripts/build.ps1 -Preset core-debug
+
+# Desktop app: build, run all 16 test suites, copy the Qt runtime next to the exe
+./scripts/build.ps1 -Preset desktop-release -QtRoot 'C:\Qt\6.8.3\msvc2022_64'
+
+# Installer and portable ZIP, written to dist\
+./scripts/installer.ps1
 ```
 
-This builds `build/core-debug/zeroday_core_tests.exe` and runs CTest. This executable
-is a test runner, not the scanner GUI. Build outputs are ignored by Git.
+The scripts locate Visual Studio themselves and install nothing. The app is written to
+`build\desktop-release\zeroday_scanner.exe`.
 
-## Build the GUI after Qt SDK setup
-
-This machine has the pinned desktop kit installed at `C:\Qt\6.8.3\msvc2022_64`.
-It includes Core, Gui, Qml, Quick, Quick Controls 2, Quick Dialogs 2, Sql, Network, the
-SQLite plugin, QML linting, and deployment tools. Qt Creator is not required.
+The test suites use generated folders only; they never scan a real user profile or
+use real malware. The layout suite renders 544 page, theme, size and data
+combinations at 100%, 125%, 150% and 200% scaling and fails on clipped text,
+overflow or overlapping controls. Two more checks run with Python:
 
 ```powershell
-./scripts/build.ps1 -Preset desktop-release -QtRoot 'C:\Qt\6.8.3\msvc2022_64'
+python tests/test_schema.py
+python tests/test_ui_contrast.py
 ```
 
-The current generated executable is:
-
-```text
-build\desktop-release\zeroday_scanner.exe
-```
-
-The build helper now stages the Qt runtime beside the executable by running
-`windeployqt --release --compiler-runtime --qmldir qml` from the imported Visual
-Studio developer environment. This copies the `platforms\qwindows.dll` plugin plus
-Qt 6.8 DirectX shader compiler files such as `dxcompiler.dll` and `dxil.dll`;
-without those files, Windows may show “no Qt platform plugin could be initialized”
-even when `qwindows.dll` is present. Qt builds also expose a
-`zeroday_scanner_qmllint` target; it currently runs clean. Before distribution,
-include the applicable runtime/dependency notices and repeat deployment from a
-clean build.
-
-At launch, the shell creates/migrates its own SQLite database under Qt's
-`QStandardPaths::AppLocalDataLocation`. It displays the actual path and initialization
-errors in Settings. No scan starts on launch. SQLite metadata is not encrypted.
-Schema version 2 migrates version 1 databases and preserves their records.
-Interrupted response journals are checked without automatically changing files.
-
-## Portable core on Linux
-
-With a C++20 compiler, CMake >= 3.24 and Ninja installed:
+On Linux only the portable core builds so far:
 
 ```sh
-cmake --preset core-debug
-cmake --build --preset core-debug
-ctest --preset core-debug
+cmake --preset core-debug && cmake --build --preset core-debug && ctest --preset core-debug
 ```
 
-Linux/Android GUI builds and OS collectors have not been verified. Android needs a
-matching Qt Android kit, SDK/NDK and JDK; its supported scan scope will be narrower.
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
-## Schema validation
+## Usage
 
-Python 3 is a development-test dependency only, not an application runtime dependency.
-The standard library's SQLite module validates the bundled migration in memory:
+1. Start ZeroDay Scanner and accept the administrator prompt, or decline it to run
+   in limited mode, where folders that need administrator rights are reported as
+   unreadable.
+2. On the Dashboard, choose **Start quick scan**, or open **Scan center** to pick a
+   folder, a drive or a saved profile.
+3. Open **Findings** to review results. Each one shows its rule, its evidence and
+   what was not checked.
+4. To free space, start with **Storage usage** on a drive, then look at **Storage &
+   caches** and **Duplicates**. Tick the items you want gone and confirm the list.
+5. Closing the window asks whether to keep the app in the notification area or quit
+   it completely.
 
-```text
-python tests/test_schema.py
-```
+`zeroday_scanner.exe --smoke-test` opens the interface with a throwaway database and
+exits, which is useful to confirm an installation starts.
 
-On this machine, the initial schema tests used Python already present in Kali WSL:
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
-```powershell
-wsl -d kali-linux --exec python3 /mnt/d/Mujtaba_data/zeroday_scanner/tests/test_schema.py
-```
+## Roadmap
 
-## Layout
+- [x] File inventory, published indicators and evidence-graded findings
+- [x] Quarantine, verified restore and journaled deletion
+- [x] Passive network view with process mapping and offline map
+- [x] Storage usage, duplicates, caches, dependency folders and uninstall leftovers
+- [x] Read-only Windows health checks and click-to-run repairs
+- [x] Windows installer with upgrade detection
+- [ ] Code-signed installer, and an install test on a clean Windows machine
+- [ ] Acceptance runs on real drives for the cleanup features
+- [ ] Linux build of the interface and collectors
+- [ ] Android version with a narrower scan scope
+- [ ] A license for the project's own code
 
-```text
-assets/brand/    original supplied artwork, FFmpeg crops, embedded-image SVGs, Windows icon
-src/core/        portable evidence, action-policy, and statistics types
-src/app/         Qt bootstrap, local SQLite initialization, read-only scan worker
-src/storage/     versioned schema
-src/platform/    bounded Windows/local collectors and optional pattern engine
-src/response/    explicit Windows file response and journal recovery
-qml/            responsive shell
-tests/          synthetic core and schema checks
-scripts/        repeatable build helper
-docs/           architecture, parity matrix, verification, attribution
-```
+[PLAN.md](PLAN.md) holds the full milestone plan and its status.
 
-Read [AGENTS.md](AGENTS.md) before changing code. Third-party licensing and reference
-provenance are recorded in [docs/ATTRIBUTION.md](docs/ATTRIBUTION.md). Pinned IOC
-data and separately licensed research rules are included with their notices.
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
-## Optional patterns and Windows package
+## Contributing
 
-Run `./scripts/install-pattern-engine.ps1` and rebuild to enable the pinned
-YARA-X C API. No Rust compiler is required. The development kit uses about 81 MiB
-plus its 19 MB archive; the runtime DLL adds about 21 MiB to the app. See
-[docs/PATTERN_SCANNING.md](docs/PATTERN_SCANNING.md).
+Bug reports with steps to reproduce are the most useful contribution right now:
+[open an issue](https://github.com/Sheikh-Muhammad-Mujtaba/zeroday-scanner/issues).
 
-`./scripts/package.ps1 -QtRoot 'C:\Qt\6.8.3\msvc2022_64'` builds/tests and stages a
-fresh portable development folder and ZIP under `dist/`, with Qt plugins,
-dependency notices, SDK SBOMs and a SHA-256 manifest. This is an unsigned local
-test bundle; signing, clean-machine acceptance and public licensing review remain
-open. Keep the folder intact; the EXE depends on its accompanying files.
+For code changes, read [AGENTS.md](AGENTS.md) first. It sets the architecture and
+the rules for file actions, privacy and evidence that every change has to keep.
 
-`zeroday_scanner.exe --smoke-test` renders with a disposable database and exits.
-It does not scan files or profiles. Normal launch uses the persistent workspace.
+1. Branch from `main` (`feat/<short-name>` or `fix/<short-name>`).
+2. Make one change per commit, using Conventional Commits (`feat:`, `fix:`, `docs:`).
+3. Run the core tests, the desktop CTest suites and `tests/test_schema.py`.
+4. Update `PLAN.md`, `CHANGELOG.md` and `docs/VERIFICATION.md` in the same branch.
+5. Open a pull request; it merges after the Windows CI build passes.
 
-## Branding and resizing
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
-The logo now uses the user's original image, cropped with FFmpeg, rather than a
-redrawn approximation. PNGs are used directly in QML, matching SVG files embed the
-same original pixels, and a multi-size ICO is embedded in the Windows executable.
-The SVGs preserve appearance but are not editable vector tracings. See
-[assets/brand/README.md](assets/brand/README.md) for crops and reproduction steps.
+## License
 
-The window supports sizes down to 360 × 360 logical pixels. Navigation switches
-to a dropdown below 1050 pixels; cards stack according to the available content
-width. Hero and data rows grow with wrapped content, and short windows scroll.
-Desktop CTest includes rendered layout checks for all seven pages, both themes,
-empty and synthetic populated models, long paths/IPv6 addresses, scrolling, and
-keyboard navigation at eight sizes and at 100%/150% display scaling. Captures are
-saved under `build/desktop-release/ui-captures-100pct` and `ui-captures-150pct`.
+A license for ZeroDay Scanner's own code has not been chosen yet, so all rights are
+reserved by the author for now.
 
-`zeroday_ui_tests.exe` is a developer test runner; the application to open is
-`zeroday_scanner.exe`. The runner now configures the selected SDK's offscreen
-plugin and QML paths before Qt startup, independently of CTest or shell settings.
-Missing SDK/plugin dependencies produce a console diagnostic before GUI startup.
-Run `build/desktop-release/zeroday_ui_tests.exe --check-startup` for a quick
-headless plugin/QML/render check. It does not scan files or collect connections.
+Third-party code and data keep their own licenses: adapted Zero Breach code
+(Apache-2.0), indicator data (CC0) and optional detection rules (their own terms).
+See [docs/ATTRIBUTION.md](docs/ATTRIBUTION.md) and
+[docs/THIRD_PARTY.md](docs/THIRD_PARTY.md).
 
-## Desktop interface redesign (2026-11-07)
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
-The seven-page Qt Quick interface now uses a shared ink/teal theme, bundled IBM Plex Sans, Lucide vectors, responsive sidebar and command palette. Searchable/sortable file and finding views, cooperative inventory pause, reduced-motion/start-paused preferences, and confirmed verified vault-copy deletion are implemented. Existing collectors and evidence boundaries are preserved. See CHANGELOG-UI.md and docs/UI_VERIFICATION.md for the redesign scope and acceptance results.
+## Contact
 
-## Windows installer
+Sheikh Muhammad Mujtaba:
+[@Sheikh-Muhammad-Mujtaba](https://github.com/Sheikh-Muhammad-Mujtaba)
 
-`./scripts/installer.ps1` builds, tests, deploys and compiles
-`dist/ZeroDayScanner-Setup-<version>-x64.exe` (Inno Setup 6; version read from
-`CMakeLists.txt`). The setup targets Windows 10 1809+ and Windows 11 x64, installs
-per-machine under Program Files (administrator approval through UAC), detects
-upgrades, bundles the Qt and MSVC runtimes, ships third-party notices, and creates
-Start-menu and desktop shortcuts. Uninstall removes the Start with Windows entry and
-keeps the workspace. It is unsigned and has not been run on a clean machine yet.
-Details and limits: [docs/INSTALLER.md](docs/INSTALLER.md).
+Project: <https://github.com/Sheikh-Muhammad-Mujtaba/zeroday-scanner>
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+## Acknowledgments
+
+- [Zero Breach](https://github.com/interplains/zero-breach), the project this one
+  started from
+- [Lucide](https://lucide.dev/) icons and [IBM Plex Sans](https://github.com/IBM/plex)
+- [Best-README-Template](https://github.com/othneildrew/Best-README-Template) for
+  the structure of this file
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+<!-- MARKDOWN LINKS & IMAGES -->
+[ci-badge]: https://github.com/Sheikh-Muhammad-Mujtaba/zeroday-scanner/actions/workflows/windows.yml/badge.svg
+[ci-url]: https://github.com/Sheikh-Muhammad-Mujtaba/zeroday-scanner/actions/workflows/windows.yml
+[release-badge]: https://img.shields.io/github/v/release/Sheikh-Muhammad-Mujtaba/zeroday-scanner?include_prereleases&label=release
+[release-url]: https://github.com/Sheikh-Muhammad-Mujtaba/zeroday-scanner/releases
+[platform-badge]: https://img.shields.io/badge/Windows%2010%20%7C%2011-x64-0f766e
+[status-badge]: https://img.shields.io/badge/status-development%20preview-b45309
+[screenshot-dashboard]: docs/ui/readme-dashboard.png
+[screenshot-storage]: docs/ui/readme-storage.png

@@ -70,7 +70,7 @@ Rectangle {
             ColumnLayout {
                 visible: !root.collapsed; Layout.fillWidth: true; spacing: Theme.spacing4
                 UiText { text: root.app.busy ? qsTr("Operation in progress") : root.app.storageReady ? qsTr("Workspace ready") : qsTr("Storage unavailable"); font.pixelSize: Theme.caption; font.weight: Theme.medium; Layout.fillWidth: true }
-                UiText { text: qsTr("Local · v0.2.0-preview"); font.pixelSize: Theme.caption; color: Theme.textMuted; Layout.fillWidth: true }
+                UiText { text: qsTr("Local · v0.3.0-preview"); font.pixelSize: Theme.caption; color: Theme.textMuted; Layout.fillWidth: true }
             }
         }
     }

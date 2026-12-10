@@ -26,6 +26,22 @@ upgrading or uninstalling with the setup; running on a machine without Visual
 Studio or Qt; Linux, Android and Apple builds; the real-system items listed in
 PLAN.md "Roadmap completion record".
 
+## v0.3.0 release build — 2026-12-10
+
+Branch `feat/m25-ux-safety-workflows` after the version bump, `./scripts/installer.ps1`
+on the development PC (Windows 10 Pro 19045):
+
+- CTest 16/16 passed, including all four responsive layout suites.
+- `zeroday_scanner.exe --smoke-test`: exit 0, no process left running; file version 0.3.0.0.
+- Local setup `ZeroDayScanner-Setup-0.3.0-x64.exe`, SHA-256
+  `7cd7c5d1cbb0ab658d8e90624150f77c2cd56426515c14e78707f1fe0c38e655`. The published
+  release assets are built by the tag's CI run, so their hashes differ from this
+  local build; use the `.sha256` files published with the release.
+- The first PR CI run timed out `backend_synthetic_fixtures` at 60 s with no failed
+  assertion; the limit is now 180 s.
+
+Not verified: installing or upgrading with the setup on a clean machine; signing.
+
 ## M27 protected locations, cache types, layout and Quit fixes — 2026-12-10
 
 Branch `feat/m25-ux-safety-workflows`, developer checkout, Windows 10 Pro 19045,
