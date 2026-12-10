@@ -1,4 +1,5 @@
 #include "app/duplicate_controller.hpp"
+#include "platform/scan_exclusions.hpp"
 #include "app/ui_state.hpp"
 #include "platform/explorer.hpp"
 #include "platform/local_paths.hpp"
@@ -251,9 +252,10 @@ bool DuplicateController::start(const QStringList& requested) {
     done_ = total_ = 0;
     phase_ = tr("Listing");
     status_ = tr("Looking for duplicates…");
-    DuplicateScanOptions options{roots, rules_, database_, ui_ ? ui_->reuseHashes() : true,
+    DuplicateScanOptions options{roots, rules_, {}, database_, ui_ ? ui_->reuseHashes() : true,
                                  ui_ ? static_cast<unsigned>(ui_->maxHashWorkers()) : 0u};
-    auto* worker = QThread::create([this, options] {
+    auto* worker = QThread::create([this, options]() mutable {
+        options.protectedLocations = systemScanExclusions();
         auto result = runDuplicateScan(options, cancel_, [this](const QString& phase, quint64 done, quint64 total) {
             QMetaObject::invokeMethod(this, [this, phase, done, total] {
                 phase_ = phase; done_ = done; total_ = total;
@@ -276,7 +278,8 @@ void DuplicateController::adoptResult(DuplicateScanResult result) {
     for (std::size_t i = 1; i < dupes::kReasonCount; ++i) {
         if (!result.excluded[i]) continue;
         const auto reason = static_cast<dupes::Reason>(i);
-        const bool folders = reason == dupes::Reason::code_project || reason == dupes::Reason::dependency_tree || reason == dupes::Reason::tool_data;
+        const bool folders = reason == dupes::Reason::code_project || reason == dupes::Reason::dependency_tree || reason == dupes::Reason::tool_data ||
+                             reason == dupes::Reason::installed_program;
         coverage_.append(QVariantMap{{"label", fromUtf8(dupes::reason_label(reason))}, {"count", big(result.excluded[i])},
                                      {"unit", folders ? tr("folders") : tr("files")}, {"kind", "excluded"}});
     }

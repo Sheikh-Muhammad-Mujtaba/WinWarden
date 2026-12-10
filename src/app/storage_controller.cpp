@@ -1,6 +1,7 @@
 #include "app/storage_controller.hpp"
 #include "platform/explorer.hpp"
 #include "platform/local_paths.hpp"
+#include "platform/scan_exclusions.hpp"
 #include "platform/storage_walk.hpp"
 #include "core/removal_policy.hpp"
 #include "response/removal_service.hpp"
@@ -18,6 +19,7 @@ namespace {
 constexpr int kLargestFolderRows = 100;
 constexpr int kSmallFileFolderRows = 20;
 constexpr int kProblemRows = 200;
+constexpr int kEmptyFolderRows = 200;
 constexpr qint64 kSecondsPerDay = 24 * 60 * 60;
 
 #ifdef Q_OS_WIN
@@ -38,6 +40,7 @@ QVariantMap summaryMap(const storage::Summary& summary) {
     map.insert({{"folders", bytes(summary.folders)}, {"hardLinkDuplicates", bytes(summary.hard_link_duplicates)},
                 {"placeholders", bytes(summary.placeholders)}, {"placeholderBytes", bytes(summary.placeholder_logical_bytes)},
                 {"linksSkipped", bytes(summary.links_skipped)}, {"unreadable", bytes(summary.unreadable_folders)},
+                {"protectedFolders", bytes(summary.protected_folders_skipped)}, {"protectedFiles", bytes(summary.protected_files_skipped)},
                 {"cancelled", summary.cancelled}, {"complete", summary.complete()}});
     return map;
 }
@@ -82,12 +85,19 @@ bool StorageController::start(const QString& requested) {
     if (const auto problem = localPathProblem(root); !problem.isEmpty()) {
         status_ = tr("This location cannot be measured: %1").arg(problem); emit changed(); return false;
     }
+    auto exclusions = systemScanExclusions();
+    if (const auto reason = exclusions.folder_reason(root.toStdString())) {
+        status_ = tr("%1 is part of %2 and is never measured, so its files can't be removed by mistake. Choose a drive or another folder.")
+                      .arg(QDir::toNativeSeparators(root), fromUtf8(protect::reason_label(*reason)));
+        emit changed();
+        return false;
+    }
     cancel_ = false;
     root_ = root;
     summary_.clear();
     status_ = tr("Measuring %1…").arg(QDir::toNativeSeparators(root));
     auto analyzer = std::make_shared<storage::Analyzer>(QDir::toNativeSeparators(root).toStdString(), kSeparator);
-    auto* worker = QThread::create([this, analyzer, root] {
+    auto* worker = QThread::create([this, analyzer, root, exclusions = std::move(exclusions)] {
         QElapsedTimer clock;
         clock.start();
         walkStorage(root, *analyzer, cancel_, [this](const storage::Summary& progress, const QString& folder) {
@@ -97,7 +107,7 @@ bool StorageController::start(const QString& requested) {
                 if (!folder.isEmpty()) status_ = tr("Measuring %1").arg(QDir::toNativeSeparators(folder));
                 emit changed();
             }, Qt::QueuedConnection);
-        });
+        }, exclusions);
         const auto elapsed = clock.elapsed();
         QMetaObject::invokeMethod(this, [this, analyzer, root, elapsed] { adoptResult(analyzer, root, elapsed); }, Qt::QueuedConnection);
     });
@@ -137,6 +147,13 @@ void StorageController::adoptResult(std::shared_ptr<storage::Analyzer> result, c
     for (const auto index : result_->largest_folders(kLargestFolderRows)) largest_folders_.append(folderRow(index));
     small_file_folders_.clear();
     for (const auto index : result_->most_small_files(kSmallFileFolderRows)) small_file_folders_.append(folderRow(index));
+    empty_folders_.clear();
+    for (const auto index : result_->empty_folders(kEmptyFolderRows)) empty_folders_.append(folderRow(index));
+    skipped_.clear();
+    for (const auto& skipped : result_->protected_skipped()) {
+        if (skipped_.size() >= kProblemRows) break;
+        skipped_.append(QVariantMap{{"path", fromUtf8(skipped.path)}, {"reason", fromUtf8(skipped.reason)}});
+    }
     problems_.clear();
     for (const auto& problem : result_->problems()) {
         if (problems_.size() >= kProblemRows) break;
@@ -186,6 +203,20 @@ void StorageController::setOlderThanDays(int days) {
     rebuildFiles();
 }
 
+void StorageController::setSortBy(const QString& sort) {
+    static const QStringList kSorts{QStringLiteral("size"), QStringLiteral("oldest"), QStringLiteral("newest"), QStringLiteral("name")};
+    const auto value = kSorts.contains(sort) ? sort : QStringLiteral("size");
+    if (value == sort_by_) return;
+    sort_by_ = value;
+    rebuildFiles();
+}
+
+void StorageController::setMinimumBytes(qulonglong bytes) {
+    if (bytes == minimum_bytes_) return;
+    minimum_bytes_ = bytes;
+    rebuildFiles();
+}
+
 void StorageController::setQuery(const QString& query) {
     if (query == query_) return;
     query_ = query;
@@ -206,6 +237,21 @@ void StorageController::rebuildFiles() {
             if (index >= 0 && index < static_cast<int>(storage::kBucketCount)) rows = result_->largest_in(static_cast<storage::Bucket>(index));
         } else {
             rows = result_->largest_files();
+        }
+        rows.erase(std::remove_if(rows.begin(), rows.end(), [this](const storage::FileEntry& e) { return e.logical_bytes < minimum_bytes_; }),
+                   rows.end());
+        // The lists are the largest files of each group; other orders re-sort that same set.
+        if (sort_by_ == QStringLiteral("oldest") || sort_by_ == QStringLiteral("newest")) {
+            const bool oldest = sort_by_ == QStringLiteral("oldest");
+            std::stable_sort(rows.begin(), rows.end(), [oldest](const storage::FileEntry& a, const storage::FileEntry& b) {
+                return oldest ? a.modified_unix < b.modified_unix : a.modified_unix > b.modified_unix;
+            });
+        } else if (sort_by_ == QStringLiteral("name")) {
+            std::stable_sort(rows.begin(), rows.end(), [](const storage::FileEntry& a, const storage::FileEntry& b) {
+                const auto an = QFileInfo(QDir::fromNativeSeparators(fromUtf8(a.path))).fileName();
+                const auto bn = QFileInfo(QDir::fromNativeSeparators(fromUtf8(b.path))).fileName();
+                return an.compare(bn, Qt::CaseInsensitive) < 0;
+            });
         }
         const auto cutoff = older_than_days_ > 0
             ? QDateTime::currentSecsSinceEpoch() - static_cast<qint64>(older_than_days_) * kSecondsPerDay : 0;

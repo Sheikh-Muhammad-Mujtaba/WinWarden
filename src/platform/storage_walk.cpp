@@ -20,18 +20,24 @@ struct Pending {
     std::uint32_t folder;
     QString path;
     bool in_downloads;
-    bool system;
+    bool cache;
 };
+
+bool isDriveRootPath(const QString& path) {
+    const auto clean = QDir::fromNativeSeparators(path);
+    return (clean.size() == 2 || (clean.size() == 3 && clean[2] == u'/')) && clean[1] == u':';
+}
 
 bool isDownloads(const QString& name) { return name.compare(QStringLiteral("Downloads"), Qt::CaseInsensitive) == 0; }
 
 } // namespace
 
 void walkStorage(const QString& root, storage::Analyzer& analyzer, const std::atomic_bool& cancel,
-                 const StorageProgress& progress) {
+                 const StorageProgress& progress, const protect::Exclusions& exclusions) {
     QElapsedTimer clock;
     clock.start();
-    std::vector<Pending> stack{{analyzer.root(), QDir::cleanPath(root), false, false}};
+    const auto start = QDir::cleanPath(root);
+    std::vector<Pending> stack{{analyzer.root(), start, false, protect::is_cache_folder_name(QDir(start).dirName().toStdString())}};
     const auto report = [&](const QString& folder) {
         if (progress && clock.elapsed() >= kProgressIntervalMs) { progress(analyzer.summary(), folder); clock.restart(); }
     };
@@ -48,6 +54,7 @@ void walkStorage(const QString& root, storage::Analyzer& analyzer, const std::at
         const auto current = std::move(stack.back());
         stack.pop_back();
         report(current.path);
+        const bool atDriveRoot = isDriveRootPath(current.path);
         std::string reason;
         const auto listed = listDirectory(current.path, items, useIds, &reason);
         if (listed == ListResult::unreadable) { analyzer.add_unreadable(current.folder, reason + ": not counted"); continue; }
@@ -55,20 +62,26 @@ void walkStorage(const QString& root, storage::Analyzer& analyzer, const std::at
         for (const auto& item : items) {
             if (item.directory) {
                 // Cloud folders are followed only when listing them downloads nothing.
-                if (item.link || (item.cloud && item.recallOnOpen)) { analyzer.add_skipped_link(); continue; }
-                const auto child = analyzer.add_folder(current.folder, item.name.toStdString());
-                const bool system = current.system || (current.folder == analyzer.root() &&
-                    item.name.compare(QStringLiteral("Windows"), Qt::CaseInsensitive) == 0);
-                stack.push_back({child, joinPath(current.path, item.name), current.in_downloads || isDownloads(item.name), system});
+                if (item.link || (item.cloud && item.recallOnOpen)) { analyzer.add_skipped_link(current.folder); continue; }
+                const auto path = joinPath(current.path, item.name);
+                const auto name = item.name.toStdString();
+                if (const auto excluded = exclusions.folder_reason(QDir::fromNativeSeparators(path).toStdString())) {
+                    analyzer.add_protected_folder(current.folder, name, protect::reason_label(*excluded));
+                    continue;
+                }
+                const auto child = analyzer.add_folder(current.folder, name);
+                stack.push_back({child, path, current.in_downloads || isDownloads(item.name),
+                                 current.cache || protect::is_cache_folder_name(name)});
                 continue;
             }
-            if (item.link) { analyzer.add_skipped_link(); continue; }
+            if (item.link) { analyzer.add_skipped_link(current.folder); continue; }
+            if (atDriveRoot && protect::drive_root_system_file(item.name.toStdString())) { analyzer.add_protected_file(current.folder); continue; }
             const bool placeholder = item.cloud || item.offline || item.recallOnOpen;
             auto onDisk = item.allocation;
             if (!placeholder && item.compressedOrSparse) onDisk = compressedSize(joinPath(current.path, item.name), onDisk);
             const auto name = item.name.toStdString();
             analyzer.add_file(current.folder, name, item.size, onDisk, item.modifiedMs / kMsPerSecond,
-                              storage::categorize(name, current.in_downloads, current.system), item.fileId, placeholder);
+                              storage::categorize(name, current.in_downloads, false, current.cache), item.fileId, placeholder);
         }
     }
 #ifdef Q_OS_WIN

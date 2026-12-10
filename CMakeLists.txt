@@ -9,7 +9,7 @@ include(CTest)
 
 add_library(zeroday_core STATIC src/core/domain.cpp src/core/file_rules.cpp src/core/scan_profiles.cpp
     src/core/resource_policy.cpp src/core/notification_policy.cpp src/core/html_report.cpp
-    src/core/storage_usage.cpp src/core/duplicates.cpp src/core/cleanup_policy.cpp
+    src/core/storage_usage.cpp src/core/protected_locations.cpp src/core/duplicates.cpp src/core/cleanup_policy.cpp
     src/core/dependency_folders.cpp src/core/leftovers.cpp src/core/package_rules.cpp src/core/removal_policy.cpp src/core/schedule.cpp src/core/watch_policy.cpp src/core/maintenance.cpp src/core/repair_wizard.cpp)
 target_include_directories(zeroday_core PUBLIC src)
 if(MSVC)
@@ -154,6 +154,8 @@ if(ZERODAY_BUILD_GUI)
         src/platform/file_signature.cpp
         src/platform/system_profile.cpp
         src/platform/storage_walk.cpp
+        src/platform/scan_exclusions.cpp
+        src/platform/scan_exclusions.hpp
         src/platform/dir_listing.cpp
         src/platform/cleanup_probe.cpp
         src/platform/leftover_sources.cpp
@@ -214,7 +216,7 @@ if(ZERODAY_BUILD_GUI)
     qt_add_resources(zeroday_backend storage_resources
         PREFIX "/storage"
         BASE src/storage
-        FILES src/storage/001_initial.sql src/storage/002_reports.sql src/storage/003_trust.sql src/storage/004_jobs.sql src/storage/005_hash_cache.sql src/storage/006_notifications.sql src/storage/007_cleanup_journal.sql src/storage/008_schedules.sql src/storage/009_watched_folders.sql src/storage/010_maintenance_runs.sql src/storage/011_maintenance_repairs.sql
+        FILES src/storage/001_initial.sql src/storage/002_reports.sql src/storage/003_trust.sql src/storage/004_jobs.sql src/storage/005_hash_cache.sql src/storage/006_notifications.sql src/storage/007_cleanup_journal.sql src/storage/008_schedules.sql src/storage/009_watched_folders.sql src/storage/010_maintenance_runs.sql src/storage/011_maintenance_repairs.sql src/storage/012_installed_apps.sql
     )
     qt_add_resources(zeroday_backend indicator_resources PREFIX "/indicators"
         BASE assets/indicators FILES assets/indicators/adfection_iocs.txt assets/indicators/package_iocs.txt)
@@ -289,9 +291,10 @@ if(ZERODAY_BUILD_GUI)
         add_test(NAME responsive_qml_highdpi COMMAND zeroday_ui_tests)
         add_test(NAME responsive_qml_125pct COMMAND zeroday_ui_tests)
         add_test(NAME responsive_qml_200pct COMMAND zeroday_ui_tests)
+        # 544 scenarios each render and check every visible layout for overlaps; 200% takes longest.
         set_tests_properties(responsive_qml_layout responsive_qml_highdpi responsive_qml_125pct responsive_qml_200pct PROPERTIES
             ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
-            TIMEOUT 180)
+            TIMEOUT 420)
         set_property(TEST responsive_qml_layout PROPERTY ENVIRONMENT "QT_SCALE_FACTOR=1")
         set_property(TEST responsive_qml_highdpi PROPERTY ENVIRONMENT "QT_SCALE_FACTOR=1.5")
         set_property(TEST responsive_qml_125pct PROPERTY ENVIRONMENT "QT_SCALE_FACTOR=1.25")

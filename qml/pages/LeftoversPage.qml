@@ -26,7 +26,7 @@ PageFrame {
         Layout.fillWidth: true
         UiText { text: qsTr("Scan"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }
         UiText {
-            text: qsTr("Reads the installed-app lists (Uninstall keys), startup entries, services and running programs, then compares them with folders in Program Files, ProgramData and AppData and with software registry keys. Windows, Microsoft, driver and shared-runtime names, and anything an installed app, service or running program references, are never offered.")
+            text: qsTr("Reads the installed-app lists (Uninstall keys), startup entries, services and running programs, then compares them with folders in Program Files, ProgramData and AppData and with software registry keys. Windows, Microsoft, driver and shared-runtime names, and anything an installed app, service or running program references, are never offered. Each scan also remembers which apps are installed, so apps you uninstall later are recognised.")
             color: Theme.textSecondary; Layout.fillWidth: true
         }
         RowLayout {
@@ -40,6 +40,22 @@ PageFrame {
             UiText { text: page.leftovers.busy && page.leftovers.progressText ? page.leftovers.progressText : page.leftovers.status; color: Theme.textSecondary; wrapMode: Text.WordWrap; Layout.fillWidth: true }
         }
         ProgressBar { visible: page.leftovers.busy; indeterminate: true; Layout.fillWidth: true; Accessible.name: qsTr("Leftovers scan progress") }
+        RowLayout {
+            objectName: "leftoverHistory"
+            visible: page.leftovers.history.available === true
+            Layout.fillWidth: true; spacing: Theme.spacing8
+            UiText {
+                Layout.fillWidth: true; color: Theme.textSecondary; font.pixelSize: Theme.caption
+                text: qsTr("Installed-app history: %1 app names remembered since %2; %3 of them are no longer installed. Folders and keys named after those apps are listed with high confidence. Only names, publishers and dates are kept on this PC.")
+                    .arg(Format.count(page.leftovers.history.recorded)).arg(page.leftovers.history.since || qsTr("today"))
+                    .arg(Format.count(page.leftovers.history.gone))
+            }
+            AppButton {
+                text: qsTr("Forget history"); size: "sm"; iconName: "trash-2"
+                enabled: !page.leftovers.busy && Number(page.leftovers.history.recorded || 0) > 0
+                onClicked: { const error = page.leftovers.clearHistory(); page.app.notify(error ? error : qsTr("Installed-app history cleared.")) }
+            }
+        }
         UiText {
             visible: !page.app.scanner.elevation.elevated
             text: qsTr("Limited mode: folders and keys that need administrator rights may be listed as unreadable in Coverage.")

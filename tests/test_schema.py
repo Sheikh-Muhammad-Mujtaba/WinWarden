@@ -14,6 +14,7 @@ SCHEDULES = SCHEMA.with_name("008_schedules.sql")
 WATCHED = SCHEMA.with_name("009_watched_folders.sql")
 MAINTENANCE = SCHEMA.with_name("010_maintenance_runs.sql")
 REPAIRS = SCHEMA.with_name("011_maintenance_repairs.sql")
+INSTALLED = SCHEMA.with_name("012_installed_apps.sql")
 DIGEST = "a" * 64
 NOW = "2026-11-07T00:00:00Z"
 
@@ -25,10 +26,10 @@ class SchemaTests(unittest.TestCase):
         self.db.execute("BEGIN")
         for statement in SCHEMA.read_text(encoding="utf-8").split("-- statement-break"):
             self.db.execute(statement)
-        for migration in (REPORTS, TRUST, JOBS, CACHE, NOTICES, CLEANUP, SCHEDULES, WATCHED, MAINTENANCE, REPAIRS):
+        for migration in (REPORTS, TRUST, JOBS, CACHE, NOTICES, CLEANUP, SCHEDULES, WATCHED, MAINTENANCE, REPAIRS, INSTALLED):
             for statement in migration.read_text(encoding="utf-8").split("-- statement-break"):
                 self.db.execute(statement)
-        self.db.execute("PRAGMA user_version=11")
+        self.db.execute("PRAGMA user_version=12")
         self.db.commit()
         self.db.execute("INSERT INTO scans(id, started_utc, platform, mode, state) VALUES(?,?,?,?,?)",
                         ("scan-1", NOW, "fixture", "custom", "running"))
@@ -53,7 +54,7 @@ class SchemaTests(unittest.TestCase):
              "needs_review", "fixture", "fixture-rule", "1", NOW, "Synthetic match"))
 
     def test_migration_version_and_integrity(self):
-        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 11)
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 12)
         self.assertEqual(self.db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
 
     def test_partial_hash_is_rejected(self):
@@ -322,6 +323,20 @@ class SchemaTests(unittest.TestCase):
                          ("D", "problems_reported", "kept text"))
         self.assertEqual(old.execute("SELECT count(*) FROM sqlite_master WHERE name='maintenance_runs_by_started'").fetchone()[0], 1)
         old.close()
+
+    def test_installed_app_history_is_bounded_and_consistent(self):
+        self.db.execute("INSERT INTO installed_apps_seen(name_key,name,publisher,first_seen_utc,last_seen_utc) VALUES(?,?,?,?,?)",
+                        ("fixture app", "Fixture App", "Fixture Ltd", NOW, NOW))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO installed_apps_seen(name_key,name,first_seen_utc,last_seen_utc) VALUES(?,?,?,?)",
+                            ("fixture app", "Again", NOW, NOW))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("UPDATE installed_apps_seen SET installed=0 WHERE name_key='fixture app'")
+        self.db.execute("UPDATE installed_apps_seen SET installed=0, gone_since_utc=? WHERE name_key='fixture app'", (NOW,))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.db.execute("INSERT INTO installed_apps_seen(name_key,name,first_seen_utc,last_seen_utc) VALUES(?,?,?,?)",
+                            ("", "Empty", NOW, NOW))
+        self.assertEqual(self.db.execute("SELECT count(*) FROM installed_apps_seen WHERE installed=0").fetchone()[0], 1)
 
     def test_hash_history_does_not_store_a_global_malicious_flag(self):
         columns = {row[1] for row in self.db.execute("PRAGMA table_info(file_contents)")}

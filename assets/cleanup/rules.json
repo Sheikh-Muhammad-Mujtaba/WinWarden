@@ -1,8 +1,8 @@
 {
   "schema": "zeroday.cleanup-rules",
-  "version": 1,
-  "updated": "2026-11-10",
-  "provenance": "Written for ZeroDay Scanner M15 (PLAN.md §9). Rules marked \"verified\": true had every listed folder present on the Windows 10 development PC on 2026-11-10 (folder names checked only; no contents read). Rules marked \"verified\": false use the vendor's documented or standard Electron/Chromium layout that was not present on that PC, and say so in their note. Process names come from each app's installed executable name. Nothing here is removed by the scan; removal is the batch removal milestone (M19).",
+  "version": 2,
+  "updated": "2026-12-10",
+  "provenance": "Written for ZeroDay Scanner M15 (PLAN.md §9). Rules marked \"verified\": true had every listed folder present on the Windows 10 development PC on 2026-11-10 (folder names checked only; no contents read). Rules marked \"verified\": false use the vendor's documented or standard Electron/Chromium layout that was not present on that PC, and say so in their note. Process names come from each app's installed executable name. Nothing here is removed by the scan; removal is the batch removal milestone (M19). Version 2 (2026-12-10) adds common Windows and app caches researched from Windows Disk Cleanup categories and other cleanup tools; their folder names were checked on the same PC the same way.",
   "rules": [
     {
       "id": "windows.temp", "app": "Windows temporary files", "view": "caches", "group": "system", "tier": "cache",
@@ -271,6 +271,172 @@
       "id": "zeroday.logs", "app": "ZeroDay Scanner", "view": "logs", "group": "zeroday", "tier": "cache",
       "paths": ["%ZERODAY_DATA%\\logs"], "include": ["*.log", "*.log.*", "*.txt"], "verified": false,
       "provenance": "This app's own log folder in its data folder. The file currently being written is never selectable."
+    },
+    {
+      "id": "windows.inet-cache",
+      "app": "Windows internet cache",
+      "view": "caches",
+      "group": "system",
+      "tier": "cache",
+      "paths": ["%LOCALAPPDATA%\\Microsoft\\Windows\\INetCache"],
+      "min_age_days": 1,
+      "verified": true,
+      "provenance": "Temporary Internet Files used by Windows components and the legacy web control (Disk Cleanup: Temporary Internet Files). Files changed in the last day are left out."
+    },
+    {
+      "id": "windows.thumbnail-cache",
+      "app": "Windows thumbnail cache",
+      "view": "caches",
+      "group": "system",
+      "tier": "report_only",
+      "paths": ["%LOCALAPPDATA%\\Microsoft\\Windows\\Explorer"],
+      "include": ["thumbcache_*.db", "iconcache_*.db"],
+      "recursive": false,
+      "verified": true,
+      "provenance": "Explorer thumbnail and icon cache databases (Disk Cleanup: Thumbnails). Explorer keeps them open.",
+      "guidance": "Use Settings > System > Storage > Temporary files (Thumbnails); Windows rebuilds them when folders are opened."
+    },
+    {
+      "id": "windows.delivery-optimization",
+      "app": "Delivery Optimization files",
+      "view": "caches",
+      "group": "system",
+      "tier": "report_only",
+      "paths": ["%WINDIR%\\ServiceProfiles\\NetworkService\\AppData\\Local\\Microsoft\\Windows\\DeliveryOptimization\\Cache"],
+      "verified": false,
+      "provenance": "Windows Update and Store files kept to share with other PCs. Readable only with administrator rights; not confirmed on the development PC (access denied).",
+      "guidance": "Use Settings > System > Storage > Temporary files (Delivery Optimization Files)."
+    },
+    {
+      "id": "windows.user-error-reports",
+      "app": "Windows Error Reporting (this user)",
+      "view": "logs",
+      "group": "windows",
+      "tier": "cache",
+      "paths": ["%LOCALAPPDATA%\\Microsoft\\Windows\\WER\\ReportArchive", "%LOCALAPPDATA%\\Microsoft\\Windows\\WER\\ReportQueue"],
+      "verified": false,
+      "provenance": "Per-user archived and queued crash reports (Disk Cleanup: per user Windows Error Reporting). Not present on the development PC (unverified)."
+    },
+    {
+      "id": "chrome.service-worker-cache",
+      "app": "Google Chrome site offline data",
+      "view": "caches",
+      "group": "browser",
+      "tier": "cache",
+      "paths": ["%LOCALAPPDATA%\\Google\\Chrome\\User Data\\*\\Service Worker\\CacheStorage"],
+      "processes": ["chrome.exe"],
+      "verified": true,
+      "provenance": "Service worker cache storage of websites. Sign-ins, passwords, cookies and history are separate and not part of this rule; sites download this data again."
+    },
+    {
+      "id": "edge.service-worker-cache",
+      "app": "Microsoft Edge site offline data",
+      "view": "caches",
+      "group": "browser",
+      "tier": "cache",
+      "paths": ["%LOCALAPPDATA%\\Microsoft\\Edge\\User Data\\*\\Service Worker\\CacheStorage"],
+      "processes": ["msedge.exe"],
+      "verified": false,
+      "provenance": "Service worker cache storage of websites; sign-ins, passwords, cookies and history are separate. Not present on the development PC (unverified)."
+    },
+    {
+      "id": "opera.cache",
+      "app": "Opera",
+      "view": "caches",
+      "group": "browser",
+      "tier": "cache",
+      "paths": ["%LOCALAPPDATA%\\Opera Software\\Opera Stable\\Cache"],
+      "processes": ["opera.exe"],
+      "verified": false,
+      "provenance": "Standard Electron/Chromium cache layout; not present on the development PC (unverified)."
+    },
+    {
+      "id": "vivaldi.cache",
+      "app": "Vivaldi",
+      "view": "caches",
+      "group": "browser",
+      "tier": "cache",
+      "paths": ["%LOCALAPPDATA%\\Vivaldi\\User Data\\*\\Cache", "%LOCALAPPDATA%\\Vivaldi\\User Data\\*\\Code Cache", "%LOCALAPPDATA%\\Vivaldi\\User Data\\*\\GPUCache"],
+      "processes": ["vivaldi.exe"],
+      "verified": false,
+      "provenance": "Standard Electron/Chromium cache layout; not present on the development PC (unverified)."
+    },
+    {
+      "id": "discord.cache",
+      "app": "Discord",
+      "view": "caches",
+      "group": "apps",
+      "tier": "cache",
+      "paths": ["%APPDATA%\\discord\\Cache", "%APPDATA%\\discord\\Code Cache", "%APPDATA%\\discord\\GPUCache"],
+      "processes": ["Discord.exe"],
+      "verified": false,
+      "provenance": "Standard Electron/Chromium cache layout; not present on the development PC (unverified)."
+    },
+    {
+      "id": "slack.cache",
+      "app": "Slack",
+      "view": "caches",
+      "group": "apps",
+      "tier": "cache",
+      "paths": ["%APPDATA%\\Slack\\Cache", "%APPDATA%\\Slack\\Code Cache", "%APPDATA%\\Slack\\GPUCache"],
+      "processes": ["slack.exe"],
+      "verified": false,
+      "provenance": "Standard Electron/Chromium cache layout; not present on the development PC (unverified)."
+    },
+    {
+      "id": "teams-classic.cache",
+      "app": "Microsoft Teams (classic)",
+      "view": "caches",
+      "group": "apps",
+      "tier": "cache",
+      "paths": ["%APPDATA%\\Microsoft\\Teams\\Cache", "%APPDATA%\\Microsoft\\Teams\\Code Cache", "%APPDATA%\\Microsoft\\Teams\\GPUCache"],
+      "processes": ["Teams.exe"],
+      "verified": false,
+      "provenance": "Standard Electron/Chromium cache layout; not present on the development PC (unverified)."
+    },
+    {
+      "id": "spotify.cache",
+      "app": "Spotify",
+      "view": "caches",
+      "group": "apps",
+      "tier": "cache",
+      "paths": ["%LOCALAPPDATA%\\Spotify\\Data"],
+      "processes": ["Spotify.exe"],
+      "verified": false,
+      "provenance": "Spotify streaming cache (the app's Storage setting shows the same folder). Downloaded playlists are stored separately. Not present on the development PC (unverified)."
+    },
+    {
+      "id": "steam.htmlcache",
+      "app": "Steam web cache",
+      "view": "caches",
+      "group": "apps",
+      "tier": "cache",
+      "paths": ["%LOCALAPPDATA%\\Steam\\htmlcache"],
+      "processes": ["steam.exe", "steamwebhelper.exe"],
+      "verified": false,
+      "provenance": "Steam client's embedded browser cache; games and library files are elsewhere. Not present on the development PC (unverified)."
+    },
+    {
+      "id": "go.build-cache",
+      "app": "Go build cache",
+      "view": "caches",
+      "group": "packages",
+      "tier": "regenerable",
+      "paths": ["%LOCALAPPDATA%\\go-build"],
+      "processes": ["go.exe"],
+      "verified": false,
+      "provenance": "Go compiler build cache (default GOCACHE); rebuilt on the next build. Not present on the development PC (unverified)."
+    },
+    {
+      "id": "cpptools.ipch",
+      "app": "VS Code C/C++ IntelliSense cache",
+      "view": "caches",
+      "group": "developer",
+      "tier": "regenerable",
+      "paths": ["%LOCALAPPDATA%\\Microsoft\\vscode-cpptools\\ipch"],
+      "processes": ["Code.exe"],
+      "verified": false,
+      "provenance": "Precompiled header cache of the C/C++ extension; rebuilt when files are opened. Not present on the development PC (unverified)."
     }
   ]
 }

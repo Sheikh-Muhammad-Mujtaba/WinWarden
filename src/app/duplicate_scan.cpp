@@ -173,6 +173,11 @@ DuplicateScanResult runDuplicateScan(const DuplicateScanOptions& options, const 
         if (cleanRoot.size() == 2 && cleanRoot[1] == u':') cleanRoot += u'/';
         const bool useIds = hasStableFileIds(cleanRoot);
         const auto serial = volumeSerial(cleanRoot);
+        if (options.protectedLocations.folder_reason(cleanRoot.toStdString())) {
+            ++result.excluded[static_cast<std::size_t>(dupes::Reason::installed_program)];
+            problem(cleanRoot, QStringLiteral("Windows or an installed program's folder: never checked for duplicates"));
+            continue;
+        }
         std::vector<Pending> stack{{cleanRoot, isDriveRoot(cleanRoot)}};
         while (!stack.empty() && !cancel) {
             const auto current = std::move(stack.back());
@@ -202,9 +207,18 @@ DuplicateScanResult runDuplicateScan(const DuplicateScanOptions& options, const 
             for (const auto& item : items) {
                 if (item.directory) {
                     if (item.link || (item.cloud && item.recallOnOpen)) { ++result.linksSkipped; continue; }
+                    const auto childPath = joinPath(current.path, item.name);
+                    if (options.protectedLocations.folder_reason(QDir::fromNativeSeparators(childPath).toStdString())) {
+                        ++result.excluded[static_cast<std::size_t>(dupes::Reason::installed_program)];
+                        continue;
+                    }
                     const auto excluded = dupes::exclude_folder(item.name.toStdString(), current.driveRoot, rules);
                     if (excluded != dupes::Reason::none) { ++result.excluded[static_cast<std::size_t>(excluded)]; continue; }
-                    stack.push_back({joinPath(current.path, item.name), false});
+                    stack.push_back({childPath, false});
+                    continue;
+                }
+                if (current.driveRoot && protect::drive_root_system_file(item.name.toStdString())) {
+                    ++result.excluded[static_cast<std::size_t>(dupes::Reason::installed_program)];
                     continue;
                 }
                 ++result.filesListed;

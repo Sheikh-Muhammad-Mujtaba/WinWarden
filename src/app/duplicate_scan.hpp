@@ -1,4 +1,5 @@
 #pragma once
+#include "core/protected_locations.hpp"
 #include "core/duplicates.hpp"
 #include <QList>
 #include <QString>
@@ -12,6 +13,7 @@ namespace zeroday {
 struct DuplicateScanOptions {
     QStringList roots;           // folders or drive roots, already validated as local
     dupes::Exclusions rules;
+    protect::Exclusions protectedLocations;  // never entered, whatever `rules` say
     QString database;            // hash cache and open findings; empty = none
     bool reuseHashes = true;
     unsigned maxWorkers = 0;     // 0 = automatic (resource plan)

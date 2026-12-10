@@ -15,7 +15,7 @@ PageFrame {
     compact: app.width < Theme.compact
     PageHeader {
         title: qsTr("Storage usage")
-        description: qsTr("See what takes space on a drive or folder. Only names, sizes and dates are read; files are not opened or changed.")
+        description: qsTr("See what takes space on a drive or folder: largest files, folders, caches and file types. Only names, sizes and dates are read; files are not opened or changed. Windows and installed programs are skipped.")
         Layout.fillWidth: true
     }
     Panel {
@@ -89,7 +89,7 @@ PageFrame {
         }
     }
     UiText {
-        text: qsTr("Measuring never changes your files. Files you pick are removed only after a confirmation that lists every one; the Recycle Bin is the default and each file is checked again first. Cloud files and system locations can't be picked.")
+        text: qsTr("Measuring never changes your files. Files you pick are removed only after a confirmation that lists every one; the Recycle Bin is the default and each file is checked again first. Cloud files can't be picked, and Windows, installed programs and system data are not scanned at all.")
         color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true; bottomPadding: Theme.spacing24
     }
 }

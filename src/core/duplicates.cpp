@@ -64,6 +64,7 @@ std::string_view reason_label(Reason reason) {
     case Reason::dependency_tree: return "Dependency or build folder";
     case Reason::code_project: return "Code project";
     case Reason::tool_data: return "System, program or tool data";
+    case Reason::installed_program: return "Windows or an installed program (always skipped)";
     }
     return "";
 }

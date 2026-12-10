@@ -986,6 +986,7 @@ ScanController::ScanController(bool storage_ready, QString database_path, QObjec
       maintenance_(storage_ready_, storage_ready_ ? database_path_ : QString(), elevation_.elevated(), this),
       backup_(elevation_.elevated(), this) {
     removal_.setSources(&storage_, &duplicates_, &cleanup_, &dependencies_, &leftovers_);
+    if (storage_ready_) leftovers_.setDatabase(database_path_);
     // Removal results: counts only, never paths.
     connect(&removal_, &RemovalController::finished, this, [this](const QString& page, int removed, int skipped, int failed) {
         notifications_.post(NoticeKind::action_finished, failed ? NoticeSeverity::warning : NoticeSeverity::info, tr("Removal finished"),

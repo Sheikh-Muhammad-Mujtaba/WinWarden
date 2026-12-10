@@ -75,6 +75,12 @@ QQuickItem* visualItem(QQuickItem* root, const QString& name) {
     return nullptr;
 }
 void inspect(QQuickItem* item, QQuickWindow* window, const QString& scenario) {
+    // Judge what is drawn: rendering a frame first runs every pending layout pass.
+    if (item == window->contentItem()) {
+        (void)window->grabWindow();
+        QCoreApplication::processEvents();
+        (void)window->grabWindow();
+    }
     if (!item->isVisible()) return;
     const QString type = QString::fromLatin1(item->metaObject()->className());
     if (item->inherits("QQuickLabel")) {
@@ -89,6 +95,37 @@ void inspect(QQuickItem* item, QQuickWindow* window, const QString& scenario) {
         if (item->property("elide").toInt() == 3) // Text.ElideNone
             check(item->property("contentWidth").toReal() <= item->width() + 2,
                   scenario + " text width clipped: " + text.left(80));
+    }
+    // Items that a layout positions must not overlap each other or spill out of the layout.
+    static const QStringList kLayouts{QStringLiteral("QQuickRowLayout"), QStringLiteral("QQuickColumnLayout"),
+                                      QStringLiteral("QQuickGridLayout"), QStringLiteral("QQuickRow"),
+                                      QStringLiteral("QQuickColumn"), QStringLiteral("QQuickFlow")};
+    const QRectF onScreen = item->mapRectToItem(window->contentItem(), QRectF(QPointF(), item->size()));
+    if (kLayouts.contains(type) && onScreen.intersects(QRectF(QPointF(), window->size()))) {
+        constexpr qreal kTolerance = 1.5;
+        QList<QQuickItem*> placed;
+        for (auto* child : item->childItems())
+            if (child->isVisible() && child->width() > kTolerance && child->height() > kTolerance &&
+                !QString::fromLatin1(child->metaObject()->className()).contains(QStringLiteral("Repeater")))
+                placed.append(child);
+        const auto name = [](QQuickItem* child) {
+            const auto text = child->property("text").toString();
+            return QString::fromLatin1(child->metaObject()->className()) + (text.isEmpty() ? QString() : " '" + text.left(40) + "'");
+        };
+        for (int a = 0; a < placed.size(); ++a) {
+            const QRectF ra(placed[a]->position(), placed[a]->size());
+            if (type != QStringLiteral("QQuickFlow") && type != QStringLiteral("QQuickColumn") && type != QStringLiteral("QQuickColumnLayout"))
+                check(ra.right() <= item->width() + kTolerance, scenario + " spills out of its row: " + name(placed[a]) +
+                      QStringLiteral(" (%1+%2 > %3 in %4)").arg(ra.x()).arg(ra.width()).arg(item->width())
+                          .arg(item->parentItem() ? QString::fromLatin1(item->parentItem()->metaObject()->className()) : QString()));
+            for (int b = a + 1; b < placed.size(); ++b) {
+                const QRectF rb(placed[b]->position(), placed[b]->size());
+                const auto overlap = ra.intersected(rb);
+                check(overlap.width() <= kTolerance || overlap.height() <= kTolerance,
+                      scenario + " overlapping items: " + name(placed[a]) + " / " + name(placed[b]) +
+                      QStringLiteral(" at %1,%2").arg(onScreen.x()).arg(onScreen.y()));
+            }
+        }
     }
     for (auto* child : item->childItems()) inspect(child, window, scenario);
 }
@@ -199,6 +236,9 @@ int main(int argc, char** argv) {
                 analyzer->add_file(parent, std::string(70, 'v') + std::to_string(n) + ".mp4", 1000000ULL * (n + 1), 1000000ULL * (n + 1),
                                    1700000000, zeroday::storage::Category::videos);
             analyzer->add_unreadable(parent, "Access denied: not counted");
+            analyzer->add_protected_folder(analyzer->root(), "Program Files with a long synthetic name " + std::string(80, 'p'), "Installed programs");
+            analyzer->add_protected_file(analyzer->root());
+            for (int n = 0; n < 3; ++n) analyzer->add_folder(analyzer->root(), "Empty synthetic folder " + std::string(50, 'e') + std::to_string(n));
             analyzer->finish();
             qobject_cast<zeroday::StorageController*>(scanner.storage())->adoptResult(analyzer, "C:/Synthetic", 1234);
             // Duplicates: prepared groups; no disk is read in UI tests.
@@ -415,8 +455,12 @@ int main(int argc, char** argv) {
                     }
                     if (populated && page == pageOf("StoragePage")) {
                         if (auto* results = visualItem(window->contentItem(), "storageResults")) {
+                            check(visualItem(window->contentItem(), "storageProtected") && visualItem(window->contentItem(), "storageProtected")->isVisible(),
+                                  scenario + " protected locations are reported as not scanned");
                             for (int view = 1; view <= 3; ++view) {
                                 results->setProperty("view", view); settle();
+                                if (view == 3) check(visualItem(window->contentItem(), "storageEmptyFolders") &&
+                                                     visualItem(window->contentItem(), "storageEmptyFolders")->isVisible(), scenario + " empty folders listed");
                                 inspect(window->contentItem(), window, scenario + QStringLiteral(" storage view %1").arg(view));
                             }
                             results->setProperty("view", 0); settle();

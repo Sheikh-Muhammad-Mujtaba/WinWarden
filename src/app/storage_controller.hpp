@@ -30,11 +30,16 @@ class StorageController final : public QObject {
     Q_PROPERTY(QString fileGroupLabel READ fileGroupLabel NOTIFY filesChanged)
     Q_PROPERTY(int olderThanDays READ olderThanDays WRITE setOlderThanDays NOTIFY filesChanged)
     Q_PROPERTY(QString query READ query WRITE setQuery NOTIFY filesChanged)
+    // "size" (largest first, default), "oldest", "newest" or "name".
+    Q_PROPERTY(QString sortBy READ sortBy WRITE setSortBy NOTIFY filesChanged)
+    Q_PROPERTY(qulonglong minimumBytes READ minimumBytes WRITE setMinimumBytes NOTIFY filesChanged)
     Q_PROPERTY(QVariantList folders READ folders NOTIFY foldersChanged)
     Q_PROPERTY(QVariantList breadcrumb READ breadcrumb NOTIFY foldersChanged)
     Q_PROPERTY(QVariantList largestFolders READ largestFolders NOTIFY resultChanged)
     Q_PROPERTY(QVariantList smallFileFolders READ smallFileFolders NOTIFY resultChanged)
     Q_PROPERTY(QVariantList problems READ problems NOTIFY resultChanged)
+    Q_PROPERTY(QVariantList skipped READ skipped NOTIFY resultChanged)
+    Q_PROPERTY(QVariantList emptyFolders READ emptyFolders NOTIFY resultChanged)
     Q_PROPERTY(int pickedCount READ pickedCount NOTIFY picksChanged)
     Q_PROPERTY(qulonglong pickedBytes READ pickedBytes NOTIFY picksChanged)
     Q_PROPERTY(int pickRevision READ pickRevision NOTIFY picksChanged)
@@ -55,11 +60,19 @@ public:
     QString fileGroupLabel() const;
     int olderThanDays() const { return older_than_days_; }
     QString query() const { return query_; }
+    QString sortBy() const { return sort_by_; }
+    qulonglong minimumBytes() const { return minimum_bytes_; }
+    void setSortBy(const QString& sort);
+    void setMinimumBytes(qulonglong bytes);
     QVariantList folders() const { return folders_; }
     QVariantList breadcrumb() const { return breadcrumb_; }
     QVariantList largestFolders() const { return largest_folders_; }
     QVariantList smallFileFolders() const { return small_file_folders_; }
     QVariantList problems() const { return problems_; }
+    // Windows, installed-program and system-data folders that were not entered (bounded).
+    QVariantList skipped() const { return skipped_; }
+    // Read-only list of folders with no files below them (outermost only, bounded).
+    QVariantList emptyFolders() const { return empty_folders_; }
     int pickedCount() const { return static_cast<int>(picks_.size()); }
     qulonglong pickedBytes() const;
 
@@ -108,10 +121,12 @@ private:
     QString status_, root_, file_group_, query_;
     QDateTime finished_at_;
     int older_than_days_ = 0;
+    QString sort_by_ = QStringLiteral("size");
+    qulonglong minimum_bytes_ = 0;
     int pick_revision_ = 0;
     std::uint32_t current_folder_ = 0;
     QVariantMap summary_;
-    QVariantList categories_, buckets_, files_, folders_, breadcrumb_, largest_folders_, small_file_folders_, problems_;
+    QVariantList categories_, buckets_, files_, folders_, breadcrumb_, largest_folders_, small_file_folders_, problems_, skipped_, empty_folders_;
     QHash<QString, Pick> picks_;       // by path
     QHash<QString, Pick> listed_;      // files currently shown, by path
     QHash<QString, QString> blocked_;  // shown files that cannot be picked, with the reason
