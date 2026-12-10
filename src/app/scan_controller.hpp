@@ -337,6 +337,10 @@ public:
     // Sets the target and starts an inventory; false when it could not start.
     bool startScanAt(const QString& root, bool full_hash = false);
     Q_INVOKABLE void cancelScan();
+    // Quit: asks every background task (scans, checks, measurements, removal batches) to stop
+    // at its next safe point so the process can end. A running Windows repair is left alone;
+    // the window and tray refuse to quit while one runs.
+    void requestShutdown();
     Q_INVOKABLE void ignoreFinding(const QString& finding_id, bool ignored = true);
     Q_INVOKABLE void refreshNetworkSnapshot();
 

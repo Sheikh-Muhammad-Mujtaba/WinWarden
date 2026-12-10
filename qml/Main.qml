@@ -168,7 +168,9 @@ ApplicationWindow {
         onQuitRequested: {
             root.scanner.notifications.closeToTray = false
             root.quitConfirmed = true
-            root.close()
+            // End the whole app, not just this window (the tray icon would keep it alive).
+            root.hide()
+            Qt.quit()
         }
     }
     BatchConfirmDialog { id: batchRemoval; app: root }

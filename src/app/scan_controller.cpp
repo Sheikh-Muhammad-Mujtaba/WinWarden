@@ -1230,6 +1230,21 @@ void ScanController::notifyScanFindings(quint64 review, quint64 malicious) {
                             QStringLiteral("FindingsPage"));
 }
 
+void ScanController::requestShutdown() {
+    if (worker_) worker_->requestCancel();
+    if (running_) setPaused(false);
+    jobs_.cancelAll();
+    investigation_.cancel();
+    storage_.cancel();
+    duplicates_.cancel();
+    cleanup_.cancel();
+    dependencies_.cancel();
+    leftovers_.cancel();
+    packages_.cancel();
+    removal_.cancel();
+    if (!maintenance_.repairRunning()) maintenance_.cancel();
+}
+
 void ScanController::cancelScan() {
     if (!running_ || !worker_) return;
     worker_->requestCancel();

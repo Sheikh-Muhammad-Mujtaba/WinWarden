@@ -19,7 +19,15 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <string_view>
+#include <thread>
+#ifdef Q_OS_WIN
+#define NOMINMAX
+#include <windows.h>
+#endif
 namespace {
 // Compatibility path for older GPUs, remote sessions and virtual machines where
 // the default Direct3D 11 scene graph cannot create a device. Opt-in only.
@@ -39,6 +47,9 @@ zeroday::RelaunchResult askForAdministrator(int argc, char* argv[]) {
     return zeroday::relaunchElevated(forwarded);
 }
 }  // namespace
+// How long worker threads get to stop after Quit before the process is ended.
+constexpr std::chrono::seconds kShutdownGrace{8};
+
 int main(int argc, char* argv[]) {
     zeroday::hardenDllSearch();
     const bool relaunched = hasArgument(argc, argv, "--elevated-relaunch");
@@ -102,5 +113,20 @@ int main(int argc, char* argv[]) {
     if (!smokeTest && zeroday::TrayController::available() && !engine.rootObjects().isEmpty())
         tray = std::make_unique<zeroday::TrayController>(scanner, engine.rootObjects().first());
     if (smokeTest) QTimer::singleShot(2500, &application, &QCoreApplication::quit);
-    return application.exec();
+    // Quit means quit: stop background work as soon as the event loop ends...
+    QObject::connect(&application, &QCoreApplication::aboutToQuit, &scanner, [&scanner] { scanner.requestShutdown(); });
+    const int code = application.exec();
+    // ...and never leave a windowless process behind. Worker threads get a bounded grace
+    // period to reach a safe point (SQLite transactions and the removal journal are
+    // crash-safe); after that the process ends anyway.
+    std::thread([code] {
+        std::this_thread::sleep_for(kShutdownGrace);
+        std::fputs("ZeroDay Scanner: background work did not stop in time; ending the process.\n", stderr);
+#ifdef Q_OS_WIN
+        TerminateProcess(GetCurrentProcess(), static_cast<UINT>(code));
+#else
+        std::_Exit(code);
+#endif
+    }).detach();
+    return code;
 }
