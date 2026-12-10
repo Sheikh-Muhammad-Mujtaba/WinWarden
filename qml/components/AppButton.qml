@@ -13,7 +13,7 @@ Button {
     palette.buttonText: contentColor
     palette.text: contentColor
     implicitHeight: size === "sm" ? Theme.buttonSm : size === "lg" ? Theme.buttonLg : Theme.buttonMd
-    implicitWidth: body.implicitWidth + leftPadding + rightPadding
+    implicitWidth: contentItem.implicitWidth + leftPadding + rightPadding
     leftPadding: Theme.spacing12; rightPadding: Theme.spacing12
     topPadding: Theme.spacing8; bottomPadding: Theme.spacing8
     font.family: Theme.sans; font.pixelSize: Theme.label; font.weight: Theme.medium
@@ -23,11 +23,28 @@ Button {
     Accessible.description: tip
     Accessible.role: Accessible.Button
     HoverHandler { cursorShape: control.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
-    contentItem: RowLayout {
-        id: body
-        spacing: Theme.spacing8
-        AppIcon { visible: control.iconName !== "" || control.loading; name: control.loading ? "loader-circle" : control.iconName; color: control.contentColor }
-        UiText { text: control.text; font: control.font; color: control.contentColor; palette.text: control.contentColor; elide: Text.ElideRight; wrapMode: Text.NoWrap; Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter }
+    // Icon and label stay together in the middle of the button, whatever its width.
+    contentItem: Item {
+        readonly property bool hasIcon: control.iconName !== "" || control.loading
+        readonly property real groupWidth: Math.min(width, (hasIcon ? Theme.icon + (caption.text !== "" ? Theme.spacing8 : 0) : 0) + caption.implicitWidth)
+        implicitWidth: (hasIcon ? Theme.icon + (caption.text !== "" ? Theme.spacing8 : 0) : 0) + caption.implicitWidth
+        implicitHeight: Math.max(hasIcon ? Theme.icon : 0, caption.implicitHeight)
+        AppIcon {
+            id: glyph
+            visible: parent.hasIcon
+            x: (parent.width - parent.groupWidth) / 2
+            anchors.verticalCenter: parent.verticalCenter
+            name: control.loading ? "loader-circle" : control.iconName; color: control.contentColor
+        }
+        UiText {
+            id: caption
+            x: parent.hasIcon ? glyph.x + Theme.icon + (text !== "" ? Theme.spacing8 : 0) : (parent.width - parent.groupWidth) / 2
+            width: Math.max(0, Math.min(implicitWidth, parent.width - (parent.hasIcon ? Theme.icon + Theme.spacing8 : 0)))
+            anchors.verticalCenter: parent.verticalCenter
+            visible: text !== ""
+            text: control.text; font: control.font; color: control.contentColor; palette.text: control.contentColor
+            elide: Text.ElideRight; wrapMode: Text.NoWrap
+        }
     }
     background: Rectangle {
         radius: Theme.radiusSm
