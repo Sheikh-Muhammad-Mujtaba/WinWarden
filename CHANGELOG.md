@@ -7,6 +7,16 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ## [Unreleased]
 
+## [Unreleased]
+
+### Fixed
+
+- Setup now updates the installed copy instead of adding a second one. A copy outside
+  `Program Files\WinWarden` (for example `D:\WinWarden`) is removed with its own
+  uninstaller after confirmation, because the app runs as administrator and its folder
+  must not be writable by standard users. "Start with Windows" is kept. The first page
+  says which version is installed and what Setup will do.
+
 ## [0.3.5] - 2026-12-11
 
 ### Fixed

@@ -8,6 +8,9 @@
 ;   standard users. Setup itself asks for administrator rights through UAC.
 ; - Upgrades are detected (section 23): upgrade, repair (same version) or a
 ;   confirmed downgrade. An older per-user install is removed after consent.
+; - The program always goes to Program Files\WinWarden; there is no folder page. A copy
+;   found in any other folder (which standard users may be able to write to) is removed
+;   with its own uninstaller after consent, and its "Start with Windows" entry is kept.
 ; - The MSVC runtime DLLs are deployed app-locally, so no vc_redist run is
 ;   needed. The Universal CRT ships with Windows 10 and 11.
 ; - The app creates no Task Scheduler task (PLAN.md M20 phase 2 is not built); the
@@ -26,7 +29,21 @@
   #define OutputDir "..\dist"
 #endif
 
-#define AppName "WinWarden"
+; AppName, AppGuid, Privileges and RunValueName are overridable only so that the upgrade
+; test (scripts\test_installer_upgrade.ps1) can run without administrator rights and
+; without touching a real installation.
+#ifndef AppName
+  #define AppName "WinWarden"
+#endif
+#ifndef AppGuid
+  #define AppGuid "CC0C5AC4-EDDF-41F9-A0BE-37C9D505251D"
+#endif
+#ifndef Privileges
+  #define Privileges "admin"
+#endif
+#ifndef RunValueName
+  #define RunValueName "WinWarden"
+#endif
 #define AppExe "WinWarden.exe"
 #define AppPublisher "Sheikh Mujtaba"
 #define AppUrl "https://github.com/Sheikh-Muhammad-Mujtaba/WinWarden"
@@ -35,7 +52,7 @@
 #define LegacyName "ZeroDay Scanner"
 
 [Setup]
-AppId={{CC0C5AC4-EDDF-41F9-A0BE-37C9D505251D}
+AppId={{{#AppGuid}}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion} (development preview)
@@ -53,9 +70,11 @@ DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 DisableWelcomePage=no
-PrivilegesRequired=admin
-; No: an upgrade from ZeroDay Scanner moves to the WinWarden folder.
+PrivilegesRequired={#Privileges}
+; Always Program Files\WinWarden. A copy elsewhere is moved there (see InitializeSetup):
+; the app runs as administrator, so its folder must not be writable by standard users.
 UsePreviousAppDir=no
+DisableDirPage=yes
 ; Qt 6.8 supports Windows 10 1809 (build 17763) and later, x64 only.
 MinVersion=10.0.17763
 ArchitecturesAllowed=x64compatible
@@ -119,7 +138,13 @@ Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags
 
 [Code]
 const
-  UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{CC0C5AC4-EDDF-41F9-A0BE-37C9D505251D}_is1';
+  UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{{#AppGuid}}_is1';
+  RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
+
+var
+  InstalledVersion: String;   { version found before this setup started; empty on a fresh install }
+  MovedFrom: String;          { folder of a copy that was uninstalled so it could move to Program Files }
+  StartupCommand: String;     { that copy's "Start with Windows" command, restored after installing }
 
 { Compares dotted versions numerically: -1, 0 or 1. Missing parts count as 0. }
 function NextVersionPart(var S: String): Integer;
@@ -149,14 +174,62 @@ begin
   end;
 end;
 
+function SameFolder(A, B: String): Boolean;
+begin
+  Result := CompareText(RemoveBackslashUnlessRoot(A), RemoveBackslashUnlessRoot(B)) = 0;
+end;
+
+{ A copy installed outside Program Files\{#AppName} (for example D:\WinWarden, which standard users
+  can usually write to) is uninstalled with its own uninstaller, so that exactly the files it
+  installed are removed and only one copy remains. The workspace in the user's profile is kept. }
+function MoveExistingCopy(): Boolean;
+var
+  PreviousDir, Uninstaller: String;
+  ResultCode: Integer;
+begin
+  Result := True;
+  if not RegQueryStringValue(HKA, UninstallKey, 'Inno Setup: App Path', PreviousDir) then exit;
+  if SameFolder(PreviousDir, ExpandConstant('{autopf}\{#AppName}')) then exit;
+  { The ZeroDay Scanner folder is removed by [InstallDelete]; its uninstall entry is replaced. }
+  if SameFolder(PreviousDir, ExpandConstant('{autopf}\{#LegacyName}')) then exit;
+  if not WizardSilent() then
+    if MsgBox('{#AppName} ' + InstalledVersion + ' is installed in:' + #13#10 + PreviousDir + #13#10 + #13#10 +
+              '{#AppName} runs as administrator, so it must be installed in a folder that standard users ' +
+              'cannot change. Setup will remove that copy and install {#AppVersion} in:' + #13#10 +
+              ExpandConstant('{autopf}\{#AppName}') + #13#10 + #13#10 +
+              'Your settings, scan history, logs and quarantine vault are kept.' + #13#10 + #13#10 +
+              'Continue?', mbConfirmation, MB_YESNO) <> IDYES then begin
+      Result := False;
+      exit;
+    end;
+  if not RegQueryStringValue(HKA, UninstallKey, 'UninstallString', Uninstaller) then begin
+    MsgBox('The copy in ' + PreviousDir + ' has no uninstaller entry. Remove it from Settings > Apps, ' +
+           'then run this setup again.', mbError, MB_OK);
+    Result := False;
+    exit;
+  end;
+  { Its uninstaller deletes the startup value; keep it so it can point at the new copy. }
+  if not RegQueryStringValue(HKCU, RunKey, '{#RunValueName}', StartupCommand) then StartupCommand := '';
+  Log('Moving ' + InstalledVersion + ' from ' + PreviousDir + ' to Program Files');
+  if not Exec(RemoveQuotes(Uninstaller), '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART', '', SW_HIDE,
+              ewWaitUntilTerminated, ResultCode) or (ResultCode <> 0) or
+     RegValueExists(HKA, UninstallKey, 'Inno Setup: App Path') then begin
+    MsgBox('The copy in ' + PreviousDir + ' could not be removed (code ' + IntToStr(ResultCode) + '). ' +
+           'Close {#AppName} and remove it from Settings > Apps, then run this setup again.', mbError, MB_OK);
+    Result := False;
+    exit;
+  end;
+  MovedFrom := PreviousDir;
+end;
+
 function InitializeSetup(): Boolean;
 var
-  Installed, PerUserUninstall: String;
+  PerUserUninstall: String;
   ResultCode, Order: Integer;
 begin
   Result := True;
   { Older per-user install (before administrator mode): offer to remove it first. }
-  if RegQueryStringValue(HKCU, UninstallKey, 'UninstallString', PerUserUninstall) then begin
+  if IsAdminInstallMode() and RegQueryStringValue(HKCU, UninstallKey, 'UninstallString', PerUserUninstall) then begin
     if MsgBox('An earlier per-user copy of {#AppName} is installed. Administrator mode needs a ' +
               'copy in Program Files, so the per-user copy will be uninstalled first.' + #13#10 + #13#10 +
               'Your workspace (history, logs and quarantine vault) is kept.' + #13#10 + #13#10 +
@@ -172,18 +245,54 @@ begin
       exit;
     end;
   end;
-  if RegQueryStringValue(HKLM, UninstallKey, 'DisplayVersion', Installed) then begin
-    Order := CompareVersions(Installed, '{#AppVersion}');
+  if RegQueryStringValue(HKA, UninstallKey, 'DisplayVersion', InstalledVersion) then begin
+    Order := CompareVersions(InstalledVersion, '{#AppVersion}');
     if Order > 0 then
-      Result := MsgBox('A newer version (' + Installed + ') is already installed. Installing {#AppVersion} ' +
+      Result := MsgBox('A newer version (' + InstalledVersion + ') is already installed. Installing {#AppVersion} ' +
                        'would downgrade it. Your workspace is kept, but a newer database cannot be opened by an ' +
                        'older version.' + #13#10 + #13#10 + 'Downgrade anyway?', mbConfirmation, MB_YESNO) = IDYES
     else if (Order = 0) and not WizardSilent() then
       Result := MsgBox('{#AppName} {#AppVersion} is already installed. Repair it by reinstalling the same version?',
                        mbConfirmation, MB_YESNO) = IDYES
-    else if not WizardSilent() then
-      Log('Upgrading ' + Installed + ' to {#AppVersion}');
+    else
+      Log('Upgrading ' + InstalledVersion + ' to {#AppVersion}');
+    if Result then Result := MoveExistingCopy();
   end;
+end;
+
+{ Tells the user on the first page that an installed copy was found and what will happen to it. }
+procedure InitializeWizard();
+begin
+  if InstalledVersion = '' then exit;
+  if MovedFrom <> '' then
+    WizardForm.WelcomeLabel2.Caption := '{#AppName} ' + InstalledVersion + ' was removed from ' + MovedFrom +
+      '. Setup will install {#AppVersion} in ' + ExpandConstant('{autopf}\{#AppName}') + '.' + #13#10 + #13#10 +
+      'Your settings, scan history, logs and quarantine vault are kept.' + #13#10 + #13#10 +
+      'Click Next to continue.'
+  else
+    WizardForm.WelcomeLabel2.Caption := '{#AppName} ' + InstalledVersion + ' is installed. Setup will update it to ' +
+      '{#AppVersion} in the same folder.' + #13#10 + #13#10 +
+      'Your settings, scan history, logs and quarantine vault are kept. If {#AppName} is open, ' +
+      'Setup will ask to close it.' + #13#10 + #13#10 + 'Click Next to continue.';
+end;
+
+{ Points a kept "Start with Windows" entry at the new copy, with the same arguments. }
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Arguments: String;
+  Quote: Integer;
+begin
+  if (CurStep <> ssPostInstall) or (StartupCommand = '') then exit;
+  Arguments := '';
+  if Copy(StartupCommand, 1, 1) = '"' then begin
+    Quote := Pos('"', Copy(StartupCommand, 2, Length(StartupCommand)));
+    if Quote > 0 then Arguments := Trim(Copy(StartupCommand, Quote + 2, Length(StartupCommand)));
+  end;
+  if RegWriteStringValue(HKCU, RunKey, '{#RunValueName}',
+                         '"' + ExpandConstant('{app}\{#AppExe}') + '" ' + Arguments) then
+    Log('Startup entry now points at ' + ExpandConstant('{app}'))
+  else
+    Log('Startup entry could not be restored; turn it on again in Settings');
 end;
 
 function WorkspacePath(): String;
@@ -196,9 +305,9 @@ end;
   value would only start nothing (the file is gone) and can be removed from that account's Settings. }
 procedure RemoveStartupEntry();
 begin
-  RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'WinWarden');
+  RegDeleteValue(HKCU, RunKey, '{#RunValueName}');
   { The value name used before the rename, in case the app was never opened after upgrading. }
-  RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'ZeroDayScanner');
+  if '{#RunValueName}' = 'WinWarden' then RegDeleteValue(HKCU, RunKey, 'ZeroDayScanner');
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

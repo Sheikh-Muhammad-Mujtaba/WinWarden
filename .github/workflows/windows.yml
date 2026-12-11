@@ -73,6 +73,10 @@ jobs:
           python tests/test_ui_contrast.py
           if ($LASTEXITCODE -ne 0) { throw 'Contrast tests failed' }
 
+      - name: Installer upgrade test (per-user test copies, no real install)
+        shell: pwsh
+        run: ./scripts/test_installer_upgrade.ps1
+
       - name: Build, test, package and compile installer
         shell: pwsh
         run: ./scripts/installer.ps1 -QtRoot "$env:QT_ROOT_DIR" -AppVersion '${{ steps.version.outputs.value }}'
