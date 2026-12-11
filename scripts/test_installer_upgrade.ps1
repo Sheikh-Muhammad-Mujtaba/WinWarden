@@ -67,6 +67,8 @@ try {
     #    /DIR is honoured although the folder page is hidden, as an older setup allowed it.
     $r = Invoke-Setup $v1 @("/DIR=`"$customDir`"")
     Assert-True ($r.Code -eq 0 -and (Installed).'Inno Setup: App Path' -eq $customDir) '0.0.1 installed in a custom folder'
+    # Fresh accounts (such as CI runners) may not have the Run key yet.
+    if (-not (Test-Path $runKey)) { New-Item -Path $runKey | Out-Null }
     Set-ItemProperty $runKey -Name $runValue -Value "`"$customDir\WinWarden.exe`" --background --no-elevate"
 
     # 2. The new setup finds it, removes that copy and installs in the default folder.
