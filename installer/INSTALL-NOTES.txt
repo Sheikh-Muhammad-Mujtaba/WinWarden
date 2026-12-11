@@ -1,4 +1,4 @@
-WinWarden 0.3.1 - development preview for Windows 10 (1809+) and Windows 11, 64-bit.
+WinWarden 0.3.2 - development preview for Windows 10 (1809+) and Windows 11, 64-bit.
 
 What it does
 - Read-only file inventory with SHA-256 hashing and published-indicator checks.

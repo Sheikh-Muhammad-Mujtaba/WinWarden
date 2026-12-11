@@ -20,7 +20,7 @@
   #error "Pass /DStageDir=<deployed release folder>; use scripts\installer.ps1."
 #endif
 #ifndef AppVersion
-  #define AppVersion "0.3.1"
+  #define AppVersion "0.3.2"
 #endif
 #ifndef OutputDir
   #define OutputDir "..\dist"
@@ -28,7 +28,8 @@
 
 #define AppName "WinWarden"
 #define AppExe "WinWarden.exe"
-#define AppPublisher "WinWarden project"
+#define AppPublisher "Sheikh Mujtaba"
+#define AppUrl "https://github.com/Sheikh-Muhammad-Mujtaba/WinWarden"
 ; Before v0.3.0 the product was called ZeroDay Scanner. The AppId is unchanged so that
 ; installs upgrade in place; the old program folder and shortcuts are removed below.
 #define LegacyName "ZeroDay Scanner"
@@ -39,6 +40,12 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion} (development preview)
 AppPublisher={#AppPublisher}
+AppPublisherURL={#AppUrl}
+AppSupportURL={#AppUrl}/issues
+AppUpdatesURL={#AppUrl}/releases
+AppCopyright=Copyright (C) 2026 {#AppPublisher}
+VersionInfoCompany={#AppPublisher}
+VersionInfoCopyright=Copyright (C) 2026 {#AppPublisher}
 VersionInfoVersion={#AppVersion}.0
 VersionInfoProductName={#AppName}
 VersionInfoDescription={#AppName} setup
