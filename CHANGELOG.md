@@ -7,6 +7,8 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-11
+
 ### Fixed
 
 - Leftovers listed data folders of installed Microsoft Store / MSIX apps (for example

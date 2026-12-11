@@ -20,7 +20,7 @@
   #error "Pass /DStageDir=<deployed release folder>; use scripts\installer.ps1."
 #endif
 #ifndef AppVersion
-  #define AppVersion "0.3.2"
+  #define AppVersion "0.3.3"
 #endif
 #ifndef OutputDir
   #define OutputDir "..\dist"
