@@ -7,6 +7,15 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-11
+
+### Changed
+
+- Sheikh Mujtaba is named as the publisher and copyright holder: in the setup, in
+  Windows' Installed apps list, and in `WinWarden.exe` → Properties → Details. The
+  setup links to the GitHub repository, its issues and its releases. The files are
+  still not code-signed.
+
 ## [0.3.1] - 2026-12-11
 
 ### Fixed

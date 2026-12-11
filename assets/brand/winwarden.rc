@@ -3,8 +3,8 @@
 IDI_ICON1 ICON "winwarden.ico"
 
 VS_VERSION_INFO VERSIONINFO
-FILEVERSION     0,3,1,0
-PRODUCTVERSION  0,3,1,0
+FILEVERSION     0,3,2,0
+PRODUCTVERSION  0,3,2,0
 FILEFLAGSMASK   VS_FFI_FILEFLAGSMASK
 FILEFLAGS       VS_FF_PRERELEASE
 FILEOS          VOS_NT_WINDOWS32
@@ -15,13 +15,14 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "CompanyName",      "WinWarden project"
+            VALUE "CompanyName",      "Sheikh Mujtaba"
             VALUE "FileDescription",  "WinWarden"
-            VALUE "FileVersion",      "0.3.1.0"
+            VALUE "FileVersion",      "0.3.2.0"
             VALUE "InternalName",     "WinWarden"
+            VALUE "LegalCopyright",   "Copyright (C) 2026 Sheikh Mujtaba"
             VALUE "OriginalFilename", "WinWarden.exe"
             VALUE "ProductName",      "WinWarden"
-            VALUE "ProductVersion",   "0.3.1-preview"
+            VALUE "ProductVersion",   "0.3.2-preview"
         END
     END
     BLOCK "VarFileInfo"

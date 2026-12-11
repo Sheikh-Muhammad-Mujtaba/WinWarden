@@ -82,7 +82,7 @@ int main(int argc, char* argv[]) {
     QApplication application(argc, argv);
     QCoreApplication::setOrganizationName(QStringLiteral("WinWarden"));
     QCoreApplication::setApplicationName(QStringLiteral("WinWarden"));
-    QCoreApplication::setApplicationVersion(QStringLiteral("0.3.1-preview"));
+    QCoreApplication::setApplicationVersion(QStringLiteral("0.3.2-preview"));
     QQuickStyle::setStyle(QStringLiteral("Basic"));
     // The taskbar may be dark while the app is light (or the reverse); follow the taskbar.
     application.setWindowIcon(QIcon(zeroday::brandIconPath()));
