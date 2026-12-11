@@ -34,7 +34,7 @@ int CleanupRuleModel::rowCount(const QModelIndex& parent) const { return parent.
 QHash<int, QByteArray> CleanupRuleModel::roleNames() const {
     return {{IdRole, "ruleId"}, {AppRole, "appName"}, {GroupRole, "group"}, {TierRole, "tier"}, {StateRole, "ruleState"}, {ReasonRole, "reason"},
             {FilesRole, "files"}, {BytesRole, "bytes"}, {OnDiskRole, "onDisk"}, {OldestRole, "oldest"}, {NewestRole, "newest"},
-            {RecentFilesRole, "recentFiles"}, {ProtectedRole, "protectedFiles"}, {PlaceholdersRole, "placeholders"},
+            {RecentFilesRole, "recentFiles"}, {RecentBytesRole, "recentBytes"}, {ProtectedRole, "protectedFiles"}, {PlaceholdersRole, "placeholders"},
             {LinksRole, "linksSkipped"}, {RootsRole, "roots"}, {ProcessesRole, "processes"}, {VerifiedRole, "verified"},
             {ProvenanceRole, "provenance"}, {GuidanceRole, "guidance"}, {SelectedRole, "selected"}, {SelectableRole, "selectable"}};
 }
@@ -55,6 +55,7 @@ QVariant CleanupRuleModel::data(const QModelIndex& index, int role) const {
     case OldestRole: return when(r.oldestMs);
     case NewestRole: return when(r.newestMs);
     case RecentFilesRole: return bytes(r.recentFiles);
+    case RecentBytesRole: return bytes(r.recentBytes);
     case ProtectedRole: return bytes(r.protectedFiles);
     case PlaceholdersRole: return bytes(r.placeholders);
     case LinksRole: return bytes(r.linksSkipped);
@@ -318,13 +319,22 @@ bool CleanupController::start() {
 void CleanupController::adoptResult(CleanupScanResult result) {
     QList<CleanupRuleResult> caches;
     QVariantMap counts;
-    quint64 measured = 0, running = 0, gaps = 0;
+    quint64 measured = 0, running = 0, gaps = 0, runningBytes = 0, reportOnlyBytes = 0;
+    QStringList runningApps;
     for (const auto& rule : result.rules) {
         if (rule.rule.view == cleanup::View::caches) caches.append(rule);
         const auto state = cleanupStateName(rule.state);
         counts.insert(state, counts.value(state).toInt() + 1);
         if (rule.state == CleanupRuleState::measured) ++measured;
-        if (rule.state == CleanupRuleState::skipped_running) ++running;
+        if (rule.state == CleanupRuleState::skipped_running) {
+            ++running;
+            runningBytes += rule.bytes;
+            for (const auto& owner : rule.runningOwners)
+                if (!runningApps.contains(owner, Qt::CaseInsensitive)) runningApps << owner;
+        }
+        if (rule.rule.view == cleanup::View::caches && !cleanup::actionable(rule.rule.tier) &&
+            (rule.state == CleanupRuleState::measured || rule.state == CleanupRuleState::partial))
+            reportOnlyBytes += rule.bytes;
         if (rule.state == CleanupRuleState::partial || rule.state == CleanupRuleState::unreadable ||
             rule.state == CleanupRuleState::needs_admin || rule.state == CleanupRuleState::cancelled || rule.state == CleanupRuleState::unavailable)
             ++gaps;
@@ -335,7 +345,8 @@ void CleanupController::adoptResult(CleanupScanResult result) {
     has_result_ = true;
     finished_at_ = QDateTime::currentDateTimeUtc();
     summary_ = {{"states", counts}, {"rules", static_cast<int>(result.rules.size())}, {"measured", bytes(measured)},
-                {"skippedRunning", bytes(running)}, {"gaps", bytes(gaps)}, {"cancelled", result.cancelled},
+                {"skippedRunning", bytes(running)}, {"runningBytes", bytes(runningBytes)}, {"runningApps", runningApps.join(QStringLiteral(", "))},
+                {"reportOnlyBytes", bytes(reportOnlyBytes)}, {"gaps", bytes(gaps)}, {"cancelled", result.cancelled},
                 {"historyTruncated", bytes(result.historyTruncated)}, {"logsTruncated", bytes(result.logsTruncated)},
                 {"elapsedMs", result.elapsedMs}};
     const auto seconds = QString::number(static_cast<double>(result.elapsedMs) / 1000.0, 'f', 1);

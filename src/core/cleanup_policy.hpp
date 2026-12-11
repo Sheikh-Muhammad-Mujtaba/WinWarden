@@ -36,6 +36,9 @@ struct Rule {
     std::vector<std::string> include{"*"};  // file-name globs
     std::vector<std::string> exclude;       // file-name globs
     bool recursive{true};
+    // false: shown with guidance only, never sized (for example WinSxS, whose hard links
+    // shared with System32 would make a summed size misleading).
+    bool measure{true};
     int min_age_days{0};
     std::vector<std::string> processes;     // owning executables, e.g. "Code.exe"
     bool verified{false};      // path seen on the development PC when the rule was written
@@ -99,7 +102,8 @@ using Variables = std::map<std::string, std::string>;
 // selected; history, logs and report_only items never are.
 [[nodiscard]] bool default_selected(Tier tier, View view);
 [[nodiscard]] bool actionable(Tier tier);
-// report_only rules in the caches view are guidance only and are not measured.
+// Whether the rule's folders are sized. Report-only rules are sized too (read-only, never
+// selectable) so the page shows where the space is; `measure: false` rules are not.
 [[nodiscard]] bool measured(const Rule& rule);
 
 // Running owning processes of the rule (case-insensitive executable names).

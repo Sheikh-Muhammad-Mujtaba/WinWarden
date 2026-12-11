@@ -105,8 +105,10 @@ Disk space:
   caches and temporary files, logs, and a list of empty folders.
 - Duplicates: files with identical content, compared by hash, with a choice of
   which copy to keep.
-- Storage & caches: 60 reviewed rules for Windows temp files, browser and app
-  caches, AI tool history and old logs.
+- Storage & caches: 64 reviewed rules for Windows temp files, browser and app
+  caches, AI tool history and old logs. Caches of apps that are open are sized and
+  cleaned once you close the app. Large items WinWarden doesn't remove itself, such as
+  virtual disks and AI models, are sized with instructions to free them safely.
 - `node_modules` and other dependency folders that a package manager can download
   again.
 - Folders and registry keys left behind by programs you uninstalled, each with a

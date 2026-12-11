@@ -28,6 +28,8 @@ constexpr std::size_t kReasonCount = 3;
 [[nodiscard]] std::optional<Reason> drive_root_folder(std::string_view name);
 // A file directly under a drive root that Windows owns (pagefile.sys, hiberfil.sys, bootmgr, ...).
 [[nodiscard]] bool drive_root_system_file(std::string_view name);
+// What a drive-root Windows file is for and how to change its size, or empty.
+[[nodiscard]] std::string_view drive_root_file_purpose(std::string_view name);
 
 // A folder name that holds regenerable cache or temporary data ("Cache", "GPUCache", "Temp", ...).
 [[nodiscard]] bool is_cache_folder_name(std::string_view name);

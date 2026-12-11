@@ -75,7 +75,11 @@ void walkStorage(const QString& root, storage::Analyzer& analyzer, const std::at
                 continue;
             }
             if (item.link) { analyzer.add_skipped_link(current.folder); continue; }
-            if (atDriveRoot && protect::drive_root_system_file(item.name.toStdString())) { analyzer.add_protected_file(current.folder); continue; }
+            if (atDriveRoot && protect::drive_root_system_file(item.name.toStdString())) {
+                const auto name = item.name.toStdString();
+                analyzer.add_protected_file(current.folder, name, item.size, protect::drive_root_file_purpose(name));
+                continue;
+            }
             const bool placeholder = item.cloud || item.offline || item.recallOnOpen;
             auto onDisk = item.allocation;
             if (!placeholder && item.compressedOrSparse) onDisk = compressedSize(joinPath(current.path, item.name), onDisk);

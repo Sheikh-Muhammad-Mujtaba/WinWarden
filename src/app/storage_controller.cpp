@@ -41,6 +41,7 @@ QVariantMap summaryMap(const storage::Summary& summary) {
                 {"placeholders", bytes(summary.placeholders)}, {"placeholderBytes", bytes(summary.placeholder_logical_bytes)},
                 {"linksSkipped", bytes(summary.links_skipped)}, {"unreadable", bytes(summary.unreadable_folders)},
                 {"protectedFolders", bytes(summary.protected_folders_skipped)}, {"protectedFiles", bytes(summary.protected_files_skipped)},
+                {"protectedFileBytes", bytes(summary.protected_file_bytes)},
                 {"cancelled", summary.cancelled}, {"complete", summary.complete()}});
     return map;
 }
@@ -152,7 +153,7 @@ void StorageController::adoptResult(std::shared_ptr<storage::Analyzer> result, c
     skipped_.clear();
     for (const auto& skipped : result_->protected_skipped()) {
         if (skipped_.size() >= kProblemRows) break;
-        skipped_.append(QVariantMap{{"path", fromUtf8(skipped.path)}, {"reason", fromUtf8(skipped.reason)}});
+        skipped_.append(QVariantMap{{"path", fromUtf8(skipped.path)}, {"reason", fromUtf8(skipped.reason)}, {"bytes", bytes(skipped.bytes)}});
     }
     problems_.clear();
     for (const auto& problem : result_->problems()) {

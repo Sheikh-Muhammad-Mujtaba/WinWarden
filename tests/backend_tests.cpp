@@ -1236,6 +1236,8 @@ int main(int argc, char** argv) {
         aged(local + "/Tool/Cache/settings.json", QByteArray(100, 's'), 50);
         aged(local + "/Outside/huge.bin", QByteArray(9000, 'o'), 50);
         aged(roaming + "/Editor/Cache/data_0", QByteArray(700, 'e'), 5);
+        aged(profile + "/.models/weights.bin", QByteArray(900, 'm'), 5);
+        aged(profile + "/.store/component.bin", QByteArray(800, 's'), 5);
         aged(local + "/Browser/User Data/Default/Cache/f_1", QByteArray(100, '1'), 5);
         aged(local + "/Browser/User Data/Profile 1/Cache/f_2", QByteArray(200, '2'), 5);
         aged(local + "/Browser/User Data/Profile 1/Other/f_3", QByteArray(400, '3'), 5);
@@ -1291,6 +1293,9 @@ int main(int argc, char** argv) {
         catalog.rules.push_back(makeRule("browser.cache", View::caches, Tier::regenerable, "browser", {"%LOCALAPPDATA%\\Browser\\User Data\\*\\Cache"}));
         catalog.rules.push_back(makeRule("missing.cache", View::caches, Tier::cache, "developer", {"%LOCALAPPDATA%\\NotInstalled\\Cache", "%LOCALAPPDATA%\\Tool\\nothing"}));
         catalog.rules.push_back(makeRule("models.guide", View::caches, Tier::report_only, "ai", {"%USERPROFILE%\\.models"}));
+        auto store = makeRule("store.guide", View::caches, Tier::report_only, "system", {"%USERPROFILE%\\.store"});
+        store.measure = false;  // like WinSxS: guidance only, never summed
+        catalog.rules.push_back(store);
         auto bin = makeRule("recycle", View::caches, Tier::cache, "system", {});
         bin.source = zeroday::cleanup::Source::recycle_bin;
         catalog.rules.push_back(bin);
@@ -1328,7 +1333,7 @@ int main(int argc, char** argv) {
         QCoreApplication::processEvents();
         check(cleanupDone && cleanup.hasResult(), "Cleanup scan finishes");
         auto& rules = cleanup.ruleModel();
-        check(rules.rowCount() == 6, "Caches view lists the six caches rules");
+        check(rules.rowCount() == 7, "Caches view lists the seven caches rules");
         const auto ruleRow = [&](const QString& id) {
             for (int r = 0; r < rules.rowCount(); ++r) if (rules.data(rules.index(r), zeroday::CleanupRuleModel::IdRole).toString() == id) return r;
             return -1;
@@ -1343,16 +1348,22 @@ int main(int argc, char** argv) {
 #ifdef Q_OS_WIN
         check(!junctionMade || ruleValue("tool.cache", RM::LinksRole).toULongLong() == 1, "Junction inside a cache is not followed");
 #endif
-        check(ruleValue("editor.cache", RM::StateRole).toString() == "skipped_running" && ruleValue("editor.cache", RM::FilesRole).toULongLong() == 0,
-              "Cache of a running app is skipped, not measured");
+        check(ruleValue("editor.cache", RM::StateRole).toString() == "skipped_running" && ruleValue("editor.cache", RM::BytesRole).toULongLong() == 700,
+              "Cache of a running app is sized but skipped");
+        check(cleanup.summary().value("runningBytes").toULongLong() == 700 &&
+              cleanup.summary().value("runningApps").toString().contains("FixtureEditor.exe", Qt::CaseInsensitive),
+              "Page summary reports the space held by running apps");
         check(ruleValue("editor.cache", RM::ReasonRole).toString().contains("FixtureEditor.exe"), "Skip names the running process");
         check(!ruleValue("editor.cache", RM::SelectableRole).toBool() && !ruleValue("editor.cache", RM::SelectedRole).toBool(), "Skipped rule not selectable");
         check(!rules.setSelected(ruleRow("editor.cache"), true).isEmpty(), "Selecting a skipped rule is refused");
         check(ruleValue("browser.cache", RM::FilesRole).toULongLong() == 2 && ruleValue("browser.cache", RM::BytesRole).toULongLong() == 300,
               "Wildcard profile folders resolved; other folders ignored");
         check(ruleValue("missing.cache", RM::StateRole).toString() == "not_found", "Absent folders reported as not present");
-        check(ruleValue("models.guide", RM::StateRole).toString() == "guidance_only" && !ruleValue("models.guide", RM::SelectableRole).toBool(),
-              "report_only rule is guidance only");
+        check(ruleValue("models.guide", RM::StateRole).toString() == "measured" && ruleValue("models.guide", RM::BytesRole).toULongLong() == 900 &&
+              !ruleValue("models.guide", RM::SelectableRole).toBool(), "report_only rule is sized but never selectable");
+        check(cleanup.summary().value("reportOnlyBytes").toULongLong() == 900, "Page summary reports report-only space");
+        check(ruleValue("store.guide", RM::StateRole).toString() == "guidance_only" && ruleValue("store.guide", RM::BytesRole).toULongLong() == 0,
+              "measure: false keeps a rule guidance only");
         check(!rules.setSelected(ruleRow("models.guide"), true).isEmpty(), "Selecting a report_only rule is refused");
         check(ruleValue("recycle", RM::BytesRole).toULongLong() == 4096 && ruleValue("recycle", RM::FilesRole).toULongLong() == 2, "Recycle Bin size from the hook");
         check(ruleValue("tool.cache", RM::SelectedRole).toBool() && ruleValue("browser.cache", RM::SelectedRole).toBool() && ruleValue("recycle", RM::SelectedRole).toBool(),

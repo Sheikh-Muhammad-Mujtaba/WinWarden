@@ -101,6 +101,19 @@ std::optional<Reason> drive_root_folder(std::string_view name) {
 
 bool drive_root_system_file(std::string_view name) { return one_of(lower(name), kRootFiles); }
 
+std::string_view drive_root_file_purpose(std::string_view name) {
+    const auto key = lower(name);
+    if (key == "pagefile.sys")
+        return "Windows page file (virtual memory). Change its size in System > About > Advanced system settings > "
+               "Performance Settings > Advanced > Virtual memory.";
+    if (key == "hiberfil.sys")
+        return "Windows hibernation file. Run \"powercfg /h off\" as administrator to remove it; this also turns off "
+               "hibernation and Fast Startup.";
+    if (key == "swapfile.sys") return "Windows swap file for Store apps. Windows manages its size.";
+    if (key == "memory.dmp") return "Windows crash dump. Windows Disk Cleanup can remove it.";
+    return {};
+}
+
 bool is_cache_folder_name(std::string_view name) { return one_of(lower(name), kCacheFolders); }
 
 bool Exclusions::add(std::string_view path, Reason reason, const std::vector<std::string>& never_exclude) {

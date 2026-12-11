@@ -1856,6 +1856,15 @@ files, so they cannot be removed by accident.
   package nor a PATH entry (for example portable tools); they can still appear, with
   their confidence level and reasons shown.
 
+- Space reporting (owner's C: cleanup, 2026-12-11: about 40 GB found by hand while
+  Storage & caches showed a few MB):
+  - Caches of running apps are sized and flagged "close and scan again".
+  - Report-only rules are sized (with a `measure` flag to opt out, used for WinSxS).
+  - Recent bytes skipped by a minimum age are shown.
+  - Catalog version 3 adds the Chrome on-device model, the Claude desktop VM, and WSL
+    and Docker disks.
+  - Storage usage shows page, hibernation and swap file sizes with instructions.
+
 Not done: real-drive acceptance of the exclusion list, verification of the
 unverified cache rules on PCs that have those apps, and a duplicate-scan
 integration test with a synthetic protected folder.

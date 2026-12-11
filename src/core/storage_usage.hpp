@@ -66,7 +66,8 @@ struct Problem {
 
 struct Skipped {
     std::string path;
-    std::string reason;  // protect::reason_label text
+    std::string reason;          // protect::reason_label text, or what a Windows file is for
+    std::uint64_t bytes{0};      // known size (Windows files at a drive root); 0 for folders
 };
 
 struct Summary {
@@ -82,6 +83,7 @@ struct Summary {
     // Windows, installed programs and system data: never entered, never listed, not counted.
     std::uint64_t protected_folders_skipped{0};
     std::uint64_t protected_files_skipped{0};
+    std::uint64_t protected_file_bytes{0};  // their sizes: these files are often very large
     bool cancelled{false};
     [[nodiscard]] bool complete() const { return !cancelled && unreadable_folders == 0; }
 };
@@ -116,10 +118,10 @@ public:
     }
     // A protected folder that was not entered, or a protected file that was not counted.
     void add_protected_folder(std::uint32_t parent, std::string_view name, std::string_view reason);
-    void add_protected_file(std::uint32_t folder = kNoFolder) {
-        ++summary_.protected_files_skipped;
-        if (folder != kNoFolder) ++folders_.at(folder).uncounted;
-    }
+    // A Windows file at a drive root (page, hibernation or swap file): not counted in the
+    // totals, but its size is recorded so the page can say how much space it takes.
+    void add_protected_file(std::uint32_t folder = kNoFolder, std::string_view name = {}, std::uint64_t bytes = 0,
+                            std::string_view purpose = {});
     [[nodiscard]] const std::vector<Skipped>& protected_skipped() const { return skipped_; }
     void set_cancelled() { summary_.cancelled = true; }
     // Adds each folder's totals to its ancestors. Call once, after the walk.

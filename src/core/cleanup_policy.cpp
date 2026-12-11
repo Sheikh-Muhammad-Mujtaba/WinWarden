@@ -199,7 +199,7 @@ bool default_selected(Tier tier, View view) {
 
 bool actionable(Tier tier) { return tier != Tier::report_only; }
 
-bool measured(const Rule& rule) { return !(rule.tier == Tier::report_only && rule.view == View::caches); }
+bool measured(const Rule& rule) { return rule.measure; }
 
 std::vector<std::string> running_owners(const Rule& rule, const std::vector<std::string>& running) {
     std::vector<std::string> owners;

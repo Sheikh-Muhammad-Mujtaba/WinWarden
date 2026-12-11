@@ -21,7 +21,7 @@ class CleanupRuleModel final : public QAbstractListModel {
     Q_PROPERTY(qulonglong measuredBytes READ measuredBytes NOTIFY summaryChanged)
 public:
     enum Role { IdRole = Qt::UserRole + 1, AppRole, GroupRole, TierRole, StateRole, ReasonRole, FilesRole, BytesRole, OnDiskRole,
-                OldestRole, NewestRole, RecentFilesRole, ProtectedRole, PlaceholdersRole, LinksRole, RootsRole, ProcessesRole,
+                OldestRole, NewestRole, RecentFilesRole, RecentBytesRole, ProtectedRole, PlaceholdersRole, LinksRole, RootsRole, ProcessesRole,
                 VerifiedRole, ProvenanceRole, GuidanceRole, SelectedRole, SelectableRole };
     explicit CleanupRuleModel(QObject* parent = nullptr) : QAbstractListModel(parent) {}
     int rowCount(const QModelIndex& parent = {}) const override;

@@ -211,6 +211,18 @@ void Analyzer::add_protected_folder(std::uint32_t parent, std::string_view name,
     skipped_.push_back({std::move(path), std::string(reason)});
 }
 
+void Analyzer::add_protected_file(std::uint32_t folder, std::string_view name, std::uint64_t bytes, std::string_view purpose) {
+    ++summary_.protected_files_skipped;
+    summary_.protected_file_bytes += bytes;
+    if (folder == kNoFolder) return;
+    ++folders_.at(folder).uncounted;
+    if (name.empty() || skipped_.size() >= kMaxSkipped) return;
+    auto path = path_of(folder);
+    if (!path.empty() && path.back() != separator_) path += separator_;
+    path.append(name);
+    skipped_.push_back({std::move(path), std::string(purpose), bytes});
+}
+
 void Analyzer::finish() {
     if (finished_) return;
     finished_ = true;

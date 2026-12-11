@@ -1,8 +1,8 @@
 {
   "schema": "zeroday.cleanup-rules",
-  "version": 2,
-  "updated": "2026-12-10",
-  "provenance": "Written for WinWarden M15 (PLAN.md §9). Rules marked \"verified\": true had every listed folder present on the Windows 10 development PC on 2026-11-10 (folder names checked only; no contents read). Rules marked \"verified\": false use the vendor's documented or standard Electron/Chromium layout that was not present on that PC, and say so in their note. Process names come from each app's installed executable name. Nothing here is removed by the scan; removal is the batch removal milestone (M19). Version 2 (2026-12-10) adds common Windows and app caches researched from Windows Disk Cleanup categories and other cleanup tools; their folder names were checked on the same PC the same way.",
+  "version": 3,
+  "updated": "2026-12-11",
+  "provenance": "Written for WinWarden M15 (PLAN.md §9). Rules marked \"verified\": true had every listed folder present on the Windows 10 development PC on 2026-11-10 (folder names checked only; no contents read). Rules marked \"verified\": false use the vendor's documented or standard Electron/Chromium layout that was not present on that PC, and say so in their note. Process names come from each app's installed executable name. Nothing here is removed by the scan; removal is the batch removal milestone (M19). Version 2 (2026-12-10) adds common Windows and app caches researched from Windows Disk Cleanup categories and other cleanup tools; their folder names were checked on the same PC the same way. Version 3 (2026-12-11) measures report-only rules (WinSxS excepted) and adds report-only entries for Chrome's on-device AI model, Claude desktop's Cowork VM, WSL and Docker disks, found on the development PC during a real cleanup.",
   "rules": [
     {
       "id": "windows.temp", "app": "Windows temporary files", "view": "caches", "group": "system", "tier": "cache",
@@ -165,7 +165,7 @@
       "guidance": "Use `hf cache scan` and `hf cache delete` (or huggingface-cli) to choose which models to remove."
     },
     {
-      "id": "windows.winsxs", "app": "Windows component store (WinSxS)", "view": "caches", "group": "system", "tier": "report_only",
+      "id": "windows.winsxs", "app": "Windows component store (WinSxS)", "view": "caches", "group": "system", "tier": "report_only", "measure": false,
       "paths": ["%WINDIR%\\WinSxS"], "verified": true,
       "provenance": "Windows component store; most of its apparent size is hard links shared with System32.",
       "guidance": "Never remove files here by hand. Use Disk Cleanup (Windows Update Cleanup) or `DISM /Online /Cleanup-Image /StartComponentCleanup`."
@@ -437,6 +437,54 @@
       "processes": ["Code.exe"],
       "verified": false,
       "provenance": "Precompiled header cache of the C/C++ extension; rebuilt when files are opened. Not present on the development PC (unverified)."
+    },
+    {
+      "id": "chrome.on-device-model",
+      "app": "Google Chrome on-device AI model",
+      "view": "caches",
+      "group": "browser",
+      "tier": "report_only",
+      "paths": ["%LOCALAPPDATA%\\Google\\Chrome\\User Data\\OptGuideOnDeviceModel"],
+      "verified": true,
+      "provenance": "Chrome's on-device Gemini Nano model (about 4 GB), present on the development PC on 2026-12-11.",
+      "guidance": "To free it for good, open chrome://flags, set \"Enables optimization guide on device\" to Disabled and relaunch Chrome; otherwise Chrome downloads it again. Close Chrome before deleting the folder."
+    },
+    {
+      "id": "claude-desktop.vm",
+      "app": "Claude desktop Cowork VM",
+      "view": "caches",
+      "group": "ai",
+      "tier": "report_only",
+      "paths": ["%LOCALAPPDATA%\\Claude-Data\\*\\vm_bundles"],
+      "verified": true,
+      "provenance": "Virtual machine bundle used by Claude desktop's Cowork mode (about 10 GB), present on the development PC on 2026-12-11. Claude's own README asks not to delete this folder by hand.",
+      "guidance": "Free it from Claude: Settings > This computer > System > Storage. Do not delete the folder by hand."
+    },
+    {
+      "id": "wsl.disks",
+      "app": "WSL Linux distribution disks",
+      "view": "caches",
+      "group": "developer",
+      "tier": "report_only",
+      "paths": ["%LOCALAPPDATA%\\wsl\\*", "%LOCALAPPDATA%\\Packages\\*\\LocalState"],
+      "include": ["*.vhdx"],
+      "recursive": false,
+      "verified": true,
+      "provenance": "Virtual disks of WSL 2 distributions (ext4.vhdx). The size is the disk file; the data inside it is the distribution's own.",
+      "guidance": "Remove files inside the distribution first, then run wsl --shutdown and compact the disk. Remove a distribution you no longer use with wsl --unregister <name>, which deletes everything in it."
+    },
+    {
+      "id": "docker.disks",
+      "app": "Docker Desktop disks",
+      "view": "caches",
+      "group": "developer",
+      "tier": "report_only",
+      "paths": ["%LOCALAPPDATA%\\Docker\\wsl\\*"],
+      "include": ["*.vhdx"],
+      "recursive": false,
+      "verified": true,
+      "provenance": "Docker Desktop's WSL virtual disks (images, containers, volumes and build cache).",
+      "guidance": "Free it with docker system prune (add -a --volumes to also remove unused images and volumes), or Docker Desktop > Troubleshoot > Clean / Purge data."
     }
   ]
 }

@@ -83,10 +83,24 @@ PageFrame {
             StatCard { Layout.fillWidth: true; Layout.preferredWidth: Theme.statMin; label: qsTr("Logs"); iconName: "file-text"; value: Format.bytes(page.logs.totalBytes); subtext: qsTr("%1 files").arg(Format.count(page.logs.totalCount)) }
         }
         InlineBanner {
-            visible: (page.cleanup.summary.skippedRunning || 0) > 0 || (page.cleanup.summary.gaps || 0) > 0
+            objectName: "cleanupRunningApps"
+            visible: Number(page.cleanup.summary.runningBytes || 0) > 0
             Layout.fillWidth: true; kind: "warning"
-            text: qsTr("%1 rules were skipped because their app is running and %2 were not fully measured. Their sizes are not included; they are not clean.")
-                .arg(Format.count(page.cleanup.summary.skippedRunning)).arg(Format.count(page.cleanup.summary.gaps))
+            text: qsTr("%1 more is in caches of apps that are open (%2). They can't be cleaned while those apps run. Close them and scan again to include this space.")
+                .arg(Format.bytes(page.cleanup.summary.runningBytes)).arg(page.cleanup.summary.runningApps || "")
+        }
+        InlineBanner {
+            visible: (page.cleanup.summary.gaps || 0) > 0
+            Layout.fillWidth: true; kind: "warning"
+            text: qsTr("%1 rules were not fully measured. Their sizes are incomplete; they are not clean.")
+                .arg(Format.count(page.cleanup.summary.gaps))
+        }
+        InlineBanner {
+            objectName: "cleanupReportOnly"
+            visible: Number(page.cleanup.summary.reportOnlyBytes || 0) > 0
+            Layout.fillWidth: true; kind: "info"
+            text: qsTr("%1 is in large items WinWarden doesn't remove itself, such as virtual disks, AI models and Windows Update files. Each one marked \"Report only\" below says how to free it safely.")
+                .arg(Format.bytes(page.cleanup.summary.reportOnlyBytes))
         }
         SegmentedControl {
             objectName: "cleanupViews"
