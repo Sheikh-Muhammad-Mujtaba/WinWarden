@@ -7,6 +7,8 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-11
+
 ### Fixed
 
 - Storage & caches hid most reclaimable space on the owner's PC (about 40 GB found by
