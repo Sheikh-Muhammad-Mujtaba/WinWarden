@@ -1,14 +1,14 @@
 {
   "schema": "zeroday.cleanup-rules",
-  "version": 3,
+  "version": 4,
   "updated": "2026-12-11",
   "provenance": "Written for WinWarden M15 (PLAN.md §9). Rules marked \"verified\": true had every listed folder present on the Windows 10 development PC on 2026-11-10 (folder names checked only; no contents read). Rules marked \"verified\": false use the vendor's documented or standard Electron/Chromium layout that was not present on that PC, and say so in their note. Process names come from each app's installed executable name. Nothing here is removed by the scan; removal is the batch removal milestone (M19). Version 2 (2026-12-10) adds common Windows and app caches researched from Windows Disk Cleanup categories and other cleanup tools; their folder names were checked on the same PC the same way. Version 3 (2026-12-11) measures report-only rules (WinSxS excepted) and adds report-only entries for Chrome's on-device AI model, Claude desktop's Cowork VM, WSL and Docker disks, found on the development PC during a real cleanup.",
   "rules": [
     {
       "id": "windows.temp", "app": "Windows temporary files", "view": "caches", "group": "system", "tier": "cache",
-      "paths": ["%TEMP%"], "min_age_days": 1, "verified": true,
+      "paths": ["%TEMP%"], "min_age_days": 0, "verified": true,
       "provenance": "User temp folder from the TEMP variable. Files changed in the last day are left out because running programs may still use them.",
-      "guidance": "Installers and running apps write here; recent files are not counted."
+      "guidance": "Installers and running apps write here. Files a program still has open are skipped when cleaning."
     },
     {
       "id": "windows.recycle-bin", "app": "Recycle Bin", "view": "caches", "group": "system", "tier": "cache",

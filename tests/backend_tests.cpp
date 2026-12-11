@@ -1413,14 +1413,14 @@ int main(int argc, char** argv) {
 #ifdef Q_OS_WIN
         check(!junctionMade || ruleValue("tool.cache", RM::LinksRole).toULongLong() == 1, "Junction inside a cache is not followed");
 #endif
-        check(ruleValue("editor.cache", RM::StateRole).toString() == "skipped_running" && ruleValue("editor.cache", RM::BytesRole).toULongLong() == 700,
-              "Cache of a running app is sized but skipped");
+        check(ruleValue("editor.cache", RM::StateRole).toString() == "measured" && ruleValue("editor.cache", RM::BytesRole).toULongLong() == 700,
+              "Cache of a running app is measured");
         check(cleanup.summary().value("runningBytes").toULongLong() == 700 &&
               cleanup.summary().value("runningApps").toString().contains("FixtureEditor.exe", Qt::CaseInsensitive),
               "Page summary reports the space held by running apps");
-        check(ruleValue("editor.cache", RM::ReasonRole).toString().contains("FixtureEditor.exe"), "Skip names the running process");
-        check(!ruleValue("editor.cache", RM::SelectableRole).toBool() && !ruleValue("editor.cache", RM::SelectedRole).toBool(), "Skipped rule not selectable");
-        check(!rules.setSelected(ruleRow("editor.cache"), true).isEmpty(), "Selecting a skipped rule is refused");
+        check(ruleValue("editor.cache", RM::ReasonRole).toString().contains("FixtureEditor.exe"), "Note names the running process");
+        check(ruleValue("editor.cache", RM::SelectableRole).toBool() && ruleValue("editor.cache", RM::SelectedRole).toBool(),
+              "Cache of a running app is selectable and selected like other caches");
         check(ruleValue("browser.cache", RM::FilesRole).toULongLong() == 2 && ruleValue("browser.cache", RM::BytesRole).toULongLong() == 300,
               "Wildcard profile folders resolved; other folders ignored");
         check(ruleValue("missing.cache", RM::StateRole).toString() == "not_found", "Absent folders reported as not present");
@@ -1433,8 +1433,8 @@ int main(int argc, char** argv) {
         check(ruleValue("recycle", RM::BytesRole).toULongLong() == 4096 && ruleValue("recycle", RM::FilesRole).toULongLong() == 2, "Recycle Bin size from the hook");
         check(ruleValue("tool.cache", RM::SelectedRole).toBool() && ruleValue("browser.cache", RM::SelectedRole).toBool() && ruleValue("recycle", RM::SelectedRole).toBool(),
               "Cache and regenerable rules selected by default");
-        check(rules.selectedCount() == 3 && rules.selectedBytes() == 5000 + 300 + 4096, "Default selection totals");
-        check(rules.setSelected(ruleRow("tool.cache"), false).isEmpty() && rules.selectedCount() == 2, "Deselecting a rule works");
+        check(rules.selectedCount() == 4 && rules.selectedBytes() == 5000 + 300 + 4096 + 700, "Default selection totals (running app's cache included)");
+        check(rules.setSelected(ruleRow("tool.cache"), false).isEmpty() && rules.selectedCount() == 3, "Deselecting a rule works");
 
         auto& history = cleanup.historyModel();
         check(history.totalCount() == 2 && history.totalBytes() == 4000, "History lists only *.jsonl session files");
@@ -2130,9 +2130,20 @@ int main(int argc, char** argv) {
         contents.path = contents.root = cache; contents.nowSecs = QDateTime::currentSecsSinceEpoch();
         zeroday::cleanup::Rule rule; rule.id = "fixture.cache"; rule.app = "Fixture"; rule.min_age_days = 7; rule.processes = {"ZeroDayFixtureTool.exe"};
         contents.rule = rule;
+        // The owning app is running and holds old.bin open without delete sharing: everything
+        // else is cleaned, old.bin stays and is reported as in use rather than as a failure.
         auto running = opt; running.runningProcesses = [] { return QStringList{"ZeroDayFixtureTool.exe"}; };
-        batch = run(RM::Source::cleanup_cache, RM::Mode::permanent, {contents}, running);
-        check(batch.tally.skipped == 1 && QFileInfo::exists(cache + "/old.bin"), "Cache of a running app is not touched");
+        {
+            HANDLE open = CreateFileW(nativeOf(cache + "/old.bin").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+            check(open != INVALID_HANDLE_VALUE, "Hold a cache file open like a running app");
+            batch = run(RM::Source::cleanup_cache, RM::Mode::permanent, {contents}, running);
+            CloseHandle(open);
+            check(batch.tally.removed == 1 && QFileInfo::exists(cache + "/old.bin") && !QFileInfo::exists(cache + "/sub/old2.bin"),
+                  "Running app's cache is cleaned except the file it has open");
+            check(!batch.results.isEmpty() && batch.results.first().reason.contains("in use"), "Open file reported as in use: " +
+                  (batch.results.isEmpty() ? QString() : batch.results.first().reason));
+            write(cache + "/sub/old2.bin", "old2"); setTime(cache + "/sub/old2.bin", QDateTime::currentDateTimeUtc().addDays(-10));
+        }
         batch = run(RM::Source::cleanup_cache, RM::Mode::permanent, {contents}, opt);
         check(batch.tally.removed == 1 && !QFileInfo::exists(cache + "/old.bin") && !QFileInfo::exists(cache + "/sub/old2.bin"), "Old cache files removed");
         check(QFileInfo::exists(cache + "/new.bin") && QFileInfo::exists(cache + "/settings.json") && QFileInfo::exists(cache + "/sub"), "Newer files, settings and folders stay");

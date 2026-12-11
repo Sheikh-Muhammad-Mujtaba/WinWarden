@@ -203,14 +203,10 @@ CleanupRuleResult scanRule(const cleanup::Rule& rule, const CleanupEnvironment& 
         walker.walk(root);
         if (walker.rootUnreadable) { ++unreadableRoots; denied = denied || walker.rootDenied; }
     }
-    // Caches of a running app are sized (listing is read-only) but stay unselectable: the
-    // app may be writing to them. The size tells the user what closing the app would allow.
-    // History and logs are listed, with their items marked as in use.
-    if (!cancel && rule.view == cleanup::View::caches && !result.runningOwners.isEmpty() && cleanup::actionable(rule.tier)) {
-        result.state = CleanupRuleState::skipped_running;
-        result.reason = QObject::tr("%1 is running, so this cache can't be cleaned now. Close it and scan again to include it.")
-                            .arg(result.runningOwners.join(QStringLiteral(", ")));
-    } else if (cancel) {
+    // Caches of a running app are measured and can be cleaned (owner's decision, 2026-12-11):
+    // removal skips each file the app has open and reports it as in use. History and logs
+    // are listed, with their items marked as in use.
+    if (cancel) {
         result.state = CleanupRuleState::cancelled;
         result.reason = QObject::tr("Stopped before this rule finished; totals are incomplete.");
     } else if (unreadableRoots == result.roots.size()) {
@@ -221,6 +217,11 @@ CleanupRuleResult scanRule(const cleanup::Rule& rule, const CleanupEnvironment& 
         result.reason = QObject::tr("%1 folders could not be read and are not counted: %2").arg(result.unreadableFolders).arg(walker.firstProblem);
     } else {
         result.state = CleanupRuleState::measured;
+    }
+    if (!cancel && rule.view == cleanup::View::caches && !result.runningOwners.isEmpty() && cleanup::actionable(rule.tier)) {
+        const auto note = QObject::tr("%1 is running: files it has open are skipped when cleaning.")
+                              .arg(result.runningOwners.join(QStringLiteral(", ")));
+        result.reason = result.reason.isEmpty() ? note : note + QStringLiteral(" ") + result.reason;
     }
     return result;
 }

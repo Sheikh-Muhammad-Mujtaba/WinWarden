@@ -36,7 +36,7 @@ PageFrame {
         Layout.fillWidth: true
         UiText { text: qsTr("Scan"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }
         UiText {
-            text: qsTr("Rule catalog version %1 with %2 rules. Caches of an app that is running are skipped, not counted as clean.").arg(page.cleanup.catalogVersion).arg(page.cleanup.ruleCount)
+            text: qsTr("Rule catalog version %1 with %2 rules. Caches of apps that are open are included; files they have open are skipped when cleaning.").arg(page.cleanup.catalogVersion).arg(page.cleanup.ruleCount)
             color: Theme.textSecondary; Layout.fillWidth: true
         }
         InlineBanner {
@@ -85,8 +85,8 @@ PageFrame {
         InlineBanner {
             objectName: "cleanupRunningApps"
             visible: Number(page.cleanup.summary.runningBytes || 0) > 0
-            Layout.fillWidth: true; kind: "warning"
-            text: qsTr("%1 more is in caches of apps that are open (%2). They can't be cleaned while those apps run. Close them and scan again to include this space.")
+            Layout.fillWidth: true; kind: "info"
+            text: qsTr("%1 of these caches belongs to apps that are open (%2). They are included; files those apps have open are skipped and stay. Close the apps first to clean everything.")
                 .arg(Format.bytes(page.cleanup.summary.runningBytes)).arg(page.cleanup.summary.runningApps || "")
         }
         InlineBanner {
@@ -207,7 +207,7 @@ PageFrame {
                 enabled: selected > 0 && !page.cleanup.busy && page.app.scanner.removal.supported
                 onClicked: page.app.requestRemoval(sources[results.view])
             }
-            UiText { text: qsTr("A confirmation lists every item first; the Recycle Bin is the default. Caches lose only files old enough for their rule; settings, links and newer files stay. Files in use and apps that are running are skipped, and each file is checked again before it is touched."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true }
+            UiText { text: qsTr("A confirmation lists every item first; the Recycle Bin is the default. Caches lose only files old enough for their rule; settings, links and newer files stay. Files that open apps are using are skipped, and each file is checked again before it is touched."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true }
         }
     }
     Item { Layout.fillWidth: true; implicitHeight: Theme.spacing24 }
