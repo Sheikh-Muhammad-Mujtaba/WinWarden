@@ -31,6 +31,11 @@ std::vector<RunEntryInfo> readRunEntries();
 QStringList readServiceTargets();
 // Full image paths of running processes (limited-rights query; protected ones are skipped).
 QStringList runningProcessPaths();
+// Microsoft Store / MSIX packages registered for the current user (HKCU AppModel repository),
+// as InstalledApp entries (leftovers::store_package_apps). These apps are not in the Uninstall keys.
+std::vector<leftovers::InstalledApp> readStorePackages();
+// Folders on this process's PATH (absolute, '/' separators, environment variables expanded).
+QStringList pathDirectories();
 
 // Full registry path of a vendor key, for display ("HKLM\SOFTWARE\WOW6432Node\Name").
 QString registryDisplayPath(const RegistryKeyInfo& key);

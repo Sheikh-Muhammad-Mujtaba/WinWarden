@@ -34,6 +34,7 @@ struct Inventory {
     std::vector<InstalledApp> apps;
     std::vector<std::string> referenced_paths;   // services, scheduled tasks and Run entries: files they start
     std::vector<std::string> running_paths;      // images of running processes
+    std::vector<std::string> path_dirs;          // folders on the PATH: programs run from there
     std::vector<std::string> known_uninstalled;  // names seen installed earlier by this app (none are recorded yet)
 };
 
@@ -65,6 +66,18 @@ using Exists = std::function<bool(const std::string& path)>;
 // This app's own folders and keys, under its current or former name (WinWarden, ZeroDay
 // Scanner): never offered, even though "ZeroDay Scanner" no longer appears as installed.
 [[nodiscard]] bool is_own_name(std::string_view name);
+// Microsoft Store / MSIX apps are not in the Uninstall keys. One package becomes several
+// InstalledApp entries so folder names can match it: its display name (unless it is a
+// resource reference), its product name as written and split at capitals, and its publisher.
+// "PythonSoftwareFoundation.PythonManager_26.1.240.0_x64__3847v3x7pw1km" with display name
+// "Python Install Manager" gives "Python Install Manager", "Python Manager", "PythonManager"
+// and "PythonSoftwareFoundation", all with publisher "Python Software Foundation". Packages
+// published by Microsoft or Windows are marked system components.
+[[nodiscard]] std::vector<InstalledApp> store_package_apps(std::string_view full_name, std::string_view display_name,
+                                                           std::string_view root_folder);
+// "PythonManager" -> "Python Manager", "OpenAIChat" -> "Open AI Chat".
+[[nodiscard]] std::string split_capitals(std::string_view text);
+
 // The executable an uninstall or Run command line starts (quoted, up to ".exe", or first token).
 [[nodiscard]] std::string command_target(std::string_view command);
 

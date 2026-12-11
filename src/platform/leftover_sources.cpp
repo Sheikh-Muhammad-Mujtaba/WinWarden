@@ -175,12 +175,39 @@ QStringList runningProcessPaths() {
     paths.removeDuplicates();
     return paths;
 }
+std::vector<leftovers::InstalledApp> readStorePackages() {
+    std::vector<leftovers::InstalledApp> apps;
+    const auto root = L"Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Packages";
+    forEachSubkey(HKEY_CURRENT_USER, 0, root, [&](const QString& name, qint64) {
+        HKEY key = nullptr;
+        const auto full = QString::fromWCharArray(root) + u'\\' + name;
+        if (RegOpenKeyExW(HKEY_CURRENT_USER, reinterpret_cast<LPCWSTR>(full.utf16()), 0, KEY_READ, &key) != ERROR_SUCCESS) return;
+        const auto display = readString(key, L"DisplayName");
+        const auto folder = QDir::fromNativeSeparators(readString(key, L"PackageRootFolder"));
+        RegCloseKey(key);
+        for (auto& app : leftovers::store_package_apps(utf8(name), utf8(display), utf8(folder))) apps.push_back(std::move(app));
+    });
+    return apps;
+}
+
 #else
+std::vector<leftovers::InstalledApp> readStorePackages() { return {}; }
 std::vector<leftovers::InstalledApp> readUninstallEntries() { return {}; }
 std::vector<RegistryKeyInfo> readVendorKeys() { return {}; }
 std::vector<RunEntryInfo> readRunEntries() { return {}; }
 QStringList readServiceTargets() { return {}; }
 QStringList runningProcessPaths() { return {}; }
 #endif
+
+QStringList pathDirectories() {
+    QStringList dirs;
+    for (const auto& entry : qEnvironmentVariable("PATH").split(QDir::listSeparator(), Qt::SkipEmptyParts)) {
+        auto path = entry.trimmed();
+        if (path.size() >= 2 && path.startsWith(u'"') && path.endsWith(u'"')) path = path.mid(1, path.size() - 2);
+        path = QDir::cleanPath(QDir::fromNativeSeparators(path));
+        if (QDir::isAbsolutePath(path) && !dirs.contains(path, Qt::CaseInsensitive)) dirs << path;
+    }
+    return dirs;
+}
 
 } // namespace zeroday

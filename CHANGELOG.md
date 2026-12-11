@@ -7,6 +7,15 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- Leftovers listed data folders of installed Microsoft Store / MSIX apps (for example
+  Claude, ChatGPT/Codex and Python Install Manager), because only the classic
+  Uninstall keys were read. Store packages registered for the current user now count
+  as installed apps, matched by display name, product name and publisher.
+- Leftovers no longer offer a folder that contains a directory on the PATH, since
+  programs run from there (for example a Python, npm or Ollama folder).
+
 ## [0.3.2] - 2026-12-11
 
 ### Changed

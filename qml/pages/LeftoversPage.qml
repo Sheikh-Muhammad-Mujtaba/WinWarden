@@ -26,7 +26,7 @@ PageFrame {
         Layout.fillWidth: true
         UiText { text: qsTr("Scan"); font.pixelSize: Theme.subtitle; font.weight: Theme.medium; Layout.fillWidth: true }
         UiText {
-            text: qsTr("Reads the installed-app lists (Uninstall keys), startup entries, services and running programs, then compares them with folders in Program Files, ProgramData and AppData and with software registry keys. Windows, Microsoft, driver and shared-runtime names, and anything an installed app, service or running program references, are never offered. Each scan also remembers which apps are installed, so apps you uninstall later are recognised.")
+            text: qsTr("Reads the installed-app lists (Uninstall keys and Microsoft Store apps), startup entries, services, running programs and the PATH, then compares them with folders in Program Files, ProgramData and AppData and with software registry keys. Windows, Microsoft, driver and shared-runtime names, and anything an installed app, service or running program references, are never offered. Each scan also remembers which apps are installed, so apps you uninstall later are recognised.")
             color: Theme.textSecondary; Layout.fillWidth: true
         }
         RowLayout {

@@ -1849,6 +1849,13 @@ files, so they cannot be removed by accident.
   profile and Users) and drive roots are never projects; hidden folders directly in
   the profile are tool data.
 
+- Leftovers (owner report 2026-12-11: installed Claude, ChatGPT/Codex and Python were
+  listed): Microsoft Store / MSIX packages from the per-user AppModel repository count as
+  installed apps (`leftovers::store_package_apps`), and folders holding a PATH directory
+  are never offered. Not covered: apps with neither an Uninstall entry nor a Store
+  package nor a PATH entry (for example portable tools); they can still appear, with
+  their confidence level and reasons shown.
+
 Not done: real-drive acceptance of the exclusion list, verification of the
 unverified cache rules on PCs that have those apps, and a duplicate-scan
 integration test with a synthetic protected folder.

@@ -243,7 +243,7 @@ void LeftoverController::adoptResult(LeftoverScanResult result) {
     row(tr("Links and junctions not followed"), result.linksSkipped, tr("items"), QStringLiteral("info"));
     row(tr("Not offered: Windows, Microsoft, driver and shared-runtime names"), result.excludedSystem, tr("items"), QStringLiteral("excluded"));
     row(tr("Not offered: belongs to an installed app"), result.excludedInstalled, tr("items"), QStringLiteral("excluded"));
-    row(tr("Not offered: referenced by a service, startup entry or running process"), result.excludedReferenced, tr("items"), QStringLiteral("excluded"));
+    row(tr("Not offered: used by a service, startup entry, running program or the PATH"), result.excludedReferenced, tr("items"), QStringLiteral("excluded"));
     summary_ = {{"installedApps", big(result.installedApps)}, {"orphanEntries", big(result.orphanEntries)}, {"high", big(high)},
                 {"medium", big(medium)}, {"low", big(low)}, {"folders", big(folders)}, {"registry", big(registry)},
                 {"inUse", big(inUse)}, {"folderBytes", big(bytes)}, {"foldersExamined", big(result.foldersExamined)},
