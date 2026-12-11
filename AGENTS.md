@@ -68,6 +68,16 @@ selected by the app without the user seeing it. Directory removal is limited to
 catalog-defined regenerable folders: remove links (junctions/symlinks, e.g. pnpm)
 without following them, and never leave the confirmed root.
 
+Cache cleaning (owner-approved 2026-12-11) includes caches of apps that are running
+and all Temp files; each file the app has open is skipped and reported as in use.
+Docker cleanup (owner-approved 2026-12-11): containers, images, volumes and unused
+build cache, listed and removed only through the Docker Desktop CLI in Program Files
+(absolute path, no shell, validated IDs/names, never `--force` except `builder prune`).
+Nothing is pre-selected; running containers are not selectable. The confirmation
+lists every item with the total and needs a "can't be undone" acknowledgement, since
+Docker has no Recycle Bin. Each item is checked against a fresh listing just before
+removal and skipped if it changed, started or disappeared.
+
 ## Automation and system maintenance
 
 Scans start only from a user action or a schedule the user created. Schedules,

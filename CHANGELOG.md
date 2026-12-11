@@ -9,6 +9,21 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ## [Unreleased]
 
+### Added
+
+- Docker section in Storage & caches: lists containers, images (tags merged), volumes
+  (with sizes and which are in use) and unused build cache through the Docker Desktop
+  CLI. Quick selections for stopped containers, unused or all images, unused volumes
+  and build cache. Removal needs a confirmation listing every item and a "can't be
+  undone" acknowledgement; Docker itself refuses anything a container still uses, and
+  running containers can't be selected.
+
+### Changed
+
+- Caches of running apps (Chrome, uv, Claude Code...) are now cleaned too: files the app
+  has open are skipped and reported as in use. Temp no longer leaves out files from the
+  last day; open files are skipped the same way.
+
 ### Fixed
 
 - Setup now updates the installed copy instead of adding a second one. A copy outside

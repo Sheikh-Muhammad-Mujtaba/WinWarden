@@ -2,9 +2,11 @@
 // expansion, glob and age matching, tier defaults and the running-process check.
 // Synthetic data only; nothing touches the file system.
 #include "core/cleanup_policy.hpp"
+#include "core/docker_cleanup.hpp"
 
 #include <iostream>
 #include <string>
+#include <vector>
 
 using namespace zeroday::cleanup;
 
@@ -194,6 +196,47 @@ int main() {
         check(running_owners(rule, {"Code - Insiders.exe"}).empty(), "Different executable is not an owner");
         rule.processes.clear();
         check(running_owners(rule, {"Code.exe"}).empty(), "Rules without owners are never skipped");
+    }
+
+    // Docker cleanup policy (owner-approved 2026-12-11): sizes, validation, exact arguments.
+    {
+        namespace dk = zeroday::docker;
+        check(dk::parse_size("0B") == 0u && dk::parse_size("158B") == 158u, "Docker byte sizes");
+        check(dk::parse_size("1.114kB") == 1114u && dk::parse_size("77.9MB") == 77900000u && dk::parse_size("2.631GB") == 2631000000u,
+              "Docker decimal units");
+        check(dk::parse_size("0B (virtual 77.9MB)") == 0u && dk::parse_size("256.5MB (100%)") == 256500000u, "Text after the size is ignored");
+        check(!dk::parse_size("N/A") && !dk::parse_size("12 parsecs") && !dk::parse_size("") && !dk::parse_size("-1B"), "Unparseable sizes refused");
+        const std::string hex(64, 'a');
+        check(dk::valid_object_id(hex) && dk::valid_object_id("sha256:" + hex), "Full object IDs accepted");
+        check(!dk::valid_object_id(hex.substr(0, 12)) && !dk::valid_object_id(std::string(63, 'a') + "g") && !dk::valid_object_id("--force"),
+              "Short, non-hex and option-like IDs refused");
+        check(dk::valid_volume_name("pgdata") && dk::valid_volume_name("app_db-1.0"), "Volume names accepted");
+        check(!dk::valid_volume_name("-v") && !dk::valid_volume_name("a b") && !dk::valid_volume_name("a&b") && !dk::valid_volume_name(""),
+              "Option-like or shell-like volume names refused");
+        check(dk::valid_image_ref("registry:5000/team/app:1.2") && !dk::valid_image_ref("--all") && !dk::valid_image_ref("a b"), "Image references validated");
+
+        dk::Item container; container.kind = dk::Kind::container; container.id = hex; container.running = true;
+        check(!dk::blocked_reason(container).empty(), "Running container is not selectable");
+        container.running = false;
+        check(dk::blocked_reason(container).empty(), "Stopped container is selectable");
+        check(dk::removal_args(container) == std::vector<std::string>{"container", "rm", hex}, "Container removed by ID without --force");
+        dk::Item image; image.kind = dk::Kind::image; image.id = "sha256:" + hex; image.refs = {"app:1"};
+        check(dk::removal_args(image) == std::vector<std::string>{"image", "rm", "sha256:" + hex}, "Image with one tag removed by ID");
+        image.refs = {"app:1", "app:latest"};
+        check(dk::removal_args(image) == std::vector<std::string>{"image", "rm", "app:1", "app:latest"}, "Image with several tags removed tag by tag");
+        image.refs = {"app:1", "--force"};
+        check(dk::removal_args(image).empty(), "Option-like tag refused");
+        dk::Item volume; volume.kind = dk::Kind::volume; volume.id = "pgdata";
+        check(dk::removal_args(volume) == std::vector<std::string>{"volume", "rm", "pgdata"}, "Volume removed by name without --force");
+        volume.id = "x; rm -rf";
+        check(dk::removal_args(volume).empty(), "Invalid volume name gives no command");
+        dk::Item cache; cache.kind = dk::Kind::build_cache; cache.bytes = 0;
+        check(!dk::blocked_reason(cache).empty(), "Empty build cache not selectable");
+        cache.bytes = 10;
+        check(dk::removal_args(cache) == std::vector<std::string>{"builder", "prune", "--force"}, "Build cache prune removes only unused cache");
+        check(dk::removal_order(dk::Kind::container) < dk::removal_order(dk::Kind::image) &&
+              dk::removal_order(dk::Kind::image) < dk::removal_order(dk::Kind::volume), "Containers go before the images and volumes they use");
+        check(dk::parse_kind("volume") == dk::Kind::volume && !dk::parse_kind("network"), "Kinds parsed");
     }
 
     std::cout << checks << " cleanup catalog checks; " << failures << " failures.\n";

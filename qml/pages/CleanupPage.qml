@@ -210,5 +210,6 @@ PageFrame {
             UiText { text: qsTr("A confirmation lists every item first; the Recycle Bin is the default. Caches lose only files old enough for their rule; settings, links and newer files stay. Files that open apps are using are skipped, and each file is checked again before it is touched."); color: Theme.textMuted; font.pixelSize: Theme.caption; Layout.fillWidth: true }
         }
     }
+    DockerPanel { objectName: "dockerPanel"; app: page.app; Layout.fillWidth: true }
     Item { Layout.fillWidth: true; implicitHeight: Theme.spacing24 }
 }

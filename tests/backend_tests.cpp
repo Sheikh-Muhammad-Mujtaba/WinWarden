@@ -1,6 +1,7 @@
 #include "app/database.hpp"
 #include "app/scan_controller.hpp"
 #include "app/cleanup_controller.hpp"
+#include "app/docker_controller.hpp"
 #include "app/dependency_controller.hpp"
 #include "app/leftover_controller.hpp"
 #include "app/package_controller.hpp"
@@ -1484,6 +1485,90 @@ int main(int argc, char** argv) {
         if (junctionMade) check(RemoveDirectoryW(QDir::toNativeSeparators(junction).toStdWString().c_str()), "Remove cleanup junction itself");
 #endif
         QDir(env).removeRecursively();
+    }
+    {
+        // Docker section (owner-approved 2026-12-11): a fake CLI; nothing real is listed or removed.
+        const QString hexA(64, 'a'), hexB(64, 'b'), hexC(64, 'c'), hexD(64, 'd');
+        const QByteArray containers =
+            "{\"ID\":\"" + hexA.toLatin1() + "\",\"Names\":\"web\",\"Image\":\"nginx:1.27\",\"State\":\"running\",\"Status\":\"Up 2 hours\",\"Size\":\"2kB (virtual 190MB)\"}\n"
+            "{\"ID\":\"" + hexB.toLatin1() + "\",\"Names\":\"old-job\",\"Image\":\"python:3.12\",\"State\":\"exited\",\"Status\":\"Exited (0) 3 days ago\",\"Size\":\"12.5MB (virtual 1.1GB)\"}\n";
+        const QByteArray images =
+            "{\"ID\":\"sha256:" + hexC.toLatin1() + "\",\"Repository\":\"nginx\",\"Tag\":\"1.27\",\"Size\":\"190MB\",\"CreatedSince\":\"2 weeks ago\"}\n"
+            "{\"ID\":\"sha256:" + hexD.toLatin1() + "\",\"Repository\":\"python\",\"Tag\":\"3.12\",\"Size\":\"1.1GB\",\"CreatedSince\":\"1 month ago\"}\n"
+            "{\"ID\":\"sha256:" + hexD.toLatin1() + "\",\"Repository\":\"python\",\"Tag\":\"latest\",\"Size\":\"1.1GB\",\"CreatedSince\":\"1 month ago\"}\n"
+            "{\"ID\":\"sha256:" + QString(64, 'e').toLatin1() + "\",\"Repository\":\"<none>\",\"Tag\":\"<none>\",\"Size\":\"350MB\",\"CreatedSince\":\"2 months ago\"}\n"
+            "not json\n";
+        const QByteArray volumes = "{\"Name\":\"pgdata\",\"Driver\":\"local\"}\n{\"Name\":\"cache_vol\",\"Driver\":\"local\"}\n{\"Name\":\"bad name\",\"Driver\":\"local\"}\n";
+        const QByteArray verbose = "Images space usage:\n\nREPOSITORY TAG IMAGE ID\nnginx 1.27 c 190MB\n\nLocal Volumes space usage:\n\nVOLUME NAME   LINKS     SIZE\npgdata        1         420MB\ncache_vol     0         64.2MB\n\nBuild cache usage: 1.5GB\n";
+        const QByteArray df = "{\"Type\":\"Images\",\"Size\":\"1.6GB\",\"Reclaimable\":\"1.4GB (87%)\"}\n{\"Type\":\"Build Cache\",\"Size\":\"1.5GB\",\"Reclaimable\":\"1.2GB\"}\n";
+        bool engineUp = true;
+        QStringList removedArgs;
+        QSet<QString> gone;
+        const zeroday::DockerRunner fake = [&](const QStringList& args, int) {
+            zeroday::DockerRun run; run.started = true; run.exitCode = 0;
+            const auto cmd = args.mid(0, 2).join(u' ');
+            if (args.value(0) == "version") { if (!engineUp) { run.exitCode = 1; run.error = "failed to connect to the docker API"; } else run.output = "29.1.0\n"; return run; }
+            if (cmd == "container ls") { for (const auto& line : containers.split('\n')) if (!line.isEmpty() && !gone.contains(QString::fromLatin1(line).section(u'"', 3, 3))) run.output += line + '\n'; return run; }
+            if (cmd == "image ls") { run.output = images; return run; }
+            if (cmd == "volume ls") { run.output = volumes; return run; }
+            if (cmd == "system df" && args.contains("--verbose")) { run.output = verbose; return run; }
+            if (cmd == "system df") { run.output = df; return run; }
+            removedArgs << args.join(u' ');
+            if (cmd == "image rm" && args.value(2).contains(hexC)) { run.exitCode = 1; run.error = "conflict: image is being used by running container"; return run; }
+            if (cmd == "container rm") gone.insert(args.value(2));
+            return run;
+        };
+        const auto inventory = zeroday::readDockerInventory(fake);
+        check(inventory.state == zeroday::DockerState::ready && inventory.serverVersion == "29.1.0", "Docker engine detected");
+        int containerCount = 0, imageCount = 0, volumeCount = 0, cacheCount = 0;
+        for (const auto& item : inventory.items) {
+            if (item.kind == zeroday::docker::Kind::container) ++containerCount;
+            if (item.kind == zeroday::docker::Kind::image) ++imageCount;
+            if (item.kind == zeroday::docker::Kind::volume) ++volumeCount;
+            if (item.kind == zeroday::docker::Kind::build_cache) ++cacheCount;
+        }
+        check(containerCount == 2 && imageCount == 3 && volumeCount == 2 && cacheCount == 1,
+              "Containers, images (tags merged), valid volumes and build cache listed");
+        const auto find = [&](const std::string& name) {
+            for (const auto& item : inventory.items) if (item.name.rfind(name, 0) == 0) return item;
+            return zeroday::docker::Item{};
+        };
+        check(find("web").running && find("web").bytes == 2000 && find("old-job").bytes == 12500000, "Container state and own size");
+        check(find("python:3.12").refs.size() == 2 && find("python:3.12").users == 1 && find("nginx:1.27").users == 1, "Image tags merged and users counted");
+        check(find("pgdata").bytes == 420000000 && find("pgdata").users == 1 && find("cache_vol").users == 0, "Volume sizes and links from the verbose table");
+        check(find("Build cache").bytes == 1200000000, "Unused build cache size");
+
+        zeroday::DockerController controller;
+        controller.setRunner(fake, true);
+        check(controller.refresh(), "Docker refresh starts");
+        controller.waitForIdle(); QCoreApplication::processEvents(); QCoreApplication::processEvents();
+        auto& model = controller.model();
+        check(controller.state() == "ready" && model.rowCount() == 8 && model.selectedCount() == 0, "Docker list shown with nothing selected");
+        int webRow = -1;
+        for (int r = 0; r < model.rowCount(); ++r) if (model.data(model.index(r), zeroday::DockerItemModel::NameRole).toString() == "web") webRow = r;
+        check(webRow >= 0 && !model.setSelected(webRow, true).isEmpty(), "Running container can't be selected");
+        check(model.selectKind("container", false) == 1 && model.selectKind("image", true) == 1 && model.selectKind("volume", true) == 1 &&
+              model.selectKind("build_cache", false) == 1, "Quick selections pick stopped/unused items only");
+        check(model.selectKind("image", false) == 3, "All images can be selected");
+        check(!controller.removeSelected(false), "Removal refused without the permanent-delete acknowledgement");
+        check(controller.removeSelected(true), "Docker removal starts");
+        controller.waitForIdle(); QCoreApplication::processEvents(); QCoreApplication::processEvents();
+        check(removedArgs.value(0) == "container rm " + hexB, "Stopped container removed first, by full ID: " + removedArgs.value(0));
+        check(removedArgs.contains("image rm python:3.12 python:latest"), "Multi-tag image removed tag by tag");
+        check(removedArgs.contains("volume rm cache_vol") && !removedArgs.join(u'|').contains("pgdata"), "Only the unused volume removed");
+        check(removedArgs.contains("builder prune --force") && !removedArgs.join(u'|').contains("--force " ) &&
+              !removedArgs.join(u'|').contains("rm --force") && !removedArgs.join(u'|').contains("-f "), "No forced removal");
+        int failedResults = 0;
+        for (const auto& value : controller.results()) failedResults += value.toMap().value("outcome") == "failed";
+        check(failedResults == 1 && controller.status().contains("1 failed"), "Docker's refusal reported, not hidden: " + controller.status());
+
+        engineUp = false;
+        check(controller.refresh(), "Refresh with Docker stopped");
+        controller.waitForIdle(); QCoreApplication::processEvents(); QCoreApplication::processEvents();
+        check(controller.state() == "not_running" && model.rowCount() == 0 && controller.status().contains("isn't running"), "Stopped engine explained");
+        zeroday::DockerController missing;
+        missing.setRunner({}, false);
+        check(!missing.refresh() && missing.state() == "not_installed", "Docker not installed explained");
     }
     {
         // node_modules finder (M16): synthetic projects, read-only. They live in the test's
