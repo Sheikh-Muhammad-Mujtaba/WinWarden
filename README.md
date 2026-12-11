@@ -106,9 +106,12 @@ Disk space:
 - Duplicates: files with identical content, compared by hash, with a choice of
   which copy to keep.
 - Storage & caches: 64 reviewed rules for Windows temp files, browser and app
-  caches, AI tool history and old logs. Caches of apps that are open are sized and
-  cleaned once you close the app. Large items WinWarden doesn't remove itself, such as
-  virtual disks and AI models, are sized with instructions to free them safely.
+  caches, AI tool history and old logs. Caches of apps that are open are cleaned too;
+  files the app has open are skipped. Large items WinWarden doesn't remove itself, such
+  as virtual disks and AI models, are sized with instructions to free them safely.
+- Docker: containers, images, volumes and unused build cache with their sizes, removed
+  through Docker itself after a confirmation that lists every item. Running containers
+  and anything a container still uses are left alone.
 - `node_modules` and other dependency folders that a package manager can download
   again.
 - Folders and registry keys left behind by programs you uninstalled, each with a

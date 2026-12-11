@@ -329,6 +329,15 @@ shared confirmation popup from §8 (Recycle Bin by default, permanent delete via
 checkbox). Files in use are skipped and reported, not forced. No
 scheduled/automatic cleaning.
 
+**Status 2026-12-11 (owner request):** caches of running apps are selectable; removal
+skips each file the app holds open and reports it as in use. Temp has no minimum age.
+A Docker section (`src/core/docker_cleanup`, `src/platform/docker_cli`,
+`src/app/docker_controller`, `qml/components/DockerPanel.qml`) lists containers,
+images, volumes and unused build cache through the Docker Desktop CLI and removes
+confirmed items with validated, non-forced commands. Implemented and fixture-tested
+with a fake CLI; not yet run against a live Docker engine (it was stopped on the
+development PC).
+
 **UI (`qml/pages/CleanupPage.qml`):** categories grouped by app with size, item
 count, tier badge (text + colour), last-modified range, "why this is safe"
 text from the catalog, and an expandable path list. The total shown is "selected

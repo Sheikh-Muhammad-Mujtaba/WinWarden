@@ -281,7 +281,7 @@ struct TreeWork {
     qint64 nowSecs = 0;
     bool recycle = false;                   // folder_contents in Recycle Bin mode: collect paths
     QStringList recycleList;
-    quint64 files = 0, bytes = 0, links = 0, failed = 0, kept = 0;
+    quint64 files = 0, bytes = 0, links = 0, failed = 0, kept = 0, inUse = 0;
     bool cancelled = false;
     QStringList problems;
     void problem(const QString& path, const QString& reason) {
@@ -328,6 +328,8 @@ bool clearFolder(const QString& folder, int depth, TreeWork& work) {
         if (!handle.valid()) {
             const auto error = GetLastError();
             if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) continue;
+            // A cache file that an open app holds stays; that is expected, not a failure.
+            if (work.contentsOnly && (error == ERROR_SHARING_VIOLATION || error == ERROR_LOCK_VIOLATION)) { ++work.inUse; all = false; continue; }
             work.problem(child, openProblem(error));
             all = false;
             continue;
@@ -366,7 +368,13 @@ bool clearFolder(const QString& folder, int depth, TreeWork& work) {
                 continue;
             }
         }
-        if (!deleteByHandle(handle.value)) { work.problem(child, QObject::tr("could not be deleted (%1)").arg(GetLastError())); all = false; continue; }
+        if (!deleteByHandle(handle.value)) {
+            const auto error = GetLastError();
+            if (work.contentsOnly && (error == ERROR_SHARING_VIOLATION || error == ERROR_LOCK_VIOLATION || error == ERROR_ACCESS_DENIED)) { ++work.inUse; all = false; continue; }
+            work.problem(child, QObject::tr("could not be deleted (%1)").arg(error));
+            all = false;
+            continue;
+        }
         ++work.files;
         if (info.nNumberOfLinks == 1) work.bytes += size;  // other names keep hard-linked content alive
     }
@@ -470,12 +478,6 @@ RemovalResult removeFolder(const RemovalTarget& item, removal::Mode mode, const 
 #ifdef Q_OS_WIN
     const bool contents = item.target == Target::folder_contents;
     if (contents && !item.rule) return result(Outcome::skipped, QObject::tr("No catalog rule for this folder"));
-    if (contents && options.runningProcesses) {
-        std::vector<std::string> running;
-        for (const auto& name : options.runningProcesses()) running.push_back(std8(name));
-        const auto owners = cleanup::running_owners(*item.rule, running);
-        if (!owners.empty()) return result(Outcome::skipped, QObject::tr("%1 is running; its cache is not touched").arg(QString::fromStdString(owners.front())));
-    }
     QString problem;
     auto locks = lockParents(item.path, &problem);
     if (!problem.isEmpty()) return result(Outcome::skipped, problem);
@@ -520,8 +522,9 @@ RemovalResult removeFolder(const RemovalTarget& item, removal::Mode mode, const 
             const auto error = recyclePaths(chunk, &chunkRefused);
             refused += chunkRefused;
             for (const auto& path : chunk) {
-                if (exists(path)) work.problem(path, chunkRefused ? QObject::tr("cannot go to the Recycle Bin; not deleted") : error);
-                else ++work.files;
+                if (!exists(path)) ++work.files;
+                else if (chunkRefused) work.problem(path, QObject::tr("cannot go to the Recycle Bin; not deleted"));
+                else ++work.inUse;  // most often held open by a running app
             }
         }
         Q_UNUSED(refused);
@@ -531,13 +534,14 @@ RemovalResult removeFolder(const RemovalTarget& item, removal::Mode mode, const 
     done.files = work.files;
     done.links = work.links;
     done.failedEntries = work.failed;
-    done.keptEntries = work.kept;
+    done.keptEntries = work.kept + work.inUse;
     done.bytes = work.bytes;
     const auto details = work.problems.join(QStringLiteral("; "));
     if (contents) {
         done.outcome = work.failed || work.cancelled ? (work.files ? Outcome::partial : Outcome::failed) : Outcome::removed;
         done.reason = QObject::tr("%1 files removed%2; %3 entries kept by the rule (recent, protected, links or folders)")
                           .arg(work.files).arg(permanent ? QString() : QObject::tr(" to the Recycle Bin")).arg(work.kept);
+        if (work.inUse) done.reason += QObject::tr("; %1 files in use by an open app were skipped").arg(work.inUse);
         if (work.cancelled) done.reason += QObject::tr("; cancelled part way");
         if (!details.isEmpty()) done.reason += QObject::tr("; not removed: %1").arg(details);
         return done;

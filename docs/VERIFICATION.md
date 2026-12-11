@@ -26,6 +26,20 @@ upgrading or uninstalling with the setup; running on a machine without Visual
 Studio or Qt; Linux, Android and Apple builds; the real-system items listed in
 PLAN.md "Roadmap completion record".
 
+## Cache cleaning, Docker section and installer upgrade — 2026-12-11
+
+- Cache cleaning: backend fixtures show a running app's cache is measured, selected by
+  default and cleaned while a file held open without delete sharing stays and is
+  reported "in use". Temp rule `min_age_days` is 0 (catalog version 4).
+- Docker: 21 backend checks with a fake CLI (listing, tag merging, users, volume sizes
+  from `system df --verbose`, quick selections, running container refused, order
+  containers → images → volumes → build cache, no `--force` except `builder prune`,
+  Docker's refusal reported as failed, stopped engine and missing install explained);
+  core checks for size parsing and ID/name/reference validation. Not yet run against a
+  live engine: Docker Desktop was not running on the development PC.
+- Installer: `scripts/test_installer_upgrade.ps1` passed 16/16 locally (move from a
+  custom folder with startup entry kept, in-place upgrade, silent repair, uninstall).
+
 ## Feature audit on the owner's PC — 2026-12-11
 
 Read-only runs of each collector against this PC's real sources. A temporary,

@@ -80,7 +80,7 @@ Column {
     UiText { visible: root.guidance !== ""; text: root.guidance; color: root.guidanceOnly ? Theme.textPrimary : Theme.textSecondary; width: parent.width }
     UiText { visible: root.roots !== ""; text: root.roots; mono: true; color: Theme.textSecondary; width: parent.width; wrapMode: Text.WrapAnywhere }
     UiText {
-        text: root.processes ? qsTr("%1 Skipped while %2 runs.").arg(root.provenance).arg(root.processes) : root.provenance
+        text: root.processes ? qsTr("%1 While %2 runs, files it has open are skipped.").arg(root.provenance).arg(root.processes) : root.provenance
         color: Theme.textMuted; font.pixelSize: Theme.caption; width: parent.width
     }
     Rectangle { width: parent.width; height: Theme.hairline; color: Theme.border }

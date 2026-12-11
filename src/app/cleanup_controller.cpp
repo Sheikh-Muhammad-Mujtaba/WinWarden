@@ -326,7 +326,7 @@ void CleanupController::adoptResult(CleanupScanResult result) {
         const auto state = cleanupStateName(rule.state);
         counts.insert(state, counts.value(state).toInt() + 1);
         if (rule.state == CleanupRuleState::measured) ++measured;
-        if (rule.state == CleanupRuleState::skipped_running) {
+        if (rule.rule.view == cleanup::View::caches && !rule.runningOwners.isEmpty() && cleanup::actionable(rule.rule.tier)) {
             ++running;
             runningBytes += rule.bytes;
             for (const auto& owner : rule.runningOwners)
@@ -351,13 +351,13 @@ void CleanupController::adoptResult(CleanupScanResult result) {
                 {"elapsedMs", result.elapsedMs}};
     const auto seconds = QString::number(static_cast<double>(result.elapsedMs) / 1000.0, 'f', 1);
     if (result.cancelled) status_ = tr("Stopped after %1 s. Rules not finished are marked as not measured.").arg(seconds);
-    else if (running || gaps) status_ = tr("Finished in %1 s. %2 rules skipped because their app is running; %3 not fully measured.").arg(seconds).arg(running).arg(gaps);
+    else if (gaps) status_ = tr("Finished in %1 s. %2 rules not fully measured.").arg(seconds).arg(gaps);
     else status_ = tr("Finished in %1 s.").arg(seconds);
     emit resultChanged();
     emit changed();
     // Notification text carries counts only, never paths.
     emit finished(!result.cancelled && gaps == 0,
-                  tr("%1 rules measured, %2 skipped while their app runs; %3 history files and %4 log files listed.")
+                  tr("%1 rules measured, %2 of them for apps that are open; %3 history files and %4 log files listed.")
                       .arg(measured).arg(running).arg(result.history.size()).arg(result.logs.size()));
 }
 

@@ -15,6 +15,7 @@
 #include "app/storage_controller.hpp"
 #include "app/duplicate_controller.hpp"
 #include "app/cleanup_controller.hpp"
+#include "app/docker_controller.hpp"
 #include "app/dependency_controller.hpp"
 #include "app/leftover_controller.hpp"
 #include "app/package_controller.hpp"
@@ -268,6 +269,7 @@ class ScanController final : public QObject {
     Q_PROPERTY(QObject* storage READ storage CONSTANT)
     Q_PROPERTY(QObject* duplicates READ duplicates CONSTANT)
     Q_PROPERTY(QObject* cleanup READ cleanup CONSTANT)
+    Q_PROPERTY(QObject* docker READ docker CONSTANT)
     Q_PROPERTY(QObject* dependencies READ dependencies CONSTANT)
     Q_PROPERTY(QObject* leftovers READ leftovers CONSTANT)
     Q_PROPERTY(QObject* packages READ packages CONSTANT)
@@ -316,6 +318,8 @@ public:
     [[nodiscard]] QObject* storage() { return &storage_; }
     [[nodiscard]] QObject* duplicates() { return &duplicates_; }
     [[nodiscard]] QObject* cleanup() { return &cleanup_; }
+    [[nodiscard]] QObject* docker() { return &docker_; }
+    [[nodiscard]] DockerController& dockerController() { return docker_; }
     [[nodiscard]] QObject* dependencies() { return &dependencies_; }
     [[nodiscard]] QObject* leftovers() { return &leftovers_; }
     [[nodiscard]] QObject* packages() { return &packages_; }
@@ -392,6 +396,7 @@ private:
     StorageController storage_;
     DuplicateController duplicates_;
     CleanupController cleanup_;
+    DockerController docker_;
     DependencyController dependencies_;
     LeftoverController leftovers_;
     PackageController packages_;
