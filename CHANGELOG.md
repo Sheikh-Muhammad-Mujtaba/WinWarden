@@ -5,7 +5,7 @@ All notable changes to ZeroDay Scanner are recorded here, following
 semantic versioning once releases are tagged. The 2026-11-07 interface redesign
 audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
-## [0.3.6] - 2026-12-11
+## [Unreleased]
 
 ## [0.3.6] - 2026-12-11
 
