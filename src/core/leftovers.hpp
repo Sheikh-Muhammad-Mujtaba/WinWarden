@@ -75,6 +75,10 @@ using Exists = std::function<bool(const std::string& path)>;
 // published by Microsoft or Windows are marked system components.
 [[nodiscard]] std::vector<InstalledApp> store_package_apps(std::string_view full_name, std::string_view display_name,
                                                            std::string_view root_folder);
+// A file whose name marks the folder as an installed program: an Inno Setup uninstaller
+// (unins000.exe), "uninstall*.exe", "uninst.exe" or Qt's MaintenanceTool.exe.
+[[nodiscard]] bool is_uninstaller_name(std::string_view file_name);
+
 // "PythonManager" -> "Python Manager", "OpenAIChat" -> "Open AI Chat".
 [[nodiscard]] std::string split_capitals(std::string_view text);
 

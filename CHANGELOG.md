@@ -7,6 +7,18 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- Duplicates offered program files of installed tools: on the owner's PC it removed
+  `qmake.exe` from a Qt SDK as a copy of `qmake6.exe`. Executables and libraries
+  (`.exe`, `.dll`, `.sys`, `.pyd`, `.node` and similar) are no longer offered unless they
+  are in Downloads, Desktop or Temp, where duplicated installers are still found.
+- Leftovers offered the settings of programs installed without a Windows install record:
+  on the owner's PC it removed Antigravity's settings folders while Antigravity was
+  installed in `AppData\Local\Programs`. Every folder there, and every top-level folder
+  on a fixed drive that holds an uninstaller (`unins000.exe`, `uninstall.exe`,
+  `MaintenanceTool.exe`), now counts as an installed app.
+
 ## [0.3.4] - 2026-12-11
 
 ### Fixed

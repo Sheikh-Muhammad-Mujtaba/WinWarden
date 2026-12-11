@@ -34,6 +34,13 @@ QStringList runningProcessPaths();
 // Microsoft Store / MSIX packages registered for the current user (HKCU AppModel repository),
 // as InstalledApp entries (leftovers::store_package_apps). These apps are not in the Uninstall keys.
 std::vector<leftovers::InstalledApp> readStorePackages();
+// Programs installed without a Windows install record: every folder in `programsFolders`
+// (for example %LOCALAPPDATA%\Programs, where per-user installers put apps), and every
+// folder directly inside `searchRoots` (drive roots) that holds an uninstaller
+// (leftovers::is_uninstaller_name). Each becomes an InstalledApp named after its folder.
+std::vector<leftovers::InstalledApp> detectProgramFolders(const QStringList& programsFolders, const QStringList& searchRoots);
+// detectProgramFolders for this PC: %LOCALAPPDATA%\Programs and the roots of fixed drives.
+std::vector<leftovers::InstalledApp> readProgramFolders();
 // Folders on this process's PATH (absolute, '/' separators, environment variables expanded).
 QStringList pathDirectories();
 

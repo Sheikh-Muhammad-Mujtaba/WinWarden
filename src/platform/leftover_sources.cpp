@@ -199,6 +199,42 @@ QStringList readServiceTargets() { return {}; }
 QStringList runningProcessPaths() { return {}; }
 #endif
 
+std::vector<leftovers::InstalledApp> detectProgramFolders(const QStringList& programsFolders, const QStringList& searchRoots) {
+    std::vector<leftovers::InstalledApp> apps;
+    const auto add = [&apps](const QFileInfo& folder) {
+        leftovers::InstalledApp app;
+        app.name = folder.fileName().toStdString();
+        app.install_location = QDir::fromNativeSeparators(folder.absoluteFilePath()).toStdString();
+        app.key = "folder:" + app.install_location;
+        apps.push_back(std::move(app));
+    };
+    const auto folders = [](const QString& parent) {
+        return QDir(parent).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden | QDir::NoSymLinks);
+    };
+    for (const auto& parent : programsFolders)
+        for (const auto& folder : folders(parent)) add(folder);
+    for (const auto& root : searchRoots) {
+        for (const auto& folder : folders(root)) {
+            const auto files = QDir(folder.absoluteFilePath()).entryList(QDir::Files | QDir::Hidden);
+            if (std::any_of(files.begin(), files.end(), [](const QString& name) { return leftovers::is_uninstaller_name(name.toStdString()); }))
+                add(folder);
+        }
+    }
+    return apps;
+}
+
+std::vector<leftovers::InstalledApp> readProgramFolders() {
+    QStringList programs, roots;
+    if (const auto local = qEnvironmentVariable("LOCALAPPDATA"); !local.isEmpty()) programs << QDir::fromNativeSeparators(local) + QStringLiteral("/Programs");
+    for (const auto& drive : QDir::drives()) {
+#ifdef Q_OS_WIN
+        if (GetDriveTypeW(reinterpret_cast<LPCWSTR>(QDir::toNativeSeparators(drive.absoluteFilePath()).utf16())) != DRIVE_FIXED) continue;
+#endif
+        roots << drive.absoluteFilePath();
+    }
+    return detectProgramFolders(programs, roots);
+}
+
 QStringList pathDirectories() {
     QStringList dirs;
     for (const auto& entry : qEnvironmentVariable("PATH").split(QDir::listSeparator(), Qt::SkipEmptyParts)) {

@@ -1865,6 +1865,13 @@ files, so they cannot be removed by accident.
     and Docker disks.
   - Storage usage shows page, hibernation and swap file sizes with instructions.
 
+- Removal journal review (2026-12-11) found permanent removals of a Qt SDK file
+  (Duplicates) and Antigravity's settings (Leftovers). Duplicates now skips program
+  files outside Downloads, Desktop and Temp (`dupes::Reason::program_file`). Leftovers
+  treats `AppData\Local\Programs\*` and drive-root folders with an uninstaller as
+  installed (`detectProgramFolders`). The owner declined blocking AppData files in
+  Storage usage; picking there stays allowed.
+
 Not done: real-drive acceptance of the exclusion list, verification of the
 unverified cache rules on PCs that have those apps, and a duplicate-scan
 integration test with a synthetic protected folder.

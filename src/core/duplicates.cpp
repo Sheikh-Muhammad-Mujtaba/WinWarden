@@ -65,6 +65,7 @@ std::string_view reason_label(Reason reason) {
     case Reason::code_project: return "Code project";
     case Reason::tool_data: return "System, program or tool data";
     case Reason::installed_program: return "Windows or an installed program (always skipped)";
+    case Reason::program_file: return "Program file outside Downloads, Desktop and Temp (always skipped)";
     }
     return "";
 }
@@ -100,6 +101,15 @@ bool is_protected_path(std::string_view path) {
     const auto parts = segments(path);
     if (parts.size() > 1 && one_of(parts[1], kRootSystemFolders)) return true;
     return std::any_of(parts.begin(), parts.end(), [](const std::string& part) { return one_of(part, kProtectedSegments); });
+}
+
+bool is_program_file(std::string_view file_name) {
+    static constexpr std::array<std::string_view, 16> kProgramExtensions{
+        ".exe", ".dll", ".sys", ".ocx", ".drv", ".cpl", ".scr", ".com", ".efi", ".pyd", ".node", ".so", ".dylib", ".msi", ".msix", ".appx"};
+    const auto name = lower(file_name);
+    const auto dot = name.rfind('.');
+    if (dot == std::string::npos || dot == 0) return false;
+    return one_of(std::string_view(name).substr(dot), kProgramExtensions);
 }
 
 bool is_disposable_path(std::string_view path) {
