@@ -19,6 +19,8 @@
 
 namespace zeroday {
 namespace {
+// Upstream's _MAX_SNAPSHOT_BYTES: a larger locked database is not copied.
+constexpr qint64 kMaxSnapshotBytes = 1024LL * 1024 * 1024;
 QVariantList profiles() {
     QVariantList rows;
     auto add = [&](const QString& base, const QString& name, bool firefox, const QString& cacheBase = QString{}) {
@@ -118,16 +120,23 @@ QVariantMap collectBrowsers(const IndicatorStore& indicators, std::atomic_bool& 
             problem = localPathProblem(file);
             if (!problem.isEmpty()) { cover(check, "skipped", problem); continue; }
             progress("Reading " + check);
-            const auto connection = "browser-" + QUuid::createUuid().toString();
             QString error; int count = 0;
-            {
-                auto db = QSqlDatabase::addDatabase("QSQLITE", connection);
-                db.setDatabaseName(file);
-                db.setConnectOptions("QSQLITE_OPEN_READONLY;QSQLITE_BUSY_TIMEOUT=500");
-                if (!db.open()) error = db.lastError().text();
-                else {
+            QString snapshotNote;  // set when the live file was locked and a temporary copy was read
+            QStringList snapshotMissing;
+            // Reads `path` (the live file, or a private snapshot of it). Returns the error text.
+            const auto readDatabase = [&](const QString& path, bool readOnly) -> QString {
+                count = 0;
+                QString readError;
+                const auto connection = "browser-" + QUuid::createUuid().toString();
+                {
+                    auto db = QSqlDatabase::addDatabase("QSQLITE", connection);
+                    db.setDatabaseName(path);
+                    db.setConnectOptions(readOnly ? QStringLiteral("QSQLITE_OPEN_READONLY;QSQLITE_BUSY_TIMEOUT=500")
+                                                  : QStringLiteral("QSQLITE_BUSY_TIMEOUT=500"));
+                    if (!db.open()) readError = db.lastError().text();
+                    else {
                     QSqlQuery query(db);
-                    if (!query.exec(spec.query)) error = query.lastError().text();
+                    if (!query.exec(spec.query)) readError = query.lastError().text();
                     else while (!cancel && count < 500000 && session.elapsed() <= 300000 && query.next()) {
                         ++count; ++checked;
                         QString grade = "referenced", time;
@@ -141,14 +150,59 @@ QVariantMap collectBrowsers(const IndicatorStore& indicators, std::atomic_bool& 
                             ". Metadata is an artifact observation; it does not establish infection. URL path/query-only matches are references.", time, spec.url);
                         if (count % 4096 == 0) progress(QString("Browser metadata: %1 records checked").arg(checked));
                     }
-                    if (query.lastError().isValid()) error = query.lastError().text();
+                    if (query.lastError().isValid()) readError = query.lastError().text();
+                    }
+                    db.close();
                 }
-                db.close();
+                QSqlDatabase::removeDatabase(connection);
+                return readError;
+            };
+            error = readDatabase(file, true);
+            // A running browser locks its databases. Like upstream's copy_locked(), read a private
+            // snapshot (the file and its -wal/-shm/-journal), then delete it and verify that it is
+            // gone: the copy holds cookie data even though only metadata is queried.
+            if (!error.isEmpty() && !cancel) {
+                const auto lowered = error.toLower();
+                if (lowered.contains("locked") || lowered.contains("busy") || lowered.contains("unable to open")) {
+                    qint64 total = 0;
+                    for (const auto* suffix : {"", "-wal", "-shm", "-journal"}) total += QFileInfo(file + suffix).size();
+                    if (total > kMaxSnapshotBytes) {
+                        error += QStringLiteral("; the snapshot was not made because the database is over 1 GiB");
+                    } else {
+                        const auto folder = QDir(QDir::tempPath()).filePath("winwarden-snapshot-" + QUuid::createUuid().toString(QUuid::WithoutBraces));
+                        const auto copy = QDir(folder).filePath(QFileInfo(file).fileName());
+                        bool copied = QDir().mkpath(folder) && QFile::copy(file, copy);
+                        if (copied) {
+                            for (const auto* suffix : {"-wal", "-shm", "-journal"}) {
+                                if (!QFileInfo::exists(file + suffix)) continue;
+                                if (!QFile::copy(file + suffix, copy + suffix)) snapshotMissing << QString::fromLatin1(suffix);
+                            }
+                            const auto snapshotError = readDatabase(copy, false);
+                            if (snapshotError.isEmpty()) {
+                                error.clear();
+                                snapshotNote = QStringLiteral("The browser was open, so a temporary copy was read");
+                            } else {
+                                error += QStringLiteral("; the temporary copy could not be read either: ") + snapshotError;
+                            }
+                        } else {
+                            error += QStringLiteral("; the browser holds the file exclusively, so no copy could be made");
+                        }
+                        QDir(folder).removeRecursively();
+                        if (QFileInfo::exists(folder)) QDir(folder).removeRecursively();
+                        if (QFileInfo::exists(folder))
+                            snapshotNote += QStringLiteral(". A temporary copy with browser data could not be deleted: %1").arg(QDir::toNativeSeparators(folder));
+                        else if (copied) snapshotNote += snapshotNote.isEmpty() ? QString() : QStringLiteral(" and deleted");
+                    }
+                }
             }
-            QSqlDatabase::removeDatabase(connection);
-            cover(check, cancel ? "cancelled" : !error.isEmpty() ? "failed" : count == 500000 || session.elapsed() > 300000 ? "partial" : "completed",
-                !error.isEmpty() ? "Read-only artifact unavailable/locked/schema unsupported: " + error :
-                    count == 500000 || session.elapsed() > 300000 ? "500,000-row or five-minute session limit reached" : QString("%1 metadata rows checked; cookie values and credentials were not read").arg(count));
+            const bool limited = count == 500000 || session.elapsed() > 300000;
+            const bool incomplete = !snapshotMissing.isEmpty();
+            QString detail = !error.isEmpty() ? "Read-only artifact unavailable/locked/schema unsupported: " + error
+                : limited ? QStringLiteral("500,000-row or five-minute session limit reached")
+                : QString("%1 metadata rows checked; cookie values and credentials were not read").arg(count);
+            if (!snapshotNote.isEmpty()) detail += ". " + snapshotNote + ".";
+            if (incomplete) detail += QStringLiteral(" Could not copy %1, so the newest rows may be missing.").arg(snapshotMissing.join(", "));
+            cover(check, cancel ? "cancelled" : !error.isEmpty() ? "failed" : limited || incomplete ? "partial" : "completed", detail);
         }
         // Raw storage references never become proof of a completed network request.
         const QStringList caches = firefox ? QStringList{"cache2", "storage", "sessionstore-backups"} :

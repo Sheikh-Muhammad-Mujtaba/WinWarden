@@ -386,6 +386,34 @@ int main(int argc, char** argv) {
     bool gap = false;
     for (const auto& value : browser.value("coverage").toList()) gap |= value.toMap().value("state") == "failed";
     check(gap, "Corrupt browser DB visible gap");
+    {
+        // A browser that is open locks its History database. Like upstream's copy_locked(), a
+        // private snapshot is read and then deleted (owner's PC, 2026-12-11: Chrome Profile 1 failed).
+        const auto lockedProfile = root + "/locked-profile";
+        QDir().mkpath(lockedProfile);
+        { Db db(lockedProfile + "/History"); db.exec("CREATE TABLE urls(url TEXT,visit_count INTEGER,last_visit_time INTEGER)");
+          db.exec("INSERT INTO urls VALUES('https://fixture.invalid/locked',1,13300000000000000)"); }
+        Db holder(lockedProfile + "/History");
+        holder.exec("PRAGMA locking_mode=EXCLUSIVE");
+        holder.exec("BEGIN EXCLUSIVE");
+        const auto before = QDir(QDir::tempPath()).entryList({"winwarden-snapshot-*"}, QDir::Dirs | QDir::NoDotAndDotDot).size();
+        const auto locked = zeroday::collectBrowsers(indicators, stop, progress, {QVariantMap{{"path", lockedProfile}, {"name", "Locked Chrome"}}});
+        bool historyRead = false, noted = false;
+        for (const auto& value : locked.value("coverage").toList()) {
+            const auto row = value.toMap();
+            if (!row.value("check").toString().endsWith("/History")) continue;
+            historyRead = row.value("state") == "completed";
+            noted = row.value("reason").toString().contains("temporary copy was read and deleted");
+        }
+        bool found = false;
+        for (const auto& value : locked.value("findings").toList())
+            found |= value.toMap().value("location").toString() == lockedProfile + "/History";
+        check(historyRead && noted, "A locked browser database is read from a snapshot and says so");
+        check(found, "Indicator found through the snapshot; the finding names the live file");
+        check(QDir(QDir::tempPath()).entryList({"winwarden-snapshot-*"}, QDir::Dirs | QDir::NoDotAndDotDot).size() == before,
+              "No snapshot copy is left in the temporary folder");
+        holder.exec("COMMIT");
+    }
     write(root + "/hosts", "127.0.0.1 fixture.invalid\n203.0.113.1 sub.fixture.invalid\n# fixture.invalid\n");
     const auto host = zeroday::collectHosts(indicators, stop, progress, root + "/hosts",
         R"([{"Entry":"fixture.invalid","Name":"fixture.invalid","Data":"203.0.113.1"},{"Entry":"blocked.fixture.invalid","Data":"0.0.0.0"}])");

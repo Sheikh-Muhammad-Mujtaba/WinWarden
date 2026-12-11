@@ -11,6 +11,11 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ### Fixed
 
+- Browser checks failed on databases locked by an open browser (a real run failed on
+  an open Chrome profile). Like Zero Breach's `copy_locked`, the database and its
+  `-wal`/`-shm`/`-journal` are copied into a private temporary folder (up to 1 GiB),
+  read, then deleted and checked to be gone, because the copy holds cookie data.
+
 - Duplicates offered program files of installed tools: on the owner's PC it removed
   `qmake.exe` from a Qt SDK as a copy of `qmake6.exe`. Executables and libraries
   (`.exe`, `.dll`, `.sys`, `.pyd`, `.node` and similar) are no longer offered unless they

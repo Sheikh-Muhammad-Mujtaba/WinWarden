@@ -26,6 +26,28 @@ upgrading or uninstalling with the setup; running on a machine without Visual
 Studio or Qt; Linux, Android and Apple builds; the real-system items listed in
 PLAN.md "Roadmap completion record".
 
+## Feature audit on the owner's PC — 2026-12-11
+
+Read-only runs of each collector against this PC's real sources. A temporary,
+uncommitted program printed counts and coverage states only.
+
+- Indicators: 405 loaded (byte-identical to Zero Breach v0.1.8's feed).
+- Network: 100 connections and listeners observed, all four parts completed, no
+  indicator matches.
+- Registry: 24 persistence entries checked, no matches; one part partial (5 COM target
+  gaps within the documented limits).
+- Browsers: 59,751 records checked; 9 matches of one published indicator, graded
+  "contacted", needs review, across six Chrome profiles' cookie/HSTS metadata dated
+  April to September 2026. Chrome Profile 1's History, Favicons and Cookies failed
+  because Chrome was open; fixed in 0.3.5 by reading a temporary snapshot.
+- Hosts: hosts file, DNS cache and driver paths checked, no matches. The DNS event log
+  is partial because Windows DNS logging is off; the app never enables it.
+- Automated suites at the time: all 16 CTest suites passing on CI for v0.3.4.
+
+The removal journal showed permanent removals of a Qt SDK file (Duplicates) and of
+Antigravity's settings folders (Leftovers) while both tools were installed. Both are
+fixed in 0.3.5. `qmake.exe` was restored from its byte-identical `qmake6.exe`.
+
 ## v0.3.0 release build — 2026-12-10
 
 Branch `feat/m25-ux-safety-workflows` after the version bump, `./scripts/installer.ps1`
