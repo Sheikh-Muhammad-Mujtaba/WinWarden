@@ -34,8 +34,8 @@ ColumnLayout {
         objectName: "storageProtected"
         visible: Number(root.summary.protectedFolders || 0) + Number(root.summary.protectedFiles || 0) > 0
         Layout.fillWidth: true; kind: "info"
-        text: qsTr("Not scanned: %1 protected folders and %2 Windows files (Windows, installed programs and system data). They are left out on purpose so they can't be removed by mistake, and are not included in these totals.")
-            .arg(Format.count(root.summary.protectedFolders)).arg(Format.count(root.summary.protectedFiles))
+        text: qsTr("Not scanned: %1 protected folders (Windows, installed programs and system data) and %2 Windows files using %3 (page, hibernation and swap files). They are left out on purpose so they can't be removed by mistake, and are not included in these totals. The Windows files' sizes are changed in Windows settings; see the list below.")
+            .arg(Format.count(root.summary.protectedFolders)).arg(Format.count(root.summary.protectedFiles)).arg(Format.bytes(root.summary.protectedFileBytes))
     }
     UiText {
         Layout.fillWidth: true; color: Theme.textSecondary; font.pixelSize: Theme.caption
@@ -231,7 +231,11 @@ ColumnLayout {
         UiText { text: qsTr("Windows, installed programs and system data are never measured or listed, so nothing in them can be picked for removal. Uninstall programs from Windows Settings instead."); color: Theme.textSecondary; Layout.fillWidth: true }
         Repeater {
             model: root.storage.skipped
-            UiText { required property var modelData; text: Format.nativePath(modelData.path) + " · " + modelData.reason; mono: true; color: Theme.textSecondary; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true }
+            UiText {
+                required property var modelData
+                text: Format.nativePath(modelData.path) + (Number(modelData.bytes || 0) > 0 ? " · " + Format.bytes(modelData.bytes) : "") + " · " + modelData.reason
+                mono: true; color: Theme.textSecondary; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true
+            }
         }
     }
     Panel {

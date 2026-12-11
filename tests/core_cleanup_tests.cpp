@@ -178,9 +178,11 @@ int main() {
     {
         auto rule = goodRule();
         rule.tier = Tier::report_only;
-        check(!measured(rule), "report_only caches are guidance only");
+        check(measured(rule), "report_only caches are sized (never selectable)");
         rule.view = View::logs;
         check(measured(rule), "report_only logs are listed with their size");
+        rule.measure = false;
+        check(!measured(rule), "measure: false keeps a rule guidance only");
     }
 
     // Running owners (case-insensitive executable names).

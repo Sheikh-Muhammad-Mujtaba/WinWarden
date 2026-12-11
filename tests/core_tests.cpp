@@ -212,6 +212,8 @@ int main() {
                     "Bucket boundaries at 1 KiB and 1 MiB");
             require(bucket_for(100ULL * 1024 * 1024) == Bucket::large && bucket_for(1024ULL * 1024 * 1024) == Bucket::huge,
                     "Bucket boundaries at 100 MiB and 1 GiB");
+            const std::string drive_root_purpose_for_test(zeroday::protect::drive_root_file_purpose("PAGEFILE.SYS"));
+            require(!drive_root_purpose_for_test.empty() && zeroday::protect::drive_root_file_purpose("notes.txt").empty(), "Purpose text for Windows files");
             Analyzer analyzer("C:\\Data", '\\', 3, 2);
             const auto docs = analyzer.add_folder(analyzer.root(), "Docs");
             const auto deep = analyzer.add_folder(docs, "Deep");
@@ -244,10 +246,14 @@ int main() {
                 empties.add_skipped_link(c);
                 empties.add_protected_folder(d, "Program Files", "Installed programs");
                 empties.add_unreadable(e, "Access denied: not counted");
+                empties.add_protected_file(empties.root(), "pagefile.sys", 4096, drive_root_purpose_for_test);
                 empties.finish();
                 const auto list = empties.empty_folders(10);
                 require(list.size() == 1 && list[0] == a, "Only truly empty folders, outermost only");
-                require(aInner != 0 && empties.summary().protected_folders_skipped == 1 && empties.protected_skipped().size() == 1 &&
+                require(empties.summary().protected_files_skipped == 1 && empties.summary().protected_file_bytes == 4096 &&
+                        empties.protected_skipped().size() == 2 && empties.protected_skipped()[1].bytes == 4096,
+                        "Windows files at a drive root are reported with their size");
+                require(aInner != 0 && empties.summary().protected_folders_skipped == 1 && empties.protected_skipped().size() == 2 &&
                         empties.protected_skipped()[0].path == "C:\\Data\\D\\Program Files", "Protected folders are recorded as skipped");
             }
             const auto top = analyzer.largest_files();

@@ -18,6 +18,7 @@ Column {
     required property string oldest
     required property string newest
     required property var recentFiles
+    required property var recentBytes
     required property var protectedFiles
     required property var placeholders
     required property var linksSkipped
@@ -42,7 +43,7 @@ Column {
         width: parent.width; spacing: Theme.spacing8
         AppCheckBox {
             objectName: "selectRule"
-            visible: !root.guidanceOnly
+            visible: !root.guidanceOnly && root.tier !== "report_only"
             enabled: root.selectable || root.selected
             text: qsTr("Include")
             checked: root.selected
@@ -65,14 +66,14 @@ Column {
         Badge { visible: !root.verified; text: qsTr("Folder names not verified on a real PC"); kind: "info"; iconName: "circle-alert" }
     }
     UiText {
-        visible: !root.guidanceOnly && root.ruleState !== "not_found" && root.ruleState !== "skipped_running"
+        visible: !root.guidanceOnly && root.ruleState !== "not_found"
         text: qsTr("%1 files · oldest %2 · newest %3").arg(Format.count(root.files)).arg(root.oldest || qsTr("unknown")).arg(root.newest || qsTr("unknown"))
         color: Theme.textSecondary; font.pixelSize: Theme.caption; width: parent.width
     }
     UiText {
         visible: root.recentFiles > 0 || root.protectedFiles > 0 || root.linksSkipped > 0 || root.placeholders > 0
-        text: qsTr("Not counted: %1 recent files, %2 protected settings or credentials, %3 links not followed, %4 cloud files not opened.")
-            .arg(Format.count(root.recentFiles)).arg(Format.count(root.protectedFiles)).arg(Format.count(root.linksSkipped)).arg(Format.count(root.placeholders))
+        text: qsTr("Not counted: %1 recent files (%2, newer than the rule's minimum age, kept because a program may still use them), %3 protected settings or credentials, %4 links not followed, %5 cloud files not opened.")
+            .arg(Format.count(root.recentFiles)).arg(Format.bytes(root.recentBytes)).arg(Format.count(root.protectedFiles)).arg(Format.count(root.linksSkipped)).arg(Format.count(root.placeholders))
         color: Theme.textMuted; font.pixelSize: Theme.caption; width: parent.width
     }
     UiText { visible: root.reason !== "" && !root.guidanceOnly; text: root.reason; color: Theme.warning; width: parent.width; wrapMode: Text.WrapAnywhere }

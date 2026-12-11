@@ -7,6 +7,26 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- Storage & caches hid most reclaimable space on the owner's PC (about 40 GB found by
+  hand against a few MB shown):
+  - Caches of apps that are open (Chrome had 10 GB) are now sized and shown as
+    "close the app and scan again", instead of skipped with no size. They still can't
+    be selected while the app runs.
+  - Report-only entries are now sized. They are still never selectable.
+  - Each rule shows how much space its recent files hold when they are left out by its
+    minimum age (Temp keeps files newer than a day).
+- Storage usage shows the size of Windows' page, hibernation and swap files at a drive
+  root, and how to change each one, instead of only counting them.
+
+### Added
+
+- Cache catalog version 3 (64 rules): report-only entries for Chrome's on-device AI
+  model, Claude desktop's Cowork VM, WSL distribution disks and Docker Desktop disks,
+  each with its safe way to free space. WinSxS stays unmeasured (`"measure": false`),
+  because hard links shared with System32 would inflate a summed size.
+
 ## [0.3.3] - 2026-12-11
 
 ### Fixed

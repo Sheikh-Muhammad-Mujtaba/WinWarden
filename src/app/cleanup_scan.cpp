@@ -20,7 +20,7 @@ namespace {
 
 constexpr qint64 kMsPerSecond = 1000;
 const QSet<QString> kCatalogKeys{"schema", "version", "updated", "provenance", "rules"};
-const QSet<QString> kRuleKeys{"id", "app", "view", "group", "tier", "source", "paths", "include", "exclude", "recursive",
+const QSet<QString> kRuleKeys{"id", "app", "view", "group", "tier", "source", "paths", "include", "exclude", "recursive", "measure",
                               "min_age_days", "processes", "verified", "provenance", "guidance"};
 
 std::string utf8(const QString& text) { return text.toStdString(); }
@@ -180,14 +180,6 @@ CleanupRuleResult scanRule(const cleanup::Rule& rule, const CleanupEnvironment& 
         result.state = CleanupRuleState::measured;
         return result;
     }
-    // Locked caches are not measured while their app runs (they would be counted
-    // as removable but cannot be removed safely). History and logs are listed but
-    // their items are marked as in use.
-    if (rule.view == cleanup::View::caches && !result.runningOwners.isEmpty()) {
-        result.state = CleanupRuleState::skipped_running;
-        result.reason = QObject::tr("Skipped while %1 is running. Close it and scan again.").arg(result.runningOwners.join(QStringLiteral(", ")));
-        return result;
-    }
     cleanup::Variables variables;
     for (auto it = env.variables.cbegin(); it != env.variables.cend(); ++it) variables[it.key().toStdString()] = it.value().toStdString();
     QStringList linked;
@@ -211,7 +203,14 @@ CleanupRuleResult scanRule(const cleanup::Rule& rule, const CleanupEnvironment& 
         walker.walk(root);
         if (walker.rootUnreadable) { ++unreadableRoots; denied = denied || walker.rootDenied; }
     }
-    if (cancel) {
+    // Caches of a running app are sized (listing is read-only) but stay unselectable: the
+    // app may be writing to them. The size tells the user what closing the app would allow.
+    // History and logs are listed, with their items marked as in use.
+    if (!cancel && rule.view == cleanup::View::caches && !result.runningOwners.isEmpty() && cleanup::actionable(rule.tier)) {
+        result.state = CleanupRuleState::skipped_running;
+        result.reason = QObject::tr("%1 is running, so this cache can't be cleaned now. Close it and scan again to include it.")
+                            .arg(result.runningOwners.join(QStringLiteral(", ")));
+    } else if (cancel) {
         result.state = CleanupRuleState::cancelled;
         result.reason = QObject::tr("Stopped before this rule finished; totals are incomplete.");
     } else if (unreadableRoots == result.roots.size()) {
@@ -295,6 +294,10 @@ CleanupCatalogLoad parseCleanupCatalog(const QByteArray& json) {
         if (object.contains("recursive")) {
             if (object.value("recursive").isBool()) rule.recursive = object.value("recursive").toBool();
             else load.issues << where + QStringLiteral(": recursive must be true or false");
+        }
+        if (object.contains("measure")) {
+            if (object.value("measure").isBool()) rule.measure = object.value("measure").toBool();
+            else load.issues << where + QStringLiteral(": measure must be true or false");
         }
         if (object.contains("verified")) {
             if (object.value("verified").isBool()) rule.verified = object.value("verified").toBool();

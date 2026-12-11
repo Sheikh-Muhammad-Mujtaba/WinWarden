@@ -237,7 +237,8 @@ int main(int argc, char** argv) {
                                    1700000000, zeroday::storage::Category::videos);
             analyzer->add_unreadable(parent, "Access denied: not counted");
             analyzer->add_protected_folder(analyzer->root(), "Program Files with a long synthetic name " + std::string(80, 'p'), "Installed programs");
-            analyzer->add_protected_file(analyzer->root());
+            analyzer->add_protected_file(analyzer->root(), "pagefile.sys", 23ULL * 1024 * 1024 * 1024,
+                                         "Windows page file (virtual memory). Change its size in Windows settings.");
             for (int n = 0; n < 3; ++n) analyzer->add_folder(analyzer->root(), "Empty synthetic folder " + std::string(50, 'e') + std::to_string(n));
             analyzer->finish();
             qobject_cast<zeroday::StorageController*>(scanner.storage())->adoptResult(analyzer, "C:/Synthetic", 1234);
