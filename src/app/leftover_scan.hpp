@@ -26,6 +26,7 @@ struct LeftoverEnvironment {
     std::function<std::vector<RunEntryInfo>()> runEntries;
     std::function<QStringList()> serviceTargets;
     std::function<QStringList()> processPaths;
+    std::function<QStringList()> pathDirectories;   // folders on the PATH: in use
     std::vector<LeftoverRoot> folderRoots;
     std::function<bool(const QString&)> pathExists;  // existence of a file or folder; metadata only
     QStringList knownUninstalled;                    // names this app saw installed earlier, now gone (installed_apps_seen)

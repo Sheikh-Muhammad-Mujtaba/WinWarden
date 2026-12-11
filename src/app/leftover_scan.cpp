@@ -62,11 +62,18 @@ Totals measure(const QString& root, const std::atomic_bool& cancel, bool& partia
 
 LeftoverEnvironment systemLeftoverEnvironment() {
     LeftoverEnvironment env;
-    env.installedApps = [] { return readUninstallEntries(); };
+    // Classic installers register in the Uninstall keys; Microsoft Store / MSIX apps (for
+    // example Claude, ChatGPT/Codex, Python Install Manager) only in the AppModel repository.
+    env.installedApps = [] {
+        auto apps = readUninstallEntries();
+        for (auto& app : readStorePackages()) apps.push_back(std::move(app));
+        return apps;
+    };
     env.vendorKeys = [] { return readVendorKeys(); };
     env.runEntries = [] { return readRunEntries(); };
     env.serviceTargets = [] { return readServiceTargets(); };
     env.processPaths = [] { return runningProcessPaths(); };
+    env.pathDirectories = [] { return pathDirectories(); };
     // Only absolute local drive paths can be shown missing; anything else counts as present (unknown).
     env.pathExists = [](const QString& path) {
         const auto native = QDir::fromNativeSeparators(path.trimmed());
@@ -108,6 +115,7 @@ LeftoverScanResult runLeftoverScan(const LeftoverEnvironment& env, const std::at
     if (env.serviceTargets) for (const auto& path : env.serviceTargets()) inventory.referenced_paths.push_back(path.toStdString());
     for (const auto& entry : runEntries) inventory.referenced_paths.push_back(command_target(entry.command.toStdString()));
     if (env.processPaths) for (const auto& path : env.processPaths()) inventory.running_paths.push_back(path.toStdString());
+    if (env.pathDirectories) for (const auto& path : env.pathDirectories()) inventory.path_dirs.push_back(path.toStdString());
 
     const auto note = [&result](const Assessment& a) {
         if (a.excluded == ExcludeReason::system_name) ++result.excludedSystem;
@@ -239,6 +247,7 @@ LeftoverRecheck prepareLeftoverRecheck(const LeftoverEnvironment& env) {
     if (env.serviceTargets) for (const auto& path : env.serviceTargets()) inventory.referenced_paths.push_back(path.toStdString());
     if (env.runEntries) for (const auto& entry : env.runEntries()) inventory.referenced_paths.push_back(command_target(entry.command.toStdString()));
     if (env.processPaths) for (const auto& path : env.processPaths()) inventory.running_paths.push_back(path.toStdString());
+    if (env.pathDirectories) for (const auto& path : env.pathDirectories()) inventory.path_dirs.push_back(path.toStdString());
     recheck.pathExists = env.pathExists;
     recheck.roots = env.folderRoots;
     return recheck;

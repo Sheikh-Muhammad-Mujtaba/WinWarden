@@ -123,6 +123,51 @@ bool is_own_name(std::string_view name) {
     return n == "winwarden" || n == "zeroday scanner" || n == "zerodayscanner";
 }
 
+std::string split_capitals(std::string_view text) {
+    const auto upper = [](char c) { return c >= 'A' && c <= 'Z'; };
+    const auto lower_or_digit = [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'); };
+    std::string out;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const char c = text[i];
+        if (i > 0 && upper(c) && out.back() != ' ' &&
+            (lower_or_digit(text[i - 1]) || (upper(text[i - 1]) && i + 1 < text.size() && text[i + 1] >= 'a' && text[i + 1] <= 'z')))
+            out += ' ';
+        out += c;
+    }
+    return out;
+}
+
+std::vector<InstalledApp> store_package_apps(std::string_view full_name, std::string_view display_name, std::string_view root_folder) {
+    const auto name = full_name.substr(0, full_name.find('_'));
+    if (name.empty()) return {};
+    const auto dot = name.rfind('.');
+    const auto product = dot == std::string_view::npos ? name : name.substr(dot + 1);
+    const auto publisher_raw = dot == std::string_view::npos ? std::string_view{} : name.substr(0, name.find('.'));
+    const auto publisher = split_capitals(publisher_raw);
+    const auto lowered = normalize_name(publisher_raw);
+    const bool system = lowered == "microsoft" || lowered == "microsoftwindows" || lowered == "windows";
+    std::vector<std::string> names;
+    const auto add = [&names](std::string value) {
+        if (!value.empty() && std::find(names.begin(), names.end(), value) == names.end()) names.push_back(std::move(value));
+    };
+    // "@{...}" and "ms-resource:" display names are resource references, not readable names.
+    if (!display_name.empty() && display_name.front() != '@' && display_name.rfind("ms-resource:", 0) != 0) add(std::string(display_name));
+    add(split_capitals(product));
+    add(std::string(product));
+    add(std::string(publisher_raw));
+    std::vector<InstalledApp> apps;
+    for (auto& entry : names) {
+        InstalledApp app;
+        app.name = std::move(entry);
+        app.publisher = publisher;
+        app.install_location = std::string(root_folder);
+        app.key = std::string(full_name);
+        app.system_component = system;
+        apps.push_back(std::move(app));
+    }
+    return apps;
+}
+
 std::string command_target(std::string_view command) {
     std::size_t start = 0;
     while (start < command.size() && std::isspace(static_cast<unsigned char>(command[start]))) ++start;
@@ -182,6 +227,9 @@ Assessment assess(const Candidate& candidate, const Inventory& inventory, const 
         for (const auto& ref : inventory.referenced_paths)
             if (path_within(ref, candidate.path))
                 return exclude(ExcludeReason::referenced, "A service, scheduled task or startup entry starts a file inside it");
+        for (const auto& dir : inventory.path_dirs)
+            if (path_within(dir, candidate.path))
+                return exclude(ExcludeReason::referenced, "A folder inside it is on the PATH, so programs run from it");
         for (const auto& running : inventory.running_paths) {
             if (!path_within(running, candidate.path)) continue;
             result.verdict = Verdict::protected_item;

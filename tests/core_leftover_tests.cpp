@@ -4,6 +4,7 @@
 
 #include <iostream>
 #include <set>
+#include <utility>
 #include <string>
 
 using namespace zeroday::leftovers;
@@ -106,6 +107,43 @@ int main() {
     a = assess_missing_target(Candidate{Kind::run_entry, "x", "HKCU\\Run"}, inv, exists, "");
     check(a.verdict == Verdict::listed, "Run entry naming no file is listed");
 
+    // Microsoft Store / MSIX apps are installed even though they are not in the Uninstall keys
+    // (owner's PC, 2026-12-11: Claude, ChatGPT/Codex and Python Install Manager were listed).
+    {
+        check(split_capitals("PythonManager") == "Python Manager" && split_capitals("OpenAIChat") == "Open AI Chat" &&
+              split_capitals("Claude") == "Claude", "Product names split at capitals");
+        const auto python = store_package_apps("PythonSoftwareFoundation.PythonManager_26.1.240.0_x64__3847v3x7pw1km",
+                                               "Python Install Manager", "C:/Program Files/WindowsApps/PythonSoftwareFoundation.PythonManager_26");
+        std::vector<std::string> names;
+        for (const auto& entry : python) names.push_back(entry.name);
+        check(names == std::vector<std::string>{"Python Install Manager", "Python Manager", "PythonManager", "PythonSoftwareFoundation"} &&
+              python.front().publisher == "Python Software Foundation" && !python.front().system_component &&
+              python.front().uninstall_target.empty(), "A Store package gives its display, product and publisher names");
+        check(store_package_apps("Microsoft.VCLibs.140.00_14.0.33519.0_x64__8wekyb3d8bbwe", "@{Microsoft.VCLibs?ms-resource://x}", "C:/x")
+                  .front().system_component, "Microsoft packages are system components; resource display names are skipped");
+        check(store_package_apps("Microsoft.VCLibs.140.00_14_x64__8wekyb3d8bbwe", "@{res}", "C:/x").front().name == "00",
+              "Product is the last dotted segment of the package name");
+        Inventory store;
+        const std::pair<const char*, const char*> packages[] = {
+            {"Claude_18.57950.1.0_x64__pzs8sxrjxfjjc", "Claude"},
+            {"OpenAI.Codex_26.1201.5006.0_x64__2p2nqsd0c76g0", "ChatGPT"},
+            {"PythonSoftwareFoundation.PythonManager_26.1.240.0_x64__3847v3x7pw1km", "Python Install Manager"}};
+        for (const auto& [package, display] : packages)
+            for (auto& app : store_package_apps(package, display, "C:/Program Files/WindowsApps/pkg")) store.apps.push_back(std::move(app));
+        for (const auto* name : {"Claude", "Codex", "OpenAI", "ChatGPT", "Python"}) {
+            const auto r = assess(folder(name, std::string("C:/Users/x/AppData/Roaming/") + name), store, exists);
+            check(r.verdict == Verdict::excluded && r.excluded == ExcludeReason::installed_app, std::string("Store app data is not a leftover: ") + name);
+        }
+        check(assess(folder("OldTool", "C:/Users/x/AppData/Roaming/OldTool"), store, exists).verdict == Verdict::listed,
+              "Unrelated folders are still listed");
+        check(orphaned_apps(store, exists).empty(), "Store apps are never orphan uninstall entries");
+        // A folder that holds a PATH directory is in use.
+        store.path_dirs.push_back("C:/Users/x/AppData/Local/Ollama/bin");
+        const auto onPath = assess(folder("Ollama", "C:/Users/x/AppData/Local/Ollama"), store, exists);
+        check(onPath.verdict == Verdict::excluded && onPath.excluded == ExcludeReason::referenced, "A folder on the PATH is not a leftover");
+        check(assess(folder("OllamaOld", "C:/Users/x/AppData/Local/OllamaOld"), store, exists).verdict == Verdict::listed,
+              "A sibling with a similar name is not on the PATH");
+    }
     std::cout << checks << " leftover assertions; " << failures << " failures.\n";
     return failures ? 1 : 0;
 }
