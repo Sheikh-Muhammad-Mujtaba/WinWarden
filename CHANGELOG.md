@@ -7,6 +7,8 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-11
+
 ### Fixed
 
 - Duplicates offered program files of installed tools: on the owner's PC it removed
