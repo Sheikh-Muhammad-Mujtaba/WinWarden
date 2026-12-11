@@ -294,6 +294,8 @@ int main() {
             require(is_project_marker("package.json", false) && is_project_marker(".git", true) && is_project_marker("App.sln", false) &&
                     is_project_marker("build.gradle.kts", false) && is_project_marker("CMakeLists.txt", false), "Project markers");
             require(!is_project_marker(".git", false) && !is_project_marker("notes.json", false), "Not project markers");
+            require(is_program_file("qmake.EXE") && is_program_file("Qt6Core.dll") && is_program_file("mod.pyd") &&
+                    !is_program_file("photo.jpg") && !is_program_file("base.apk") && !is_program_file("exe"), "Program file extensions");
             require(is_protected_path("C:\\Windows\\System32\\a.dll") && is_protected_path("C:\\Users\\a\\AppData\\x.bin") &&
                     is_protected_path("D:\\code\\node_modules\\x.js") && !is_protected_path("D:\\Photos\\a.jpg"), "Protected paths");
             require(is_disposable_path("C:\\Users\\a\\Downloads\\a.zip") && is_disposable_path("C:\\Users\\a\\Desktop\\a.zip") &&

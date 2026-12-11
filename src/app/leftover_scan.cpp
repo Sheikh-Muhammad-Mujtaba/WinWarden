@@ -67,6 +67,9 @@ LeftoverEnvironment systemLeftoverEnvironment() {
     env.installedApps = [] {
         auto apps = readUninstallEntries();
         for (auto& app : readStorePackages()) apps.push_back(std::move(app));
+        // Per-user programs and SDK folders with an uninstaller but no install record
+        // (for example Antigravity in AppData\Local\Programs, or C:\xampp).
+        for (auto& app : readProgramFolders()) apps.push_back(std::move(app));
         return apps;
     };
     env.vendorKeys = [] { return readVendorKeys(); };

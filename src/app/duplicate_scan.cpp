@@ -239,6 +239,11 @@ DuplicateScanResult runDuplicateScan(const DuplicateScanOptions& options, const 
                 if (item.cloud || item.offline || item.recallOnOpen) { ++result.placeholders; continue; }
                 const auto excluded = dupes::exclude_file(item.name.toStdString(), item.size, rules);
                 if (excluded != dupes::Reason::none) { ++result.excluded[static_cast<std::size_t>(excluded)]; continue; }
+                if (dupes::is_program_file(item.name.toStdString()) &&
+                    !dupes::is_disposable_path(QDir::fromNativeSeparators(joinPath(current.path, item.name)).toStdString())) {
+                    ++result.excluded[static_cast<std::size_t>(dupes::Reason::program_file)];
+                    continue;
+                }
                 candidates.push_back({folderIndex, item.name, item.size, item.modifiedMs, item.createdMs, item.fileId, serial, 0, {}});
             }
         }

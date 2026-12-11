@@ -2,6 +2,8 @@
 
 Reference: https://github.com/interplains/zero-breach, version 0.1.8,
 commit 1c7e9b6df81ea45982ec7d0f4fb607ffbbd55e00. Windows development build.
+Re-checked 2026-12-11: upstream `main` is still at that commit (no newer release), and
+its `iocs/adfection_iocs.txt` is byte-identical to the bundled feed (405 indicators).
 
 Implemented means compiled functionality with the fixture checks listed below.
 It does not mean the complete upstream Python suite has been ported or that
@@ -11,6 +13,7 @@ production detection, egress isolation and performance have been certified.
 | --- | --- | --- |
 | IOC parser and provenance | 405 bundled CC0 indicators; strict parser; boundary-aware domains/IPs; exact hashes | Malformed input, subdomain and lookalike fixtures pass. Feed is pinned, not automatically updated. |
 | Browser SQLite | Chrome, Edge, Brave, Vivaldi, Chromium and Firefox history/cookie metadata/favicons | Synthetic SQLite, corruption, timestamps, host vs URL-reference grading. Cookie values/passwords are not selected. Live/legacy schema variants can produce gaps. |
+| Locked browser databases (upstream `copy_locked`) | A database locked by an open browser is copied with its `-wal`/`-shm`/`-journal` into a private temporary folder (1 GiB cap, as upstream), read, then deleted and checked to be gone | Added 2026-12-11 after a real run failed on an open Chrome profile. Tested with an exclusive SQLite lock. A missing `-wal` copy is reported as partial; a file the browser holds exclusively (often Cookies) still fails with that reason. |
 | Browser storage/cache | Bounded UTF-8/UTF-16 references; separate Firefox cache location | No successful contact inferred from arbitrary bytes. Structured cache-header and LevelDB decoding are incomplete. |
 | Browser transport state | Exact Chromium HSTS fingerprints, Firefox HSTS, parsed Network Persistent State | Independent HSTS fixture, origin/path lookalikes and broken services. Broken alternative services are conservatively attempted, unlike upstream's contacted grade. |
 | Hash evidence | Full-file SHA-256, published samples vs legitimate vulnerable-driver roles | Empty/Unicode/multichunk/locked files, hard-link deduplication, recurrence, cancellation. History alone does not raise verdict. |
@@ -21,6 +24,10 @@ production detection, egress isolation and performance have been certified.
 | Evidence/report persistence | Schema 2, transactional reports/coverage, JSON summary export, history | Migration preservation, future-version refusal, interrupted scans, failed-commit rollback and network/file links tested. Exports summarize filesystem results; full inventory stays in SQLite. |
 | No intentional external contact | Local matching, passive tables, offline geolocation/trust | No indicator resolution/probes/uploads. Path checks are not a process sandbox; independent egress monitoring remains open. |
 | Full persistence sweep | Not provided | Upstream's --deep sweep is itself unimplemented; not an existing parity feature. |
+| Hash-scan scope (upstream default roots) | Upstream hashes AppData, LocalAppData, ProgramData, Temp, Windows\Temp, Downloads, Desktop, Documents and Users\Public by default | WinWarden's file-system scan hashes the folder or drive the user chooses; Deep scan covers every fixed drive. There is no one-click preset for exactly upstream's root list. |
+| `--quick` (skip hashing) / `--json` report / `--iocs` custom feed | Quick scan profile (registry, browsers, host; no hashing); JSON summary and HTML report export | The indicator feed is pinned in the app: there is no option to load a different indicator file (upstream `--iocs`) or fetch an updated feed (upstream `update-iocs.py`). |
+| Blocklist exports (upstream `dist/`) | Not provided | Upstream publishes hosts/adblock/dnsmasq/MISP/STIX files built from the feed; these are distribution artifacts, not scanner checks. |
+| Egress guard (upstream `netguard`) | Not provided as a runtime guard | Upstream blocks network calls inside its own process. WinWarden makes no intentional external contact, but nothing in-process prevents it; independent egress monitoring remains open. |
 
 ## Extensions beyond upstream
 

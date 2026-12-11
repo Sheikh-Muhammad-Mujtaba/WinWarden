@@ -7,6 +7,7 @@
 #include "platform/dir_listing.hpp"
 #include "platform/storage_walk.hpp"
 #include "app/leftover_scan.hpp"
+#include "platform/leftover_sources.hpp"
 #include "app/duplicate_scan.hpp"
 #include "app/workspace_migration.hpp"
 #include "platform/collectors.hpp"
@@ -385,6 +386,34 @@ int main(int argc, char** argv) {
     bool gap = false;
     for (const auto& value : browser.value("coverage").toList()) gap |= value.toMap().value("state") == "failed";
     check(gap, "Corrupt browser DB visible gap");
+    {
+        // A browser that is open locks its History database. Like upstream's copy_locked(), a
+        // private snapshot is read and then deleted (owner's PC, 2026-12-11: Chrome Profile 1 failed).
+        const auto lockedProfile = root + "/locked-profile";
+        QDir().mkpath(lockedProfile);
+        { Db db(lockedProfile + "/History"); db.exec("CREATE TABLE urls(url TEXT,visit_count INTEGER,last_visit_time INTEGER)");
+          db.exec("INSERT INTO urls VALUES('https://fixture.invalid/locked',1,13300000000000000)"); }
+        Db holder(lockedProfile + "/History");
+        holder.exec("PRAGMA locking_mode=EXCLUSIVE");
+        holder.exec("BEGIN EXCLUSIVE");
+        const auto before = QDir(QDir::tempPath()).entryList({"winwarden-snapshot-*"}, QDir::Dirs | QDir::NoDotAndDotDot).size();
+        const auto locked = zeroday::collectBrowsers(indicators, stop, progress, {QVariantMap{{"path", lockedProfile}, {"name", "Locked Chrome"}}});
+        bool historyRead = false, noted = false;
+        for (const auto& value : locked.value("coverage").toList()) {
+            const auto row = value.toMap();
+            if (!row.value("check").toString().endsWith("/History")) continue;
+            historyRead = row.value("state") == "completed";
+            noted = row.value("reason").toString().contains("temporary copy was read and deleted");
+        }
+        bool found = false;
+        for (const auto& value : locked.value("findings").toList())
+            found |= value.toMap().value("location").toString() == lockedProfile + "/History";
+        check(historyRead && noted, "A locked browser database is read from a snapshot and says so");
+        check(found, "Indicator found through the snapshot; the finding names the live file");
+        check(QDir(QDir::tempPath()).entryList({"winwarden-snapshot-*"}, QDir::Dirs | QDir::NoDotAndDotDot).size() == before,
+              "No snapshot copy is left in the temporary folder");
+        holder.exec("COMMIT");
+    }
     write(root + "/hosts", "127.0.0.1 fixture.invalid\n203.0.113.1 sub.fixture.invalid\n# fixture.invalid\n");
     const auto host = zeroday::collectHosts(indicators, stop, progress, root + "/hosts",
         R"([{"Entry":"fixture.invalid","Name":"fixture.invalid","Data":"203.0.113.1"},{"Entry":"blocked.fixture.invalid","Data":"0.0.0.0"}])");
@@ -1058,6 +1087,42 @@ int main(int argc, char** argv) {
             check(found.excluded[static_cast<std::size_t>(zeroday::dupes::Reason::installed_program)] == 1, "Install folder counted as skipped");
             check(found.excluded[static_cast<std::size_t>(zeroday::dupes::Reason::tool_data)] == 1, "Hidden profile tool folder skipped as tool data");
             QDir(home).removeRecursively();
+        }
+        {
+            // Program folders without an install record count as installed (synthetic folders).
+            const auto base = root + "/program-folders";
+            write(base + "/Programs/Antigravity/Antigravity.exe", "synthetic");
+            write(base + "/Programs/Ollama/ollama.exe", "synthetic");
+            write(base + "/drive/xampp/uninstall.exe", "synthetic");
+            write(base + "/drive/Qt/6.8.3/bin/qmake.exe", "synthetic");
+            write(base + "/drive/Projects/readme.txt", "synthetic");
+            const auto found = zeroday::detectProgramFolders({base + "/Programs"}, {base + "/drive"});
+            QStringList names;
+            for (const auto& app : found) names << QString::fromStdString(app.name);
+            names.sort();
+            check(names == QStringList{"Antigravity", "Ollama", "xampp"}, "Per-user programs and folders with an uninstaller are installed: " + names.join(','));
+            check(std::all_of(found.begin(), found.end(), [](const auto& app) { return app.uninstall_target.empty() && !app.install_location.empty(); }),
+                  "Detected folders have a location and no uninstall target");
+            QDir(base).removeRecursively();
+        }
+        {
+            // Duplicates never offer program files outside Downloads, Desktop and Temp
+            // (owner's PC, 2026-12-11: qmake.exe was removed as a copy of qmake6.exe in a Qt SDK).
+            // In the working folder: everything under %TEMP% counts as "Temp", where program copies are offered.
+            const auto tree = QDir::current().filePath("dupe-programs-" + uuid());
+            const QByteArray binary(96 * 1024, 'x');
+            write(tree + "/Qt/bin/qmake.exe", binary);
+            write(tree + "/Qt/bin/qmake6.exe", binary);
+            write(tree + "/Downloads/setup.exe", binary + "d");
+            write(tree + "/Downloads/setup (1).exe", binary + "d");
+            zeroday::DuplicateScanOptions options;
+            options.roots = {tree};
+            std::atomic_bool stop{false};
+            const auto result = zeroday::runDuplicateScan(options, stop);
+            check(result.groups.size() == 1 && result.groups.first().copies.size() == 2 &&
+                  result.groups.first().copies.first().path.contains("Downloads"), "Only the duplicated installers in Downloads are offered");
+            check(result.excluded[static_cast<std::size_t>(zeroday::dupes::Reason::program_file)] == 2, "SDK program files counted as skipped");
+            QDir(tree).removeRecursively();
         }
         {
             // Installed-app history: an app seen earlier and gone now is reported once, then cleared.

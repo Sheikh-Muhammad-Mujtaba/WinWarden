@@ -22,8 +22,11 @@ struct Exclusions {
 
 // `installed_program`: Windows, Program Files, ProgramData and installed apps' folders;
 // always skipped, whatever the rules say (protect::Exclusions).
-enum class Reason { none, empty, too_small, secret, dependency_tree, code_project, tool_data, installed_program };
-constexpr std::size_t kReasonCount = 8;
+// `program_file`: an executable or library (.exe, .dll, ...) outside Downloads, Desktop and Temp.
+// Two identical copies of a program file are usually both needed (qmake.exe and qmake6.exe in a
+// Qt SDK), so they are never offered; duplicated installers in Downloads still are.
+enum class Reason { none, empty, too_small, secret, dependency_tree, code_project, tool_data, installed_program, program_file };
+constexpr std::size_t kReasonCount = 9;
 
 [[nodiscard]] std::string_view reason_label(Reason reason);
 
@@ -37,6 +40,8 @@ constexpr std::size_t kReasonCount = 8;
 // Copies here are never pre-selected for removal: Windows, Program Files, AppData,
 // version-control and package/vendor trees.
 [[nodiscard]] bool is_protected_path(std::string_view path);
+// Executables and libraries: .exe .dll .sys .ocx .drv .cpl .scr .com .efi .pyd .node .so .dylib .msi .msix .appx.
+[[nodiscard]] bool is_program_file(std::string_view file_name);
 // Downloads, Temp and Desktop: preferred places to remove a copy from.
 [[nodiscard]] bool is_disposable_path(std::string_view path);
 

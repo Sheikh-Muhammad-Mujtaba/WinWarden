@@ -123,6 +123,16 @@ bool is_own_name(std::string_view name) {
     return n == "winwarden" || n == "zeroday scanner" || n == "zerodayscanner";
 }
 
+bool is_uninstaller_name(std::string_view file_name) {
+    std::string name(file_name);
+    for (auto& c : name) c = lower(c);
+    if (name.size() < 5 || name.compare(name.size() - 4, 4, ".exe") != 0) return false;
+    const auto stem = name.substr(0, name.size() - 4);
+    if (stem == "uninst" || stem == "maintenancetool" || stem.rfind("uninstall", 0) == 0) return true;
+    return stem.size() == 8 && stem.rfind("unins", 0) == 0 &&
+           std::all_of(stem.begin() + 5, stem.end(), [](char c) { return c >= '0' && c <= '9'; });
+}
+
 std::string split_capitals(std::string_view text) {
     const auto upper = [](char c) { return c >= 'A' && c <= 'Z'; };
     const auto lower_or_digit = [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'); };

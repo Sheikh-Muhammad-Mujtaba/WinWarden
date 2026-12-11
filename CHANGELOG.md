@@ -7,6 +7,25 @@ audit is kept in [CHANGELOG-UI.md](CHANGELOG-UI.md).
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-11
+
+### Fixed
+
+- Browser checks failed on databases locked by an open browser (a real run failed on
+  an open Chrome profile). Like Zero Breach's `copy_locked`, the database and its
+  `-wal`/`-shm`/`-journal` are copied into a private temporary folder (up to 1 GiB),
+  read, then deleted and checked to be gone, because the copy holds cookie data.
+
+- Duplicates offered program files of installed tools: on the owner's PC it removed
+  `qmake.exe` from a Qt SDK as a copy of `qmake6.exe`. Executables and libraries
+  (`.exe`, `.dll`, `.sys`, `.pyd`, `.node` and similar) are no longer offered unless they
+  are in Downloads, Desktop or Temp, where duplicated installers are still found.
+- Leftovers offered the settings of programs installed without a Windows install record:
+  on the owner's PC it removed Antigravity's settings folders while Antigravity was
+  installed in `AppData\Local\Programs`. Every folder there, and every top-level folder
+  on a fixed drive that holds an uninstaller (`unins000.exe`, `uninstall.exe`,
+  `MaintenanceTool.exe`), now counts as an installed app.
+
 ## [0.3.4] - 2026-12-11
 
 ### Fixed

@@ -144,6 +144,27 @@ int main() {
         check(assess(folder("OllamaOld", "C:/Users/x/AppData/Local/OllamaOld"), store, exists).verdict == Verdict::listed,
               "A sibling with a similar name is not on the PATH");
     }
+    // Programs installed without a Windows install record (owner's PC, 2026-12-11: the
+    // Antigravity settings folders were removed as leftovers while Antigravity was installed
+    // in AppData\Local\Programs).
+    {
+        check(is_uninstaller_name("unins000.exe") && is_uninstaller_name("Uninstall.exe") && is_uninstaller_name("uninstall Foo.exe") &&
+              is_uninstaller_name("MaintenanceTool.exe") && is_uninstaller_name("UNINST.EXE"), "Uninstaller names");
+        check(!is_uninstaller_name("unins.exe") && !is_uninstaller_name("unins00a.exe") && !is_uninstaller_name("setup.exe") &&
+              !is_uninstaller_name("uninstall.txt"), "Other names are not uninstallers");
+        Inventory perUser;
+        InstalledApp antigravity;
+        antigravity.name = "Antigravity";
+        antigravity.install_location = "C:/Users/x/AppData/Local/Programs/Antigravity";
+        perUser.apps.push_back(antigravity);
+        for (const auto* name : {"Antigravity", "Antigravity IDE"}) {
+            const auto r = assess(folder(name, std::string("C:/Users/x/AppData/Roaming/") + name), perUser, exists);
+            check(r.verdict == Verdict::excluded && r.excluded == ExcludeReason::installed_app, std::string("Per-user program data is not a leftover: ") + name);
+        }
+        const auto programs = assess(folder("Programs", "C:/Users/x/AppData/Local/Programs"), perUser, exists);
+        check(programs.verdict == Verdict::excluded, "The folder holding per-user programs is never offered");
+        check(orphaned_apps(perUser, exists).empty(), "Detected program folders are never orphan uninstall entries");
+    }
     std::cout << checks << " leftover assertions; " << failures << " failures.\n";
     return failures ? 1 : 0;
 }
